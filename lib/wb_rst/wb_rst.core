@@ -1,13 +1,23 @@
 CAPI=2:
 name: yshestakov:wb:wb_rst:0.1.0
-description: System reset and power-up sequencing
+description: System clock and reset controller (button, PLL lock, DCLO/ACLO, 1 us / 1 ms strobes); port of wbc_rst
+
+# Not a Wishbone slave: no bus port. Modules: wb_rst, wb_button, wb_toggle.
 
 filesets:
   rtl:
     files:
       - rtl/wb_rst.v
     file_type: verilogSource
-    depend: [yshestakov:wb:wb_common]
+
+  # the original module, for the equivalence test bench only
+  ref:
+    depend: [1801bm1:cpu11:wbc_lib]
+
+  tb:
+    files:
+      - tb/wb_rst_tb.v
+    file_type: verilogSource
 
 targets:
   default: &default
@@ -18,6 +28,15 @@ targets:
     <<: *default
     description: Elaborate the component alone
     default_tool: icarus
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  sim:
+    description: Lock-step comparison with the original wbc_rst
+    default_tool: icarus
+    filesets: [rtl, ref, tb]
+    toplevel: wb_rst_tb
     tools:
       icarus:
         iverilog_options: [-g2005]

@@ -26,7 +26,8 @@ modules `wbc_mem` / `wbc_mem_32k`.
     boards/<board>/             board core, rtl/ (top, PLL, RAM), syn/ (constraints)
     sim/  tst/  docs/
 
-Status: `lib/` is a skeleton (ports and wiring only, no function yet), no board is ported.
+Status: `wb_rst` is ported and checked against the original `wbc_rst` (`--target=sim`). The rest of `lib/` is a
+skeleton (ports and wiring only, no function yet), no board is ported.
 Cores are named `yshestakov:wb:<component>`; check one with
 
     fusesoc --config fusesoc.conf run --target=lint yshestakov:wb:wb_uart

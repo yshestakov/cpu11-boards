@@ -17,7 +17,7 @@ tool quirks (Vivado, Quartus, Icarus) and the old `wbc_lib` SoC that this librar
 | `fusesoc.conf` | Registers `cpu11` (git, `deps/cpu11`) and this repo. Use `fusesoc --config fusesoc.conf ...` |
 | `deps/cpu11/` | Upstream library checkout, **gitignored, read-only for us** |
 | `lib/wb_common/` | `wb_common.vh` (bus constants), `wb_intercon` (1 master → N slaves) |
-| `lib/wb_<uart,vic,rst,timer,mem,gpio>/` | One core per peripheral, `rtl/<name>.v`, targets `default`, `lint` |
+| `lib/wb_<uart,vic,rst,timer,mem,gpio>/` | One core per peripheral, `rtl/<name>.v`, targets `default`, `lint` (`wb_rst` also `sim`) |
 | `lib/cpu_adapt/` | `cpu_adapt_<cpu>` adapters from the cpu11 `<cpu>_wb` masters to the library bus; flag `cpu_<name>` |
 | `lib/soc/` | `wb_soc`: generic SoC (adapter + intercon + peripherals) |
 | `boards/<board>/` | `<board>.core`, `rtl/` (top, PLL, vendor RAM), `syn/` (constraints, tool scripts) |
@@ -27,11 +27,16 @@ VLNV: `yshestakov:wb:<component>:<ver>` for the library, `yshestakov:boards:<boa
 
 ## Status
 
-Everything under `lib/` is a **skeleton**: ports and wiring exist and elaborate with Icarus, there is no function yet
+`wb_rst` is **ported** (identical to `wbc_rst`, proven by a lock-step test bench against the original, `--target=sim`;
+it has no bus port, it is the clock/reset/strobe source, not a Wishbone slave). The rest of `lib/` is a **skeleton**: ports and wiring exist and elaborate with Icarus, there is no function yet
 (`wb_*` slaves return 0/ack, `cpu_adapt_*` do not instantiate the CPU, `wb_soc` is empty). Say so when reporting;
 never describe a skeleton as working. `boards/` is empty: no board has been ported.
 
 ## Design rules
+
+- **Porting method**: copy the original, rename modules, then add a test bench that runs the port and the original
+  (via `depend: [1801bm1:cpu11:wbc_lib]` in a `ref` fileset) in lock step and compares all outputs with `!==`
+  (see `lib/wb_rst/tb/wb_rst_tb.v`). Check the test is not vacuous (count the events it exercises).
 
 - **Internal bus**: Wishbone B4 classic, 22-bit byte address, 16-bit data, `sel[1:0]`. 16-bit CPUs (vm1 vm2 lsi am4
   t11) are extended by their adapter. Constants come from `wb_common.vh`.

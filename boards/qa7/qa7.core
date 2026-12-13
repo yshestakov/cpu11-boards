@@ -24,6 +24,12 @@ filesets:
       - syn/qa7.xdc: {file_type: xdc}
       - syn/impl_strategy.tcl: {file_type: tclSource}
 
+  # the 100 MHz target needs another implementation strategy
+  constraints_100:
+    files:
+      - syn/qa7.xdc: {file_type: xdc}
+      - syn/impl_strategy_100.tcl: {file_type: tclSource}
+
 targets:
   default: &default
     filesets: [rtl, constraints]
@@ -39,6 +45,14 @@ targets:
     description: VM2 SoC at 95 MHz, console over the multiplexed link
     flags: {cpu_vm2: true, image_vm2: true}
     parameters: [WB_SOC_CPU=cpu_adapt_vm2, QA7_PLL=qa7_pll95, CONFIG_PLL_95=true, QA7_SYS_CLOCK=95000000, QA7_LINK_BAUD=922000]
+
+  # the same at 100 MHz; QA7_LINK_BAUD 925000: 100 MHz / 925000 = 108.1, floor 108, the real rate is 925926 baud, 0.47 % fast
+  vm2_mux_100:
+    <<: *default
+    filesets: [rtl, constraints_100]
+    description: VM2 SoC at 100 MHz (strategy NetDelay_low, +0.031 ns), console over the multiplexed link
+    flags: {cpu_vm2: true, image_vm2: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, QA7_PLL=qa7_pll100, CONFIG_PLL_100=true, QA7_SYS_CLOCK=100000000, QA7_LINK_BAUD=925000]
 
 parameters:
   QA7_PLL:
@@ -56,6 +70,10 @@ parameters:
   CONFIG_PLL_95:
     datatype: bool
     description: Enables the module qa7_pll95 in xpll.v
+    paramtype: vlogdefine
+  CONFIG_PLL_100:
+    datatype: bool
+    description: Enables the module qa7_pll100 in xpll.v
     paramtype: vlogdefine
   WB_SOC_CPU:
     datatype: str

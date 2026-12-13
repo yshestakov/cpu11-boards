@@ -112,10 +112,17 @@ other Vivado strategies close it, with very little margin:
 | `Performance_NetDelay_low` (**used by the target**, `syn/impl_strategy_100.tcl`) | **+0.031 ns** | +0.047 ns | met, 0 failing endpoints of 2467 |
 
 Vivado is deterministic for the same sources, so the result repeats; but any change of the design can move it
-below zero, as happened at 105 MHz after a one-gate change. **The 100 MHz bitstream has not been loaded onto the
-board**; 95 MHz (`vm2_mux`) is the tested and recommended one. Both builds were repeated after the later library
+below zero, as happened at 105 MHz after a one-gate change. Both builds were repeated after the later library
 changes (vm1 adapter, reader slot): the numbers did not change because those parts are optimised away when they
 are off.
+
+**Test on the board (2026-12-13):** the 100 MHz bitstream was loaded and `tools/board_link_test.py` passed all nine checks
+(link synchronised, channel 2 echo including all 256 byte values and 20000 random bytes, warm and power reset over the
+link, the banner, typing `0`, PDP-11 calculating and printing 32 correct digits of PI, channel 1 silent). Longer runs:
+1,000,000 random bytes through the channel 2 echo with no bad chunk (21 s), and a PI run of 100 digits whose printed
+digits are the first 100 digits of PI. The link runs at 925926 baud there (108 clocks per bit), 0.47 % above the 921600 of
+the host, which the CP2102 and the script tolerate. Not tested: temperature or voltage margins (the timing slack is
+31 ps), the SW2 button at 100 MHz, hours of running. 95 MHz (`vm2_mux`) stays the recommended one because of the margin.
 
 ## Build
 

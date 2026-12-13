@@ -23,7 +23,7 @@ been run on the real board (link, resets, console, the PDP-11 test program). Oth
 | `wb_timer` | **skeleton** | the old SoCs have no separate timer, the tick comes from `wb_rst` |
 | `wb_soc` | written, vm2 only | `MUX = 0` serial console, `MUX = 1` console over the link (simulated: banner, typed `0`, warm reset over the link) |
 | `tools/cpu11_mux.py` | written | host side, tested against a model and the Verilog bench |
-| `boards/qa7` | `vm2_mux` built and **tested on the board**; `vm2_boot` (bootstrap loader + reader) **tested on the board**, `vm2_mux_100` built, not loaded | `vm2_mux`: timing met at 95 MHz (the core board SW2 reset button confirmed by a press, the daughter board SW1 not tried); link, resets, console and PI program checked on hardware, see [board-qa7.md](board-qa7.md) |
+| `boards/qa7` | `vm2_mux` built and **tested on the board**; `vm2_boot` (bootstrap loader + reader) **tested on the board**, `vm2_mux_100` (100 MHz, 31 ps of slack) **tested on the board** (link test, 1 MB echo, 100 digits of PI) | `vm2_mux`: timing met at 95 MHz (the core board SW2 reset button confirmed by a press, the daughter board SW1 not tried); link, resets, console and PI program checked on hardware, see [board-qa7.md](board-qa7.md) |
 
 ## Plan
 

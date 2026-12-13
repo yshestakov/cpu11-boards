@@ -43,6 +43,8 @@ module wb_soc #(
                                        //
    input          ext_reset,           // external reset button
    input          ext_ready,           // external system ready
+   input          sup_rst,             // supervisor warm reset request (sys_clk domain)
+   input          sup_pwr,             // supervisor power reset request
    input   [15:0] ext_una,             // config word/start address (start_i of the adapter)
    input    [1:0] ext_boot,            // boot mode (boot_i of the adapter)
    input          ext_halt,            // external halt request
@@ -110,6 +112,8 @@ wb_rst #(
    .pll_lock(sys_plock),
    .button(ext_reset),
    .sys_ready(ext_ready),
+   .sup_rst_i(sup_rst),
+   .sup_pwr_i(sup_pwr),
 
    .pwr_rst(pwr_rst),
    .sys_rst(sys_rst),

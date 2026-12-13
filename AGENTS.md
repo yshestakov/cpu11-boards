@@ -27,7 +27,8 @@ VLNV: `yshestakov:wb:<component>:<ver>` for the library, `yshestakov:boards:<boa
 
 ## Status
 
-`wb_rst`, `wb_uart` and `wb_vic` are **ported** (identical to `wbc_rst` / `wbc_uart` / `wbc_vic`, proven by lock-step test benches against the originals, `--target=sim`;
+`wb_rst`, `wb_uart` and `wb_vic` are **ported** (`wb_rst` is `wbc_rst` plus the supervisor inputs `sup_rst_i` / `sup_pwr_i`, identical to it when they are low;
+`wb_uart` / `wb_vic` identical to `wbc_uart` / `wbc_vic`; proven by lock-step test benches against the originals, `--target=sim`;
 `wb_rst` has no bus port: it is the clock/reset/strobe source, not a Wishbone slave; `wb_uart` keeps the original ports, address decoding is up to the interconnect). `wb_intercon`, `wb_mem` (from `wbc_mem_generic`), `wb_gpio` (the display registers of the old SoCs), `cpu_adapt_vm2` and `wb_soc`
 are **written** and run the vm2 test program (`--target=sim_vm2` of `wb_soc`; its 40 `tty:` lines, the banner `**Press zero to start PI calculation..**`, are identical to the old
 `wbc_lib --target=cpu_vm2`; both then idle until the 5 ms limit because the test waits for a key, nothing drives the
@@ -42,7 +43,9 @@ Planned: a "supervisor CPU" next to the cpu11 SoC that controls the PDP-11 CPU: 
 start address/boot mode (`start_i`/`boot_i` of the adapters), and one USB-UART shared between several virtual
 devices (cpu11 console, LDA/paper-tape or card reader, supervisor console in ODT style, block device emulation over a
 high-speed serial link). So: keep reset, start options and the UART front end controllable from a bus/registers,
-not from `config.v` macros or constants; extend `wb_rst` and `wb_soc` in that direction. Not designed yet, do not
+not from `config.v` macros or constants. Done so far: `start_i`/`boot_i` of the adapters and `sup_rst_i`/`sup_pwr_i` of
+`wb_rst` (ports, exposed as `sup_rst`/`sup_pwr` by `wb_soc`; level requests, a PLL reconfiguration is signalled by
+dropping `pll_lock`). Still open: bus registers for them, run-time reset timing, the UART mux. Not designed yet, do not
 invent the register maps without asking.
 
 ## Design rules

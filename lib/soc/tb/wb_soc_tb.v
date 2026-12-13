@@ -71,6 +71,8 @@ wb_soc #(
 
    .ext_reset(1'b1),
    .ext_ready(1'b1),
+   .sup_rst(1'b0),
+   .sup_pwr(1'b0),
    .ext_una(16'o000000),
    .ext_boot(2'b11),
    .ext_halt(1'b0),

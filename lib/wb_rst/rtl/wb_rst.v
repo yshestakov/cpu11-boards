@@ -1,9 +1,26 @@
 //
 // Port of wbc_rst.v from cpu11 (xen/lib), Copyright (c) 2014-2019 by 1801BM1@gmail.com
-// Behaviour is identical to the original; only the module names are changed
-// (wbc_rst -> wb_rst, wbc_button -> wb_button, wbc_toggle -> wb_toggle).
-// This is not a Wishbone slave: it has no bus port, it produces the
-// system resets and the 1 us / 1 ms strobes for the other components.
+// Module names changed (wbc_rst -> wb_rst, wbc_button -> wb_button,
+// wbc_toggle -> wb_toggle). This is not a Wishbone slave: it has no bus port,
+// it produces the system resets and the 1 us / 1 ms strobes for the other components.
+//
+// Supervisor control (added, the original has no such inputs): two extra
+// request inputs, both active high, acting like the external button.
+// With both tied low the behaviour is identical to wbc_rst (checked in lock
+// step by tb/wb_rst_tb.v).
+//
+//  sup_rst_i  warm reset request, level, in the sys_clk domain. Works like a
+//             pressed button: SYS_RST, DCLO and ACLO are asserted while it is
+//             high; after release the normal deassertion sequence runs
+//             (SYS_RST when sys_ready, then DCLO after DCLO_WIDTH, ACLO after
+//             ACLO_DELAY clocks)
+//  sup_pwr_i  power reset request, level, any clock domain (synchronized to
+//             osc_clk). Works like a long button press or PLL failure: PWR_RST
+//             and everything below it is asserted while it is high, released
+//             PWR_WIDTH clocks after it is gone
+//
+// A PLL (re)configuration by the supervisor needs no extra input: drop
+// pll_lock while the PLL is reconfigured, it causes a power reset.
 //
 //
 // Copyright (c) 2014-2019 by 1801BM1@gmail.com
@@ -37,6 +54,8 @@ module wb_rst #(parameter
    input       pll_lock,      // PLL lock status
    input       button,        // external reset button
    input       sys_ready,     // external system ready
+   input       sup_rst_i,     // supervisor warm reset request (sys_clk domain)
+   input       sup_pwr_i,     // supervisor power reset request (async)
                               //
    output reg  pwr_rst,       // power reset event
    output reg  sys_rst,       // system reset event
@@ -79,6 +98,7 @@ reg   key_down;
 reg   key_long;
 
 reg   [1:0] key_syn;
+reg   [1:0] sup_pwr_syn = 2'b00;
 reg   pwr_event;
 wire  key_event;
 
@@ -119,7 +139,8 @@ begin
       end
    pll_reg <= pll_lock;
    but_reg_n <= button;
-   pwr_event <= ~pll_reg | key_long;
+   sup_pwr_syn <= {sup_pwr_syn[0], sup_pwr_i};
+   pwr_event <= ~pll_reg | key_long | sup_pwr_syn[1];
 end
 //
 // External button long press detector
@@ -149,7 +170,7 @@ begin
    key_syn[0] <= key_down | key_long;
    key_syn[1] <= key_syn[0];
 end
-assign key_event = key_syn[1];
+assign key_event = key_syn[1] | sup_rst_i;
 
 always @(posedge sys_clk or posedge pwr_event)
 begin

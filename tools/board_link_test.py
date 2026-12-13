@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """Link test of a board running wb_soc with MUX = 1 (for example boards/qa7, target vm2_mux).
 
-Start the bridge first:   tools/cpu11_mux.py run /dev/ttyUSB0 --link-dir /tmp/cpu11
-then:                     tools/board_link_test.py [--link-dir /tmp/cpu11] [--pi-digits 30]
+Start the bridge first:   tools/cpu11_mux.py run /dev/ttyUSB0 --link-dir /tmp/cpu11 --pidfile /tmp/cpu11.pid
+then:                     tools/board_link_test.py [--link-dir /tmp/cpu11] [--pidfile /tmp/cpu11.pid] [--pi-digits 30]
+
+The pid file is used to send the reset requests (signals) to the bridge. Without --pidfile the
+bridge is looked up by its command line (a process started as `python .../cpu11_mux.py run`), which
+fails if there are several.
 
 Checks (the board must run the vm2 test program, see lib/soc/tst):
   1. channel 2 is an echo (qa7 bring-up top): text, ESC/0xFF/0x80 bytes, all 256 byte values, 20000 random bytes
@@ -48,13 +52,29 @@ def show(b):
     return b.replace(b"\r", b"").replace(b"\n", b"|")
 
 
+def bridge_pid(pidfile):
+    if pidfile:
+        with open(pidfile) as f:
+            pid = int(f.read().strip())
+        os.kill(pid, 0)                              # raises if it is gone
+        return pid
+    # the command line must START with the interpreter, so a shell that merely mentions the name does not match
+    out = subprocess.run(["pgrep", "-f", r"^[^ ]*python[0-9.]* [^ ]*cpu11_mux\.py run"],
+                         capture_output=True, text=True).stdout.split()
+    pids = [int(x) for x in out if int(x) != os.getpid()]
+    if len(pids) != 1:
+        sys.exit("board_link_test: found %d bridge processes, use --pidfile" % len(pids))
+    return pids[0]
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--link-dir", default="/tmp/cpu11")
+    ap.add_argument("--pidfile", help="pid file of the bridge (cpu11_mux.py run --pidfile)")
     ap.add_argument("--pi-digits", type=int, default=30)
     args = ap.parse_args()
     ch0, ch1, ch2 = (opn(os.path.join(args.link_dir, "ch%d" % i)) for i in range(3))
-    pid = int(subprocess.check_output(["pgrep", "-f", "cpu11_mux.py run"]).split()[0])
+    pid = bridge_pid(args.pidfile)
     failed = []
 
     def check(name, ok, detail=""):

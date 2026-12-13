@@ -20,7 +20,7 @@ tool quirks (Vivado, Quartus, Icarus) and the old `wbc_lib` SoC that this librar
 | `lib/wb_<uart,vic,rst,timer,mem,gpio>/` | One core per peripheral, `rtl/<name>.v`, targets `default`, `lint` (`wb_rst`, `wb_uart`, `wb_vic` also `sim`) |
 | `lib/wb_uart_mux/` | `wb_uart_mux`: N byte-stream channels over one serial link, escape framing (`DLE` 0x10 default: `ESC ESC` literal, `ESC 0x80+n` select channel, `ESC 0xFF` resync, `ESC 0xFE` / `0xFD` warm / power reset request pulses `rst_req_o` / `pwr_req_o` for `wb_rst` `sup_rst_i` / `sup_pwr_i`, `ESC 0xFC` asks the mux to resync its direction), per-channel FIFOs that drop and count on overflow; `--target=sim` |
 | `docs/` | Documentation with Mermaid diagrams: architecture, uart-mux, reset-control, host-tools, verification, status. Keep it in sync with the code |
-| `tools/` | `board_link_test.py`: link and PDP-11 test on a board (needs the bridge running); `cpu11_mux.py`: host side of `wb_uart_mux` (pyserial, one PTY per channel, `reset` subcommand, SIGUSR1/2 reset requests); `test_cpu11_mux.py`: unit tests, bridge against a model of the FPGA, cross check with the Verilog wire dumps (`CPU11_MUX_SIM_DIR`) |
+| `tools/` | `board_link_test.py`: link and PDP-11 test on a board (needs the bridge running); `cpu11_mux.py`: host side of `wb_uart_mux` (pyserial, one PTY per channel, `reset` subcommand, SIGUSR1/2 reset requests, optional `--pidfile`); `test_cpu11_mux.py`: unit tests, bridge against a model of the FPGA, cross check with the Verilog wire dumps (`CPU11_MUX_SIM_DIR`) |
 | `lib/cpu_adapt/` | `cpu_adapt_<cpu>` adapters from the cpu11 `<cpu>_wb` masters to the library bus; flag `cpu_<name>` |
 | `lib/soc/` | `wb_soc`: generic SoC (adapter + intercon + peripherals) |
 | `boards/<board>/` | `<board>.core`, `rtl/` (top, PLL, vendor RAM), `syn/` (constraints, tool scripts). Done: `boards/qa7` (Vivado, target `vm2_mux`, built and run on the board) |
@@ -86,6 +86,7 @@ invent the register maps without asking.
 - Lessons from cpu11 that apply here: Vivado has no global include (use a Tcl `is_global_include`); Quartus macros are
   unescaped (set string defines from Tcl); `$readmemh/b` images need `file_type: mem` with `copyto`; ROM-name defines
   must be listed in the dependency's `default` target; never run Vivado builds in parallel.
+- Never find a process with `pgrep -f <name>` and kill it from a shell command that contains the same name: the pattern matches your own shell. Use `--pidfile` (`cpu11_mux.py`) or `pgrep -x`.
 - Use `--build-root` outside the repo (scratchpad); `build/` must never appear in commits.
 
 ## Validation

@@ -108,11 +108,11 @@ vivado -mode batch -nojournal -log /tmp/pgm.log -source $D/yshestakov_boards_qa7
 # (`fusesoc ... --run` is meant to do the same; in my session it printed nothing, so it is not what was tested)
 
 # the host side, the USB-UART of the board:
-.venv/bin/python tools/cpu11_mux.py run /dev/ttyUSB0 --link-dir /tmp/cpu11
-screen /tmp/cpu11/ch0       # the PDP-11 console; kill -USR1 <pid> gives a warm reset and the banner again
+.venv/bin/python tools/cpu11_mux.py run /dev/ttyUSB0 --link-dir /tmp/cpu11 --pidfile /tmp/cpu11.pid &
+screen /tmp/cpu11/ch0       # the PDP-11 console; kill -USR1 $(cat /tmp/cpu11.pid) gives a warm reset and the banner again
 
 # automatic test of the link and of the PDP-11 (needs the bridge above to run)
-.venv/bin/python tools/board_link_test.py
+.venv/bin/python tools/board_link_test.py --pidfile /tmp/cpu11.pid
 ```
 
 Expected:

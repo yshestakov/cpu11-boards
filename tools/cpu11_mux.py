@@ -16,12 +16,17 @@ Frame format, both directions (ESC is 0x10, DLE, by default):
     ESC 0xFC         (host -> FPGA) the FPGA sends ESC 0xFF and continues with channel 0
 
 Usage:
-    cpu11_mux.py run   /dev/ttyUSB1 [--baud 921600] [--link-dir DIR] [--reset warm|power]
+    cpu11_mux.py run   /dev/ttyUSB1 [--baud 921600] [--link-dir DIR] [--reset warm|power] [--pidfile FILE]
     cpu11_mux.py reset /dev/ttyUSB1 [--power]
 
 While `run` is active: SIGUSR1 sends a warm reset request, SIGUSR2 a power reset
 request, SIGINT/SIGTERM stop it. The PTY names are printed, with --link-dir they
 are also available as DIR/ch0, DIR/ch1, ...
+
+With --pidfile FILE the process id is written to FILE (nothing is written without the
+option). A second instance with the same FILE refuses to start while the first one is alive,
+a file of a dead process is replaced. The file is removed when the script stops (not after
+SIGKILL, the next start handles that).
 """
 import argparse
 import collections
@@ -250,6 +255,51 @@ class Bridge:
                 pass
 
 
+def pid_alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def acquire_pidfile(path):
+    """Write our pid to `path`; exit if another live instance owns it."""
+    for _ in range(3):
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+        except FileExistsError:
+            try:
+                with open(path) as f:
+                    old = int(f.read().strip() or 0)
+            except (ValueError, OSError):
+                old = 0
+            if old and old != os.getpid() and pid_alive(old):
+                raise SystemExit("cpu11_mux: already running (pid %d, %s)" % (old, path))
+            try:
+                os.unlink(path)                  # stale file of a dead process
+            except FileNotFoundError:
+                pass
+            continue
+        with os.fdopen(fd, "w") as f:
+            f.write("%d\n" % os.getpid())
+        return
+    raise SystemExit("cpu11_mux: cannot create the pid file %s" % path)
+
+
+def release_pidfile(path):
+    """Remove the pid file if it is ours."""
+    try:
+        with open(path) as f:
+            if int(f.read().strip() or 0) != os.getpid():
+                return
+        os.unlink(path)
+    except (OSError, ValueError):
+        pass
+
+
 def open_serial(port, baud):
     import serial                                   # pyserial
     return serial.Serial(port, baud, timeout=0, write_timeout=5)
@@ -265,6 +315,8 @@ def main(argv=None):
     run.add_argument("--esc", type=lambda s: int(s, 0), default=ESC)
     run.add_argument("--link-dir", help="create symlinks DIR/ch0, DIR/ch1, ... to the PTYs")
     run.add_argument("--reset", choices=("warm", "power"), help="send a reset request at start")
+    run.add_argument("--pidfile", help="write the process id to FILE, refuse to start if it is owned by a live process "
+                                       "(no pid file is written without this option)")
     rst = sub.add_parser("reset", help="send a reset request and exit")
     rst.add_argument("port")
     rst.add_argument("--baud", type=int, default=921600)
@@ -272,6 +324,16 @@ def main(argv=None):
     rst.add_argument("--power", action="store_true", help="power reset instead of the warm one")
     args = ap.parse_args(argv)
 
+    if args.cmd == "run" and args.pidfile:
+        acquire_pidfile(args.pidfile)
+        try:
+            return run_bridge(args)
+        finally:
+            release_pidfile(args.pidfile)
+    return run_bridge(args)
+
+
+def run_bridge(args):
     ser = open_serial(args.port, args.baud)
     if args.cmd == "reset":
         ser.write(FrameEncoder(esc=args.esc).command("power" if args.power else "warm"))

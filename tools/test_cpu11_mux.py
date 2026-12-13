@@ -185,6 +185,86 @@ class BridgeTest(unittest.TestCase):
         self.assertEqual([e[0] for e in self.model.events if e[0] == "power"], ["power"])
 
 
+class PidfileTest(unittest.TestCase):
+    def setUp(self):
+        self.model = FpgaModel()
+        self.model.release.set()
+        self.model.start()
+        self.tmp = tempfile.TemporaryDirectory()
+        self.pidfile = os.path.join(self.tmp.name, "mux.pid")
+        self.procs = []
+
+    def tearDown(self):
+        for p in self.procs:
+            if p.poll() is None:
+                p.terminate()
+                p.wait(5)
+            if p.stderr:
+                p.stderr.close()
+        self.model.running = False
+        self.tmp.cleanup()
+
+    def start(self, *extra):
+        p = subprocess.Popen([sys.executable, os.path.join(HERE, "cpu11_mux.py"), "run", self.model.path,
+                              "--link-dir", os.path.join(self.tmp.name, "l%d" % len(self.procs))] + list(extra),
+                             stderr=subprocess.PIPE)
+        self.procs.append(p)
+        return p
+
+    def wait_for(self, cond, what, t=5):
+        end = time.time() + t
+        while not cond():
+            self.assertLess(time.time(), end, what)
+            time.sleep(0.05)
+
+    def read_pid(self):
+        with open(self.pidfile) as f:
+            return int(f.read().strip())
+
+    def test_no_pidfile_by_default(self):
+        p = self.start()
+        self.wait_for(lambda: os.path.islink(os.path.join(self.tmp.name, "l0", "ch2")), "start")
+        self.assertEqual(os.listdir(self.tmp.name), ["l0"])
+        p.terminate()
+        p.wait(5)
+
+    def test_written_and_removed(self):
+        p = self.start("--pidfile", self.pidfile)
+        self.wait_for(lambda: os.path.exists(self.pidfile), "pid file")
+        self.assertEqual(self.read_pid(), p.pid)
+        p.terminate()                                   # SIGTERM
+        p.wait(5)
+        self.assertFalse(os.path.exists(self.pidfile))
+
+    def test_second_instance_refused(self):
+        p = self.start("--pidfile", self.pidfile)
+        self.wait_for(lambda: os.path.exists(self.pidfile), "pid file")
+        q = self.start("--pidfile", self.pidfile)
+        self.assertNotEqual(q.wait(5), 0)
+        self.assertIn(b"already running", q.stderr.read())
+        self.assertEqual(self.read_pid(), p.pid)         # the first one still owns it
+        self.assertIsNone(p.poll())
+
+    def test_stale_file_is_replaced(self):
+        dead = subprocess.Popen([sys.executable, "-c", "pass"])
+        dead.wait()
+        with open(self.pidfile, "w") as f:
+            f.write("%d\n" % dead.pid)
+        p = self.start("--pidfile", self.pidfile)
+        self.wait_for(lambda: os.path.exists(self.pidfile) and self.read_pid() == p.pid, "takeover")
+
+    def test_signals_through_the_pid_file(self):
+        self.start("--pidfile", self.pidfile)
+        self.wait_for(lambda: os.path.exists(self.pidfile), "pid file")
+        time.sleep(0.5)
+        os.kill(self.read_pid(), signal.SIGUSR1)
+        self.wait_for(lambda: "warm" in [e[0] for e in self.model.events], "warm request")
+
+    def test_reset_subcommand_writes_no_pidfile(self):
+        subprocess.check_call([sys.executable, os.path.join(HERE, "cpu11_mux.py"), "reset", self.model.path])
+        self.assertFalse(os.path.exists(self.pidfile))
+
+
 @unittest.skipUnless(os.environ.get("CPU11_MUX_SIM_DIR"), "set CPU11_MUX_SIM_DIR to the sim-icarus directory")
 class VerilogCrossCheck(unittest.TestCase):
     """Decode the wire dumps of the Verilog stress test with the Python decoder."""

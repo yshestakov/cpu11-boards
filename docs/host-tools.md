@@ -57,6 +57,7 @@ Options of `run`:
 | `--esc` | 0x10 | escape byte, must match `ESC` |
 | `--link-dir DIR` | none | create symlinks `DIR/ch0`, `DIR/ch1`, ... |
 | `--reset warm\|power` | none | send a reset request right after the start |
+| `--pidfile FILE` | none | write the process id to `FILE`; no file is written without the option |
 
 The script puts the PTYs in raw mode and keeps their slave side open, so a terminal program can be
 started and stopped without the channel closing.
@@ -74,8 +75,38 @@ While it runs:
 | `SIGINT`, `SIGTERM` | stop |
 
 ```sh
-kill -USR1 $(pgrep -f cpu11_mux.py)     # warm reset of the PDP-11
+kill -USR1 $(cat /run/cpu11.pid)         # warm reset of the PDP-11 (start with --pidfile /run/cpu11.pid)
 ```
+
+With `--pidfile` the process id is written at start and removed when the script stops (also on `SIGINT` and
+`SIGTERM`; after `SIGKILL` the file stays, and the next start replaces it because that process is gone).
+A second instance with the same file refuses to start while the first one is alive. This is also what keeps two
+bridges from fighting for the same serial port when they use the same file.
+
+### Running it as a service
+
+The script stays in the foreground, which is what a service manager wants. An example for systemd
+(**not tested**, adjust the paths and the port; the user needs the group `dialout`):
+
+```ini
+[Unit]
+Description=cpu11 multiplexer bridge
+
+[Service]
+Type=simple
+User=cpu11
+RuntimeDirectory=cpu11
+ExecStart=/opt/cpu11-boards/.venv/bin/python /opt/cpu11-boards/tools/cpu11_mux.py run /dev/ttyUSB0 \
+          --link-dir /run/cpu11 --pidfile /run/cpu11/mux.pid
+ExecReload=/bin/kill -USR1 $MAINPID
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+`systemctl reload cpu11` then gives a warm reset of the PDP-11. Without systemd use `nohup ... &` or `tmux`;
+there is no daemon option on purpose.
 
 If a channel's PTY is not read, its backlog grows up to 64 KiB, then it is dropped with a message.
 This is the host side of the same drop policy that the FPGA uses.
@@ -103,7 +134,7 @@ Events: `("data", ch, bytes)`, `("select", ch)`, `("resync",)`, `("warm",)`, `("
 
 ### Board test
 
-`tools/board_link_test.py` runs against a running bridge and a board with `wb_soc` `MUX = 1`: echo on channel 2, resets over the link, the banner and the PI program on channel 0 ([board-qa7.md](board-qa7.md)).
+`tools/board_link_test.py [--pidfile FILE]` runs against a running bridge and a board with `wb_soc` `MUX = 1`: echo on channel 2, resets over the link, the banner and the PI program on channel 0 ([board-qa7.md](board-qa7.md)).
 
 ### Not done
 

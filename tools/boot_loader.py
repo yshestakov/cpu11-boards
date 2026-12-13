@@ -12,11 +12,17 @@ How the loader works (the code modifies itself): R2 is the immediate operand of 
 each tape byte is stored at LOAD+R2 and the operand is incremented. So the tape is
     leader      0351 bytes (every one resets the pointer to 0352 = the operand itself)
     offset N    stored in the operand: the next byte goes to LOAD+N+1
-    program     up to 0342 bytes (even), ends exactly at LOAD+0343 (the top of the buffer)
+    program     up to 0326 bytes (even) = a 12 byte restore stub and the user code, ends exactly at
+                LOAD+0343 (the top of the buffer)
     6 bytes     the first 6 bytes of the loader (they land on xx7744..xx7751, restoring it)
     0373        stored in the operand: the next byte goes to the low byte of the final BR
     branch      offset of the BR so that it jumps to the first program byte
 LOAD = top of RAM - 0400, the loader starts at top - 034.
+
+The loader is NOT reusable after a load: its pointer operand and its final BR stay modified, a second
+start would store the leader bytes over its own code. The tape therefore starts the program with a
+restore stub (MOV #0352,@#xx7752 and MOV #000765,@#xx7774) that puts both back, so a reset can load
+again. The user code follows the stub, its address is the one bootstrap_tape() returns.
 """
 import argparse
 import struct
@@ -94,20 +100,32 @@ def write_vmem(path, words, per_line=14):
             i += 1
 
 
-def bootstrap_tape(code, mem_kb, leader=16, csr=CSR_DEFAULT):
+def restore_stub(mem_kb):
+    """12 bytes of code that put the loader's pointer operand and its BR back (see the module text)."""
+    lay = layout(mem_kb)
+    words = [0o012737, 0o000352, lay["start"] + 0o06,        # MOV #0352,@#xx7752
+             0o012737, 0o000765, lay["start"] + 0o30]        # MOV #000765,@#xx7774
+    return b"".join(struct.pack("<H", w) for w in words)
+
+
+def bootstrap_tape(code, mem_kb, leader=16, csr=CSR_DEFAULT, restore=True):
     """Tape that makes the bootstrap loader store `code` just below the loader and jump to it.
 
-    The code must be assembled for the address returned as the second value."""
+    With restore (the default) a restore stub runs first and leaves the loader as it was, the user
+    code starts 12 bytes after the stub. The code must be assembled for the address returned as the
+    second value. The code is at most 214 bytes (226 without the stub), even."""
     lay = layout(mem_kb)
-    n = len(code)
-    if n % 2 or n == 0 or n > 0o342:
-        raise ValueError("the program must be a non-zero even number of bytes, at most 0342 (226)")
-    first = lay["load"] + 0o344 - n                  # load address of the first program byte
+    stub = restore_stub(mem_kb) if restore else b""
+    prog = stub + bytes(code)
+    n = len(prog)
+    if len(code) % 2 or len(code) == 0 or n > 0o342:
+        raise ValueError("the code must be a non-zero even number of bytes, at most %d" % (0o342 - len(stub)))
+    first = lay["load"] + 0o344 - n                  # load address of the first program byte (the stub)
     offset = 0o343 - n                               # stored before it: next byte goes to LOAD+offset+1
     br = ((first - (lay["start"] + 0o30) - 2) // 2) & 0xFF   # BR is at xx7774 = start + 030
-    tape = bytes([0o351]) * leader + bytes([offset]) + bytes(code)
+    tape = bytes([0o351]) * leader + bytes([offset]) + prog
     tape += loader_bytes(mem_kb, csr)[:6] + bytes([0o373, br])
-    return tape, first
+    return tape, first + len(stub)
 
 
 def run_tape(tape, mem_kb, csr=CSR_DEFAULT):
@@ -130,6 +148,16 @@ def run_tape(tape, mem_kb, csr=CSR_DEFAULT):
     return mem, None
 
 
+def run_stub(mem, mem_kb, entry):
+    """Effect of the restore stub, checked: the bytes at `entry` must be the stub."""
+    lay = layout(mem_kb)
+    stub = restore_stub(mem_kb)
+    assert bytes(mem[entry + i] for i in range(len(stub))) == stub, "the restore stub is not at the jump target"
+    mem[lay["start"] + 0o6], mem[lay["start"] + 0o7] = 0o352 & 0xFF, 0o352 >> 8
+    mem[lay["start"] + 0o30], mem[lay["start"] + 0o31] = 0o765 & 0xFF, 0o765 >> 8
+    return mem
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -142,16 +170,17 @@ def main(argv=None):
     t.add_argument("code")
     t.add_argument("--mem-kb", type=int, default=16)
     t.add_argument("--leader", type=int, default=16)
+    t.add_argument("--no-restore", action="store_true", help="no restore stub: the loader can load only once")
     t.add_argument("-o", "--output", required=True)
     a = ap.parse_args(argv)
     if a.cmd == "mem":
         write_vmem(a.output, mem_words(a.cpu, a.mem_kb, a.csr))
     else:
         with open(a.code, "rb") as f:
-            tape, first = bootstrap_tape(f.read(), a.mem_kb, a.leader)
+            tape, first = bootstrap_tape(f.read(), a.mem_kb, a.leader, restore=not a.no_restore)
         with open(a.output, "wb") as f:
             f.write(tape)
-        print("tape of %d bytes, the program must be assembled for %o" % (len(tape), first), file=sys.stderr)
+        print("tape of %d bytes, the code must be assembled for %o" % (len(tape), first), file=sys.stderr)
 
 
 if __name__ == "__main__":

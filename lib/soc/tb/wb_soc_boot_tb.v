@@ -7,15 +7,18 @@
 // with the next byte of boot_test.tape.hex. The loader copies the program into place and jumps
 // to it, the program prints LOADED and '@' on the console (channel 0).
 //
+// The test runs twice: after the first load the PDP-11 is reset over the link (ESC FE) and has to load
+// the same tape again, which only works if the tape's restore stub left the loader unharmed.
+//
 // Checks: console text, one request token per tape byte, no drops, no framing errors.
 //
 `timescale 1ns / 100ps
 
 `ifndef WB_TB_END_US
-`define WB_TB_END_US 6000
+`define WB_TB_END_US 9000
 `endif
 `ifndef TAPE_N
-`define TAPE_N 57
+`define TAPE_N 69
 `endif
 
 module wb_soc_boot_tb();
@@ -127,13 +130,11 @@ begin
 end
 endtask
 
-reg [8*10-1:0] exp_text;
 integer ok;
-initial
+
+task check_pass(input integer pass);
 begin
-   wait (stop);
-   repeat (2000) @(posedge clk);
-   $write("console text on the link: ");
+   $write("pass %0d, console text on the link: ", pass);
    for (i = 0; i < con_n; i = i + 1) $write("%c", (con[i] > 8'o37 || con[i] == 8'o15 || con[i] == 8'o12) ? con[i] : 8'o52);
    $write("\n");
    // LOADED CR LF @
@@ -142,6 +143,23 @@ begin
    expect(ok, "the loaded program printed LOADED CR LF @ on the console");
    expect(tokens == TAPE_N, "one request token for every tape byte (the loader asked for exactly the tape)");
    expect(tokens_sent == TAPE_N, "all tape bytes were sent");
+end
+endtask
+
+initial
+begin
+   wait (stop);
+   repeat (2000) @(posedge clk);
+   check_pass(1);
+   //
+   // The loader must be usable again: the restore stub of the tape put it back. Reset the PDP-11
+   // over the link (ESC FE), rewind the tape, and expect the same again.
+   //
+   stop = 0; con_n = 0; tokens = 0; tokens_sent = 0;
+   host_byte(ESC); host_byte(8'hFE);
+   wait (stop);
+   repeat (2000) @(posedge clk);
+   check_pass(2);
    expect(ferrs == 0, "no framing errors");
    expect(other_n == 0, "nothing on channel 2");
    expect(rx_drops == 0 && tx_drops == 0, "no bytes dropped in the multiplexer");

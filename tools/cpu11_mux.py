@@ -17,11 +17,20 @@ Frame format, both directions (ESC is 0x10, DLE, by default):
 
 Usage:
     cpu11_mux.py run   /dev/ttyUSB1 [--baud 921600] [--link-dir DIR] [--reset warm|power] [--pidfile FILE]
+                                    [--lda FILE]
     cpu11_mux.py reset /dev/ttyUSB1 [--power]
 
 While `run` is active: SIGUSR1 sends a warm reset request, SIGUSR2 a power reset
 request, SIGINT/SIGTERM stop it. The PTY names are printed, with --link-dir they
 are also available as DIR/ch0, DIR/ch1, ...
+
+Paper tape reader (channel 1 of a board with wb_soc READER = 1, the PC11 reader at 177550):
+with --lda FILE (the name comes from the .lda absolute loader files, but any file works, also a
+bootstrap-format tape from tools/boot_loader.py) the script serves the reader: for every request
+token the FPGA sends on channel 1 it answers with the next byte of the file, in step with what the
+PDP-11 asks for, so nothing is ever lost. At the end of the file it stops answering (the reader stays
+busy, like a reader without tape). SIGHUP reloads FILE and rewinds. Without --lda channel 1 is an
+ordinary PTY.
 
 With --pidfile FILE the process id is written to FILE (nothing is written without the
 option). A second instance with the same FILE refuses to start while the first one is alive,
@@ -129,8 +138,35 @@ def log(msg):
     print("cpu11_mux: " + msg, file=sys.stderr, flush=True)
 
 
+class ReaderTape:
+    """The tape of the PC11 reader: one byte per request token of the FPGA."""
+
+    def __init__(self, path):
+        self.path = path
+        self.data = b""
+        self.pos = 0
+        self.reload()
+
+    def reload(self):
+        with open(self.path, "rb") as f:
+            self.data = f.read()
+        self.pos = 0
+
+    def take(self, n):
+        """The next n bytes of the tape (fewer at the end)."""
+        chunk = self.data[self.pos:self.pos + n]
+        self.pos += len(chunk)
+        return chunk
+
+    @property
+    def finished(self):
+        return self.pos >= len(self.data)
+
+
 class Bridge:
     """Serial link <-> one PTY per channel."""
+
+    READER_CHANNEL = 1
 
     MAX_BACKLOG = 1 << 16
 
@@ -145,6 +181,7 @@ class Bridge:
         self.dropped = [0] * n_ch
         self.backlog = [collections.deque() for _ in range(n_ch)]
         self.stop = False
+        self.tape = None
         self.requests = []
         self.masters = []
         self.slaves = []
@@ -189,9 +226,28 @@ class Bridge:
             elif ev[0] == "data":
                 if not self.synced:
                     self.discarded += len(ev[2])
+                elif self.tape is not None and ev[1] == self.READER_CHANNEL:
+                    self.serve_tape(len(ev[2]))                 # every byte on this channel is a request token
                 else:
                     self.backlog[ev[1]].extend(ev[2])
         self.flush_ptys()
+
+    def set_tape(self, path):
+        self.tape = ReaderTape(path)
+        log("reader: tape %s, %d bytes" % (path, len(self.tape.data)))
+
+    def rewind_tape(self):
+        if self.tape is not None:
+            self.tape.reload()
+            log("reader: tape reloaded, %d bytes, rewound" % len(self.tape.data))
+
+    def serve_tape(self, n_requests):
+        was_finished = self.tape.finished
+        chunk = self.tape.take(n_requests)
+        if chunk:
+            self.ser.write(self.encoder.encode(self.READER_CHANNEL, chunk))
+        if self.tape.finished and not was_finished:
+            log("reader: end of the tape (%d bytes sent), no more answers" % len(self.tape.data))
 
     def flush_ptys(self):
         for ch in range(self.n_ch):
@@ -229,7 +285,11 @@ class Bridge:
         warned = False
         while not self.stop:
             while self.requests:
-                self.send_command(self.requests.pop(0))
+                req = self.requests.pop(0)
+                if req == "rewind":
+                    self.rewind_tape()
+                else:
+                    self.send_command(req)
             timeout = 0.05 if any(self.backlog) else 0.2
             for key, _ in sel.select(timeout):
                 if key.data == "serial":
@@ -315,6 +375,8 @@ def main(argv=None):
     run.add_argument("--esc", type=lambda s: int(s, 0), default=ESC)
     run.add_argument("--link-dir", help="create symlinks DIR/ch0, DIR/ch1, ... to the PTYs")
     run.add_argument("--reset", choices=("warm", "power"), help="send a reset request at start")
+    run.add_argument("--lda", metavar="FILE", help="serve the paper tape reader (channel 1) from FILE, "
+                                                    "SIGHUP reloads and rewinds")
     run.add_argument("--pidfile", help="write the process id to FILE, refuse to start if it is owned by a live process "
                                        "(no pid file is written without this option)")
     rst = sub.add_parser("reset", help="send a reset request and exit")
@@ -342,6 +404,8 @@ def run_bridge(args):
         return 0
 
     bridge = Bridge(ser, args.channels, link_dir=args.link_dir, esc=args.esc)
+    if args.lda:
+        bridge.set_tape(args.lda)
 
     def on_stop(*_):
         bridge.stop = True
@@ -349,6 +413,7 @@ def run_bridge(args):
     signal.signal(signal.SIGTERM, on_stop)
     signal.signal(signal.SIGUSR1, lambda *_: bridge.requests.append("warm"))
     signal.signal(signal.SIGUSR2, lambda *_: bridge.requests.append("power"))
+    signal.signal(signal.SIGHUP, lambda *_: bridge.requests.append("rewind"))
     try:
         bridge.run(args.reset)
     finally:

@@ -89,6 +89,7 @@ class FpgaModel(threading.Thread):
         self.junk = junk
         self.running = True
         self.reply = b""
+        self.echo = True                          # echo the data of every channel back
         self.release = threading.Event()          # the answer to ESC FC is held back until set
 
     def run(self):
@@ -106,7 +107,7 @@ class FpgaModel(threading.Thread):
             out = b""
             for ev in self.dec.feed(data):
                 self.events.append(ev)
-                if ev[0] == "data":
+                if ev[0] == "data" and self.echo:
                     out += self.enc.encode(ev[1], ev[2])           # echo
                 elif ev[0] == "txsync":
                     self.reply = self.junk + self.enc.resync()   # stale bytes before the marker
@@ -183,6 +184,87 @@ class BridgeTest(unittest.TestCase):
                                "--power"])
         time.sleep(0.5)
         self.assertEqual([e[0] for e in self.model.events if e[0] == "power"], ["power"])
+
+
+class TapeTest(unittest.TestCase):
+    """--lda: the paper tape reader on channel 1, one byte per request token."""
+    TAPE = bytes([1, 2, 0x10, 0xFF, 0x80, 5, 6])
+
+    def setUp(self):
+        self.model = FpgaModel()
+        self.model.echo = False
+        self.model.release.set()
+        self.model.start()
+        self.tmp = tempfile.TemporaryDirectory()
+        self.tapefile = os.path.join(self.tmp.name, "t.lda")
+        with open(self.tapefile, "wb") as f:
+            f.write(self.TAPE)
+        self.proc = subprocess.Popen([sys.executable, os.path.join(HERE, "cpu11_mux.py"), "run", self.model.path,
+                                      "--link-dir", os.path.join(self.tmp.name, "l"), "--lda", self.tapefile],
+                                     stderr=subprocess.PIPE)
+        deadline = time.time() + 5
+        while not os.path.islink(os.path.join(self.tmp.name, "l", "ch2")):
+            self.assertLess(time.time(), deadline, "bridge did not start")
+            time.sleep(0.05)
+        time.sleep(0.5)                                    # the resync handshake
+
+    def tearDown(self):
+        self.proc.terminate()
+        self.proc.wait(5)
+        self.proc.stderr.close()
+        self.model.running = False
+        self.tmp.cleanup()
+
+    def request(self, n=1):
+        os.write(self.model.master, self.model.enc.encode(1, b"\x01" * n))
+
+    def received(self):
+        return b"".join(e[2] for e in self.model.events if e[0] == "data" and e[1] == 1)
+
+    def wait_bytes(self, n, t=3):
+        end = time.time() + t
+        while len(self.received()) < n and time.time() < end:
+            time.sleep(0.02)
+        time.sleep(0.2)
+        return self.received()
+
+    def test_one_byte_per_request(self):
+        for i in range(3):
+            self.request()
+            self.assertEqual(self.wait_bytes(i + 1), self.TAPE[:i + 1])
+
+    def test_several_requests_at_once_and_escape_bytes(self):
+        self.request(5)
+        self.assertEqual(self.wait_bytes(5), self.TAPE[:5])    # includes 0x10 (ESC) and 0xFF, 0x80
+
+    def test_end_of_tape_and_rewind(self):
+        self.request(len(self.TAPE))
+        self.assertEqual(self.wait_bytes(len(self.TAPE)), self.TAPE)
+        self.request(3)                                          # no tape left
+        self.assertEqual(self.wait_bytes(len(self.TAPE) + 1, t=1), self.TAPE)
+        self.proc.send_signal(signal.SIGHUP)                     # reload and rewind
+        time.sleep(0.5)
+        self.request(2)
+        self.assertEqual(self.wait_bytes(len(self.TAPE) + 2), self.TAPE + self.TAPE[:2])
+
+    def test_reload_picks_up_a_new_file(self):
+        self.request(2)
+        self.wait_bytes(2)
+        with open(self.tapefile, "wb") as f:
+            f.write(b"NEW")
+        self.proc.send_signal(signal.SIGHUP)
+        time.sleep(0.5)
+        self.request(3)
+        self.assertEqual(self.wait_bytes(5), self.TAPE[:2] + b"NEW")
+
+    def test_tokens_do_not_reach_the_channel_pty(self):
+        fd = os.open(os.path.join(self.tmp.name, "l", "ch1"), os.O_RDWR | os.O_NOCTTY)
+        tty.setraw(fd)
+        self.request(2)
+        self.wait_bytes(2)
+        r, _, _ = select.select([fd], [], [], 0.3)
+        os.close(fd)
+        self.assertFalse(r)
 
 
 class PidfileTest(unittest.TestCase):

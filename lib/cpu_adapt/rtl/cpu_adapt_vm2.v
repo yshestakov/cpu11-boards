@@ -12,6 +12,9 @@
 // (irq_i[7]). The vector comes from wb_vic through wbi_dat_i, handshaked by
 // wbi_stb_o/wbi_ack_i, wbi_una_o marks the unaddressed (start address) read.
 //
+// start_i / boot_i: start_i: unaddressed-read word, [15:8] start address, [7] FIS control; the CPU gets it through the vector
+//   interrupt controller (wb_vic rsel, connected in wb_soc), boot_i unused
+//
 module cpu_adapt_vm2 #(
    parameter ADDR_W       = 22,
    parameter FIX_PREFETCH = 0          // 1801BM2 prefetch bugfix
@@ -27,6 +30,8 @@ module cpu_adapt_vm2 #(
    input                halt_i,        // halt request
    input                evnt_i,        // timer event
    input  [7:4]         irq_i,         // vectored interrupt requests (wb_vic)
+   input  [15:0]        start_i,       // start address / configuration word
+   input  [1:0]         boot_i,        // boot mode
                                        //
    output [ADDR_W-1:0]  wbm_adr_o,
    output [15:0]        wbm_dat_o,

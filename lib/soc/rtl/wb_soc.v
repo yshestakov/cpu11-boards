@@ -43,7 +43,8 @@ module wb_soc #(
                                        //
    input          ext_reset,           // external reset button
    input          ext_ready,           // external system ready
-   input   [15:0] ext_una,             // config word/start address
+   input   [15:0] ext_una,             // config word/start address (start_i of the adapter)
+   input    [1:0] ext_boot,            // boot mode (boot_i of the adapter)
    input          ext_halt,            // external halt request
    input          ena_timer,           // enable system timer
    input          ena_slow,            // enable slow clock
@@ -135,6 +136,8 @@ wb_rst #(
    .halt_i(ext_halt),
    .evnt_i(i50Hz & ena_timer),
    .irq_i(vm_virq),
+   .start_i(ext_una),
+   .boot_i(ext_boot),
 
    .wbm_adr_o(wb_adr),
    .wbm_dat_o(wb_out),

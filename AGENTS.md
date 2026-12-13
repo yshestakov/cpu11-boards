@@ -36,6 +36,15 @@ the other adapters, `wb_timer` are **skeletons**: ports and wiring exist and ela
 (`wb_*` slaves return 0/ack, `cpu_adapt_*` do not instantiate the CPU, `wb_soc` is empty). Say so when reporting;
 never describe a skeleton as working. `boards/` is empty: no board has been ported.
 
+## Direction (from the owner)
+
+Planned: a "supervisor CPU" next to the cpu11 SoC that controls the PDP-11 CPU: reset and PLL (re)configuration,
+start address/boot mode (`start_i`/`boot_i` of the adapters), and one USB-UART shared between several virtual
+devices (cpu11 console, LDA/paper-tape or card reader, supervisor console in ODT style, block device emulation over a
+high-speed serial link). So: keep reset, start options and the UART front end controllable from a bus/registers,
+not from `config.v` macros or constants; extend `wb_rst` and `wb_soc` in that direction. Not designed yet, do not
+invent the register maps without asking.
+
 ## Design rules
 
 - **Porting method**: copy the original, rename modules, then add a test bench that runs the port and the original
@@ -50,6 +59,9 @@ never describe a skeleton as working. `boards/` is empty: no board has been port
   identical until told otherwise.
 - **Components know nothing about neighbours**: no hardcoded address, CPU or board; only Wishbone ports and
   parameters. Address map and interrupt wiring live in `wb_soc` (parameters).
+- **Start options**: every adapter has `start_i[15:0]` (start address / config word, meaning per CPU, documented in
+  each adapter's header) and `boot_i[1:0]` (boot mode). `wb_soc` exposes them as `ext_una` / `ext_boot`; `ext_una`
+  also feeds the `rsel` of `wb_vic` (unaddressed read of vm2/f11).
 - **Per-CPU quirks stay in the adapter** (address width, vector/`wbi_*` path, `ios`, T-11: no bus timeout, no timer,
   vector 100 via internal vector mode).
 - **Boards supply only what is board-specific**: pins, PLL, clock/reset conditioning, vendor RAM primitives. Reuse

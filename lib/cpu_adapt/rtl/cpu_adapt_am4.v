@@ -4,6 +4,8 @@
 // interrupts of wb_vic). Port list is common to all cpu_adapt_* modules.
 // SKELETON: does not instantiate the CPU yet.
 //
+// start_i / boot_i: start_i unused; boot_i as for lsi (vm_bsel)
+//
 module cpu_adapt_am4 #(
    parameter ADDR_W = 22
 )(
@@ -18,6 +20,8 @@ module cpu_adapt_am4 #(
    input                halt_i,        // halt request
    input                evnt_i,        // timer event
    input  [7:4]         irq_i,         // vectored interrupt requests (wb_vic)
+   input  [15:0]        start_i,       // start address / configuration word
+   input  [1:0]         boot_i,        // boot mode
                                        //
    output [ADDR_W-1:0]  wbm_adr_o,
    output [15:0]        wbm_dat_o,

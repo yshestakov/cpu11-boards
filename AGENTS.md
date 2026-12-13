@@ -29,8 +29,9 @@ VLNV: `yshestakov:wb:<component>:<ver>` for the library, `yshestakov:boards:<boa
 
 `wb_rst`, `wb_uart` and `wb_vic` are **ported** (identical to `wbc_rst` / `wbc_uart` / `wbc_vic`, proven by lock-step test benches against the originals, `--target=sim`;
 `wb_rst` has no bus port: it is the clock/reset/strobe source, not a Wishbone slave; `wb_uart` keeps the original ports, address decoding is up to the interconnect). `wb_intercon`, `wb_mem` (from `wbc_mem_generic`), `wb_gpio` (the display registers of the old SoCs), `cpu_adapt_vm2` and `wb_soc`
-are **written** and run the vm2 test program (`--target=sim_vm2` of `wb_soc`; compare its `tty:` lines with the old
-`wbc_lib --target=cpu_vm2`; each run takes about 10 minutes). All `cpu_adapt_*` share one port list (see `cpu_adapt_vm2.v`);
+are **written** and run the vm2 test program (`--target=sim_vm2` of `wb_soc`; its 40 `tty:` lines, the banner `**Press zero to start PI calculation..**`, are identical to the old
+`wbc_lib --target=cpu_vm2`; both then idle until the 5 ms limit because the test waits for a key, nothing drives the
+UART input; each run takes 6-10 minutes). All `cpu_adapt_*` share one port list (see `cpu_adapt_vm2.v`);
 the other adapters, `wb_timer` are **skeletons**: ports and wiring exist and elaborate with Icarus, there is no function yet
 (`wb_*` slaves return 0/ack, `cpu_adapt_*` do not instantiate the CPU, `wb_soc` is empty). Say so when reporting;
 never describe a skeleton as working. `boards/` is empty: no board has been ported.

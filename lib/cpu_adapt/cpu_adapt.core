@@ -80,6 +80,7 @@ targets:
     default_tool: icarus
     filesets: [common, cpu_lsi]
     toplevel: cpu_adapt_lsi
+    parameters: ['LSI11_FILE_MICROM="all_22b.rom"']
     tools:
       icarus:
         iverilog_options: [-g2005]

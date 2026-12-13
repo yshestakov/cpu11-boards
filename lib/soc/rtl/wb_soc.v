@@ -40,6 +40,9 @@ module wb_soc #(
    parameter UART_PRIO    = 3'o7,        // console interrupt priority
    parameter RX_VEC       = 12'o060,     // console receiver vector
    parameter TX_VEC       = 12'o064,     // console transmitter vector
+   parameter [21:0] GPIO_ADDR  = 22'o17777700,   // display registers: base, address mask and the bit that selects
+   parameter [21:0] GPIO_AMASK = 22'o17777760,   //   register 1 (vm3: 177714, mask 17777774, bit 1)
+   parameter GPIO_SEL     = 0,
    parameter CPU_REGS     = 0,           // 1 - the CPU answers at 17777700..17777717 itself (vm1), the display
                                          //     registers then snoop the writes to 17777714
    parameter [21:0] END_ADDR0 = 22'o000172,    // addresses that raise tty_end (the test program stop flag)
@@ -209,8 +212,8 @@ localparam [ADDR_W-1:0] MEM_BASE  = 22'o00000000;
 localparam [ADDR_W-1:0] MEM_MASK  = {{(ADDR_W-MEM_AW-1){1'b1}}, {(MEM_AW+1){1'b0}}};
 localparam [ADDR_W-1:0] UART_BASE = 22'o17777560;
 localparam [ADDR_W-1:0] UART_MASK = 22'o17777770;   // 8 bytes
-localparam [ADDR_W-1:0] GPIO_BASE = CPU_REGS ? 22'o17777714 : 22'o17777700;
-localparam [ADDR_W-1:0] GPIO_MASK = CPU_REGS ? 22'o17777776 : 22'o17777760;   // 2 / 16 bytes
+localparam [ADDR_W-1:0] GPIO_BASE = CPU_REGS ? 22'o17777714 : GPIO_ADDR;
+localparam [ADDR_W-1:0] GPIO_MASK = CPU_REGS ? 22'o17777776 : GPIO_AMASK;   // 2 bytes with CPU_REGS, else as set
 // paper tape reader (PC11), only with MUX = 1 and READER = 1: PRS 17777550, PRB 17777552
 localparam [ADDR_W-1:0] RDR_BASE  = (READER && MUX) ? 22'o17777550 : 22'o17777777;
 localparam [ADDR_W-1:0] RDR_MASK  = (READER && MUX) ? 22'o17777774 : 22'o00000000;   // 4 bytes
@@ -379,7 +382,7 @@ begin : g_mux
 end
 endgenerate
 
-wb_gpio #(.ADDR_W(ADDR_W), .SNOOP(CPU_REGS)) gpio
+wb_gpio #(.ADDR_W(ADDR_W), .SNOOP(CPU_REGS), .SEL_BIT(CPU_REGS ? 0 : GPIO_SEL)) gpio
 (
    .wb_clk_i(wb_clk), .wb_rst_i(sys_init), .wb_adr_i(s_adr), .wb_dat_i(s_out),
    .wb_dat_o(s_dat[47:32]), .wb_cyc_i(s_cyc), .wb_stb_i(s_stb[2]), .wb_we_i(s_we),

@@ -2,7 +2,7 @@
 // wb_gpio - two 16-bit output registers (the display registers of wbc_<cpu>)
 //
 // Behaviour of the register block of the old SoCs (xen/lib/wbc_vm2.v):
-//  - a write with adr[0] = 0 loads reg0, with adr[0] = 1 loads reg1 (both
+//  - a write with adr[SEL_BIT] = 0 loads reg0, with adr[SEL_BIT] = 1 loads reg1 (SEL_BIT = 0 by default) (both
 //    take the whole write data bus, so reg1 is only reachable by byte-odd writes)
 //  - reads return zero, the access is acknowledged at once (combinationally)
 //  - wb_rst_i clears both registers
@@ -11,7 +11,8 @@
 //
 module wb_gpio #(
    parameter ADDR_W = 22,
-   parameter SNOOP  = 0               // 1 - only watch the writes, never acknowledge (the CPU answers)
+   parameter SNOOP  = 0,              // 1 - only watch the writes, never acknowledge (the CPU answers)
+   parameter SEL_BIT = 0              // address bit that selects register 1 (0: odd byte address, 1: vm3)
 )(
    input                wb_clk_i,
    input                wb_rst_i,
@@ -36,8 +37,8 @@ begin
    end
    else
    begin
-      if (wb_stb_i & ~wb_adr_i[0] & wb_we_i) gpio0_o <= wb_dat_i;
-      if (wb_stb_i &  wb_adr_i[0] & wb_we_i) gpio1_o <= wb_dat_i;
+      if (wb_stb_i & ~wb_adr_i[SEL_BIT] & wb_we_i) gpio0_o <= wb_dat_i;
+      if (wb_stb_i &  wb_adr_i[SEL_BIT] & wb_we_i) gpio1_o <= wb_dat_i;
    end
 end
 

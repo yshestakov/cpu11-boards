@@ -20,7 +20,7 @@ or in software.
 | `wb_timer` | **skeleton** | the old SoCs have no separate timer, the tick comes from `wb_rst` |
 | `wb_soc` | written, vm2 only | `MUX = 0` serial console, `MUX = 1` console over the link (simulated: banner, typed `0`, warm reset over the link) |
 | `tools/cpu11_mux.py` | written | host side, tested against a model and the Verilog bench |
-| `boards/` | **empty** | no board is ported yet |
+| `boards/qa7` | built, **not run on the board** | Vivado build of `vm2_mux`: timing met at 105 MHz; see [board-qa7.md](board-qa7.md) |
 
 ## Plan
 
@@ -35,7 +35,7 @@ Open, in rough order:
 
 1. The reader channel device (paper tape reader style registers, a protocol for the host script) and the supervisor channel logic.
 2. Real adapters for the other CPUs, starting with the ones with the simplest bus (vm1, lsi).
-3. A first board: pins, PLL and clock conditioning, vendor RAM; the board core depends on `wb_soc`.
+3. Load the QA7 bitstream and run the checks of [board-qa7.md](board-qa7.md); more boards (Gowin, Altera) after that.
 4. Bus registers for the reset requests and for the start options, run-time configurable reset timing.
 5. Block device emulation: a packet channel with a length and a CRC, a storage backend in the host script (floppy, RL02).
 6. Flow control per channel if the drop policy turns out to be a problem in use.

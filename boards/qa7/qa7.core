@@ -1,0 +1,65 @@
+CAPI=2:
+name: yshestakov:boards:qa7:0.1.0
+description: QMTech QA7 board (Artix-7 XC7A35T, daughter board) with the wb_soc PDP-11 SoC and the console over wb_uart_mux
+
+# Top: rtl/qa7_top.v (same pins as xen/qa7 of cpu11), PLLs: rtl/xpll.v (copied unchanged from cpu11),
+# pins: syn/qa7.xdc (copied from cpu11). Vivado is required:
+#
+#   . /opt/xilinx/Vivado/2023.2/settings64.sh
+#   fusesoc --config fusesoc.conf run --build-root <dir> --target=vm2_mux yshestakov:boards:qa7
+#
+# The bitstream is <dir>/yshestakov_boards_qa7_0.1.0/vm2_mux-vivado/*.runs/impl_1/qa7_top.bit.
+# The serial port of the board (cp2102) is the multiplexed link, 921600 baud, see docs/host-tools.md.
+
+filesets:
+  rtl:
+    files:
+      - rtl/xpll.v
+      - rtl/qa7_top.v
+    file_type: verilogSource
+    depend: ["yshestakov:wb:wb_soc"]
+
+  constraints:
+    files:
+      - syn/qa7.xdc: {file_type: xdc}
+      - syn/impl_strategy.tcl: {file_type: tclSource}
+
+targets:
+  default: &default
+    filesets: [rtl, constraints]
+    default_tool: vivado
+    toplevel: qa7_top
+    tools:
+      vivado:
+        part: xc7a35tftg256-1
+
+  # vm2 at 105 MHz, the PDP-11 test program, console over the link
+  vm2_mux:
+    <<: *default
+    description: VM2 SoC at 105 MHz, console over the multiplexed link
+    flags: {cpu_vm2: true, image_vm2: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, QA7_PLL=qa7_pll105, CONFIG_PLL_105=true, QA7_SYS_CLOCK=105000000, QA7_LINK_BAUD=921000]
+
+parameters:
+  QA7_PLL:
+    datatype: str
+    description: Module name of the PLL of xpll.v
+    paramtype: vlogdefine
+  QA7_SYS_CLOCK:
+    datatype: int
+    description: System clock frequency, Hz (the PLL output)
+    paramtype: vlogdefine
+  QA7_LINK_BAUD:
+    datatype: int
+    description: Serial link baud rate passed to wb_soc (chosen so that SYSCLK / baud is an integer)
+    paramtype: vlogdefine
+  CONFIG_PLL_105:
+    datatype: bool
+    description: Enables the module qa7_pll105 in xpll.v
+    paramtype: vlogdefine
+  WB_SOC_CPU:
+    datatype: str
+    description: Module name of the CPU adapter
+    paramtype: vlogdefine
+
+# vim: set ts=2 sw=2 et:

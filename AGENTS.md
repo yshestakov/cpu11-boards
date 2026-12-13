@@ -23,7 +23,7 @@ tool quirks (Vivado, Quartus, Icarus) and the old `wbc_lib` SoC that this librar
 | `tools/` | `cpu11_mux.py`: host side of `wb_uart_mux` (pyserial, one PTY per channel, `reset` subcommand, SIGUSR1/2 reset requests); `test_cpu11_mux.py`: unit tests, bridge against a model of the FPGA, cross check with the Verilog wire dumps (`CPU11_MUX_SIM_DIR`) |
 | `lib/cpu_adapt/` | `cpu_adapt_<cpu>` adapters from the cpu11 `<cpu>_wb` masters to the library bus; flag `cpu_<name>` |
 | `lib/soc/` | `wb_soc`: generic SoC (adapter + intercon + peripherals) |
-| `boards/<board>/` | `<board>.core`, `rtl/` (top, PLL, vendor RAM), `syn/` (constraints, tool scripts) |
+| `boards/<board>/` | `<board>.core`, `rtl/` (top, PLL, vendor RAM), `syn/` (constraints, tool scripts). Done: `boards/qa7` (Vivado, target `vm2_mux`, built, not run on the board) |
 | `sim/`, `tst/`, `docs/` | Shared SoC testbench, PDP-11 test images, documentation |
 
 VLNV: `yshestakov:wb:<component>:<ver>` for the library, `yshestakov:boards:<board>:<ver>` for boards.
@@ -38,7 +38,7 @@ are **written** and run the vm2 test program (`--target=sim_vm2` of `wb_soc`; it
 UART input; each run takes 6-10 minutes). All `cpu_adapt_*` share one port list (see `cpu_adapt_vm2.v`);
 the other adapters, `wb_timer` are **skeletons**: ports and wiring exist and elaborate with Icarus, there is no function yet
 (`wb_*` slaves return 0/ack, `cpu_adapt_*` do not instantiate the CPU, `wb_soc` is empty). Say so when reporting;
-never describe a skeleton as working. `boards/` is empty: no board has been ported.
+never describe a skeleton as working. `boards/qa7` is built but has not been loaded onto the board.
 
 ## Direction (from the owner)
 

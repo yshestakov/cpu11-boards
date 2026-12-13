@@ -1,0 +1,174 @@
+//______________________________________________________________________________
+//
+// Top module for the QMTECH Artix-7 DDR3 core board with the daughter board (QA7)
+//
+// Based on xen/qa7/rtl/qa7_top.v of cpu11 (Copyright (c) 2020 by yshestakov@gmail.com),
+// same ports and pins, but the CPU is the generic wb_soc of the cpu11-boards library
+// with the console over the multiplexed serial link (wb_uart_mux):
+//
+//   cp2102 USB-UART  <-- 921600 baud link -->  wb_uart_mux
+//                                                 ch0  PDP-11 console (wb_uart_vc)
+//                                                 ch1  reader, discarded for now
+//                                                 ch2  supervisor console, echo (bring-up test)
+//
+// Macros (set by qa7.core): QA7_PLL (module name of the PLL from xpll.v),
+// QA7_SYS_CLOCK (its frequency, Hz), QA7_LINK_BAUD (see below).
+//
+// Buttons: SW1 (qa7_button[0]) is the reset button: short press - warm reset, hold for
+// a second - power reset. The multiplexer commands ESC 0xFE / 0xFD do the same.
+//______________________________________________________________________________
+//
+module qa7_top
+(
+   input          qa7_clock_50,     // clock input 50 MHz
+                                    //
+   input          qa7_reset_n,      // push reset button, core board SW2 (not used)
+   input    [4:0] qa7_button,       // push button [4:0], daughter board
+   output   [5:0] qa7_led,          // led outputs: 0 - core board, [5:1] - daughter board
+   output   [7:0] qa7_hex,          // seven segment digit mask
+   output   [2:0] qa7_hsel,         // seven segment digit select
+                                    //
+   output         qa7_uart_txd,     // UART transmitter
+   input          qa7_uart_rxd,     // UART receiver
+                                    //
+   inout   [1:0]  qa7_gpio1         // GPIO Connection 1
+);
+
+localparam SYSCLK = `QA7_SYS_CLOCK;
+
+//______________________________________________________________________________
+//
+wire        sys_clk_p;           // system positive clock (all buses)
+wire        sys_clk_n;           // system negative clock (180 phase shift)
+wire        sys_plock;           //
+wire        ena_us, ena_ms;      //
+wire        sys_rst, pwr_rst;    //
+
+reg   [2:0] hsel;                //
+wire  [7:0] seg_hex0;            // seven segment digit 0
+wire  [7:0] seg_hex1;            // seven segment digit 1
+wire  [7:0] seg_hex2;            // seven segment digit 2
+wire  [7:0] seg_hex3;            // seven segment digit 3
+wire  [7:0] leds;                // output LEDs
+wire        tty_end, tty_stb;    // debug (unused on the board)
+wire  [7:0] tty_dat;             //
+wire        uart_rts;            //
+
+// channel 2 (supervisor console): echo, a link test that needs no PDP-11
+wire  [7:0] ch2_data;
+wire        ch2_valid, ch2_ready;
+// channel 1 (reader): bytes from the host are discarded, nothing is sent
+wire  [7:0] ch1_data;
+wire        ch1_valid;
+
+//______________________________________________________________________________
+//
+// Clock: the PLL feeds both phases of the system clock
+//
+`QA7_PLL corepll
+(
+   .inclk0(qa7_clock_50),
+   .c0(sys_clk_p),
+   .c1(sys_clk_n),
+   .locked(sys_plock)
+);
+
+//______________________________________________________________________________
+//
+// The SoC. osc_clk is the system clock (qa7_clock_50 can feed the PLL only),
+// so OSCCLK is SYSCLK: the millisecond counters of wb_rst run from it.
+//
+// The link divisor is SYSCLK / QA7_LINK_BAUD rounded down; QA7_LINK_BAUD is chosen so that
+// it is exact, e.g. 105 MHz / 921000 = 114.0, the real rate is 921053 baud, 0.06 % from 921600.
+//
+wb_soc #(
+   .OSCCLK(SYSCLK),
+   .SYSCLK(SYSCLK),
+   .BAUD_RATE(115200),
+   .MUX(1),
+   .LINK_BAUD(`QA7_LINK_BAUD)
+) soc
+(
+   .osc_clk(sys_clk_p),
+   .sys_clk_p(sys_clk_p),
+   .sys_clk_n(sys_clk_n),
+   .sys_plock(sys_plock),
+   .sys_us(ena_us),
+   .sys_ms(ena_ms),
+   .sys_rst(sys_rst),
+   .pwr_rst(pwr_rst),
+
+   .ext_reset(qa7_button[0]),
+   .ext_ready(1'b1),
+   .sup_rst(1'b0),
+   .sup_pwr(1'b0),
+   .ext_una(16'o000000),
+   .ext_boot(2'b11),
+   .ext_halt(1'b0),
+   .ena_timer(1'b1),
+   .ena_slow(1'b0),
+
+   .uart_rxd(qa7_uart_rxd),
+   .uart_txd(qa7_uart_txd),
+   .uart_cts(1'b0),
+   .uart_rts(uart_rts),
+
+   .ch1_rx_data_o(ch1_data),
+   .ch1_rx_valid_o(ch1_valid),
+   .ch1_rx_ready_i(1'b1),
+   .ch1_tx_data_i(8'h00),
+   .ch1_tx_valid_i(1'b0),
+   .ch1_tx_ready_o(),
+
+   .ch2_rx_data_o(ch2_data),
+   .ch2_rx_valid_o(ch2_valid),
+   .ch2_rx_ready_i(ch2_ready),
+   .ch2_tx_data_i(ch2_data),
+   .ch2_tx_valid_i(ch2_valid),
+   .ch2_tx_ready_o(ch2_ready),
+
+   .mux_rx_drops_o(),
+   .mux_tx_drops_o(),
+
+   .tty_end(tty_end),
+   .tty_stb(tty_stb),
+   .tty_dat(tty_dat),
+
+   .seg_hex0(seg_hex0),
+   .seg_hex1(seg_hex1),
+   .seg_hex2(seg_hex2),
+   .seg_hex3(seg_hex3),
+   .leds(leds)
+);
+
+//______________________________________________________________________________
+//
+// 7-segment display registers (as in the original top)
+//
+assign qa7_hex = (hsel == 3'b000) ? ~seg_hex0
+               : (hsel == 3'b001) ? ~seg_hex1
+               : (hsel == 3'b010) ? ~seg_hex2 : 8'hFF;
+
+assign qa7_hsel[0] = ~(hsel == 3'b000);
+assign qa7_hsel[1] = ~(hsel == 3'b001);
+assign qa7_hsel[2] = ~(hsel == 3'b010);
+
+always @(posedge sys_clk_p)
+begin
+    if (~qa7_button[0])
+        hsel <= 3'b000;
+    else
+        if (ena_ms)
+           if (hsel == 3'b000)
+               hsel <= 3'b101;
+           else
+               hsel <= hsel - 3'b001;
+end
+
+assign qa7_led = leds[5:0];
+
+// PMOD pins: the microsecond and millisecond strobes, for a scope
+assign qa7_gpio1[0] = ena_us;
+assign qa7_gpio1[1] = ena_ms;
+
+endmodule

@@ -38,7 +38,7 @@ the per-channel data it expected; the Python decoder must recover exactly those 
 | `wb_vic` | `--target=sim yshestakov:wb:wb_vic` | 240016 comparisons, 0 errors, N = 2 and N = 5 with random requests, abandoned cycles and resets |
 | `wb_uart_mux` | `--target=sim yshestakov:wb:wb_uart_mux` | 51 checks, 0 errors: framing, commands, drops both ways, framing error, resync, 420 random bytes both ways without a drop |
 | Python tools | `.venv/bin/python -m unittest tools/test_cpu11_mux.py` | 10 tests (8 without the Verilog dumps) |
-| `wb_soc` (vm2) | `--target=sim_vm2 yshestakov:wb:wb_soc` | the 40 console lines are identical to the old `wbc_vm2` SoC (`wbc_lib --target=cpu_vm2`); both then wait for a key until the 5 ms limit. Measured before `MUX` was added to `wb_soc`; with `MUX = 0` the SoC elaborates, the full run has not been repeated since |
+| `wb_soc` (vm2) | `--target=sim_vm2 yshestakov:wb:wb_soc` | the 40 console lines are identical to the old `wbc_vm2` SoC (`wbc_lib --target=cpu_vm2`); both then wait for a key until the 5 ms limit. Repeated after `MUX` was added: the same 40 lines, `Time limit reached` at the end |
 | `wb_soc` (vm2, `MUX = 1`) | `--target=sim_vm2_mux yshestakov:wb:wb_soc` | 10 checks, 0 errors, 126 console characters on the link, identical to the console register text; see below |
 | other blocks | `--target=lint` | elaborate with Icarus; `wb_gpio`, `wb_mem`, `wb_common`, all `cpu_adapt_*` |
 

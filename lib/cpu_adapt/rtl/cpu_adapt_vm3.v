@@ -1,13 +1,25 @@
 //
-// cpu_adapt_vm3 - adapts the cpu11 vm3 Wishbone master (vm3_wb) to the
-// internal bus of the library (22-bit flat address, 16-bit data, vector
-// interrupts of wb_vic). Port list is common to all cpu_adapt_* modules.
-// SKELETON: does not instantiate the CPU yet.
+// cpu_adapt_vm3 - adapts the 1801BM3 Wishbone master (vm3_wb) to the internal bus of the library:
+// 22-bit flat byte address, 16-bit data, vector interrupts of wb_vic. The port list is common to
+// all cpu_adapt_* modules.
 //
-// start_i / boot_i: start_i unused; boot_i[1]: 0 - start from 173000, 1 - load vector 24 (vm_bsel = ~boot_i[1])
+// Address: vm3_wb gives a 22-bit physical address, the halt mode flag in bit 22 (dropped) and the
+// I/O bank select wbm_ios_o. The flat address is
+//    ios = 1:  {9'b111111111, adr[12:0]}     I/O page, 17760000 .. 17777777
+//    ios = 0:  adr[21:0]                     physical memory address (the MMU is in the CPU)
+// The vm3 has a memory management unit, so the RAM address space is the physical one: with
+// MEM_AW = 14 (32 KB, as on the boards) only 0 .. 077777 is RAM, other addresses do not answer.
+//
+// Interrupts: irq_i[7:4] are the four vectored request levels of the vm3 (VIRQ[7:4]),
+// halt_i the halt request, evnt_i the timer event. vm_umap and vm_hltm are not used.
+//
+// start_i is not used. boot_i[1] is the boot mode (vm_bsel = ~boot_i[1]): 0 start from 173000,
+// 1 load the vector 24 (PC from 24, PSW from 26); boot_i[0] is not used. wb_soc uses 11.
 //
 module cpu_adapt_vm3 #(
-   parameter ADDR_W = 22
+   parameter ADDR_W                       = 22,
+   parameter FIX_SR3_RESERVED             = 0,   // VM3_CORE_FIX_SR3_RESERVED: zero the reserved bits of SR3
+   parameter FIX_PREFETCH_TIMEOUT         = 1    // VM3_CORE_FIX_PREFETCH_TIMEOUT
 )(
    input                clk_p_i,       // processor clock, positive
    input                clk_n_i,       // processor clock, negative
@@ -20,7 +32,7 @@ module cpu_adapt_vm3 #(
    input                halt_i,        // halt request
    input                evnt_i,        // timer event
    input  [7:4]         irq_i,         // vectored interrupt requests (wb_vic)
-   input  [15:0]        start_i,       // start address / configuration word
+   input  [15:0]        start_i,       // start address / configuration word (not used)
    input  [1:0]         boot_i,        // boot mode
                                        //
    output [ADDR_W-1:0]  wbm_adr_o,
@@ -45,15 +57,48 @@ module cpu_adapt_vm3 #(
    input                wbs_stb_i,
    output               wbs_ack_o
 );
-assign init_o    = 1'b0;
-assign wbm_adr_o = {ADDR_W{1'b0}};
-assign wbm_dat_o = 16'h0000;
-assign wbm_cyc_o = 1'b0;
-assign wbm_we_o  = 1'b0;
-assign wbm_sel_o = 2'b00;
-assign wbm_stb_o = 1'b0;
-assign wbi_stb_o = 1'b0;
-assign wbi_una_o = 1'b0;
-assign wbs_dat_o = 16'h0000;
+wire        ios;
+wire [22:0] adr;
+
+assign wbm_adr_o = ios ? {{(ADDR_W-13){1'b1}}, adr[12:0]} : adr[ADDR_W-1:0];
+
+vm3_wb #(
+   .VM3_CORE_FIX_SR3_RESERVED(FIX_SR3_RESERVED),
+   .VM3_CORE_FIX_PREFETCH_TIMEOUT(FIX_PREFETCH_TIMEOUT)
+) cpu
+(
+   .vm_clk_p(clk_p_i),
+   .vm_clk_n(clk_n_i),
+   .vm_clk_slow(clk_slow_i),
+   .vm_clk_ena(clk_ena_i),
+
+   .vm_init(init_o),
+   .vm_dclo(dclo_i),
+   .vm_aclo(aclo_i),
+   .vm_halt(halt_i),
+   .vm_evnt(evnt_i),
+   .vm_virq(irq_i),
+   .vm_umap(),
+   .vm_hltm(),
+   .vm_bsel(~boot_i[1]),
+
+   .wbm_gnt_i(1'b1),
+   .wbm_ios_o(ios),
+   .wbm_adr_o(adr),
+   .wbm_dat_o(wbm_dat_o),
+   .wbm_dat_i(wbm_dat_i),
+   .wbm_cyc_o(wbm_cyc_o),
+   .wbm_we_o(wbm_we_o),
+   .wbm_sel_o(wbm_sel_o),
+   .wbm_stb_o(wbm_stb_o),
+   .wbm_ack_i(wbm_ack_i),
+
+   .wbi_dat_i(wbi_dat_i),
+   .wbi_stb_o(wbi_stb_o),
+   .wbi_ack_i(wbi_ack_i)
+);
+
+assign wbi_una_o = 1'b0;               // no unaddressed read
+assign wbs_dat_o = 16'h0000;           // no register block of its own
 assign wbs_ack_o = 1'b0;
 endmodule

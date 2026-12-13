@@ -24,6 +24,21 @@ filesets:
     files: [tb/wb_soc_tb.v]
     file_type: verilogSource
 
+  tb_boot:
+    files: [tb/wb_soc_boot_tb.v]
+    file_type: verilogSource
+
+  # the bootstrap loader image of the vm2 and its test tape (tools/boot_loader.py, tst/build_boot_test.py)
+  boot_vm2:
+    files:
+      - tst/boot_vm2.mem: {file_type: user, copyto: test.mem}
+      - tst/boot_test.tape.hex: {file_type: user, copyto: boot_test.tape.hex}
+
+  boot_vm1:
+    files:
+      - tst/boot_vm1.mem: {file_type: user, copyto: test.mem}
+      - tst/boot_test.tape.hex: {file_type: user, copyto: boot_test.tape.hex}
+
   tb_mux:
     files: [tb/wb_soc_mux_tb.v]
     file_type: verilogSource
@@ -67,6 +82,29 @@ targets:
     filesets: [rtl, tb, testmem_vm1]
     flags: {cpu_vm1: true}
     toplevel: wb_soc_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_vm1, WB_SOC_VM1=true]
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  # The bootstrap loader reads a tape from the PC11 reader (channel 1 of the link) and starts the program on it
+  sim_boot_vm2:
+    description: Simulate the vm2 SoC booting a program through the bootstrap loader and the reader channel
+    default_tool: icarus
+    filesets: [rtl, tb_boot, boot_vm2]
+    flags: {cpu_vm2: true}
+    toplevel: wb_soc_boot_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2]
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  sim_boot_vm1:
+    description: Simulate the vm1 SoC booting a program through the bootstrap loader (JMP at address 0)
+    default_tool: icarus
+    filesets: [rtl, tb_boot, boot_vm1]
+    flags: {cpu_vm1: true}
+    toplevel: wb_soc_boot_tb
     parameters: [WB_SOC_CPU=cpu_adapt_vm1, WB_SOC_VM1=true]
     tools:
       icarus:

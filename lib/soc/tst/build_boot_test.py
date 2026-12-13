@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+"""Build the files of the bootstrap loader test (run in this directory, needs the pdp11-aout binutils):
+
+    boot_<cpu>.mem        RAM image with the loader for every CPU (tools/boot_loader.py)
+    boot_test.tape.hex    bootstrap-format tape of boot_test.s for the 16 KB machines, one hex byte per line
+    boot_test.tape        the same as binary, for tools/cpu11_mux.py --lda
+"""
+import os
+import subprocess
+import sys
+import tempfile
+
+here = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(here, "..", "..", "..", "tools"))
+import boot_loader as bl                                     # noqa: E402
+
+
+def assemble(src, origin):
+    with tempfile.TemporaryDirectory() as d:
+        o, x, b = (os.path.join(d, n) for n in ("t.o", "t.out", "t.bin"))
+        subprocess.check_call(["pdp11-aout-as", "-o", o, src])
+        subprocess.check_call(["pdp11-aout-ld", "-Ttext", "0x%x" % origin, "-o", x, o])
+        subprocess.check_call(["pdp11-aout-objcopy", "-O", "binary", x, b])
+        with open(b, "rb") as f:
+            return f.read()
+
+
+def main():
+    src = os.path.join(here, "boot_test.s")
+    lay = bl.layout(16)
+    code = assemble(src, lay["load"])                        # first pass: the size
+    tape, origin = bl.bootstrap_tape(code, 16, leader=4)
+    code2 = assemble(src, origin)                            # second pass: for the real address
+    assert len(code2) == len(code), "the size depends on the address"
+    tape, origin2 = bl.bootstrap_tape(code2, 16, leader=4)
+    assert origin2 == origin
+    mem, jump = bl.run_tape(tape, 16)
+    assert jump == origin and all(mem[origin + i] == code2[i] for i in range(len(code2))), "the tape model disagrees"
+    with open(os.path.join(here, "boot_test.tape"), "wb") as f:
+        f.write(tape)
+    with open(os.path.join(here, "boot_test.tape.hex"), "w") as f:
+        f.write("".join("%02x\n" % b for b in tape))
+    for cpu in bl.START:
+        bl.write_vmem(os.path.join(here, "boot_%s.mem" % cpu), bl.mem_words(cpu))
+    print("program %d bytes at %o, tape %d bytes" % (len(code2), origin, len(tape)))
+
+
+if __name__ == "__main__":
+    main()

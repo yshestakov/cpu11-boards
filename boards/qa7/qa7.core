@@ -46,6 +46,14 @@ targets:
     flags: {cpu_vm2: true, image_vm2: true}
     parameters: [WB_SOC_CPU=cpu_adapt_vm2, QA7_PLL=qa7_pll95, CONFIG_PLL_95=true, QA7_SYS_CLOCK=95000000, QA7_LINK_BAUD=922000]
 
+  # vm2 at 95 MHz with the bootstrap loader in the RAM and the PC11 reader on channel 1: serve a tape with
+  # tools/cpu11_mux.py run ... --lda lib/soc/tst/boot_test.tape, the PDP-11 starts the loader after a reset
+  vm2_boot:
+    <<: *default
+    description: VM2 SoC at 95 MHz, bootstrap loader image, PC11 reader on channel 1 of the link
+    flags: {cpu_vm2: true, image_boot_vm2: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, QA7_PLL=qa7_pll95, CONFIG_PLL_95=true, QA7_SYS_CLOCK=95000000, QA7_LINK_BAUD=922000, QA7_READER=1]
+
   # the same at 100 MHz; QA7_LINK_BAUD 925000: 100 MHz / 925000 = 108.1, floor 108, the real rate is 925926 baud, 0.47 % fast
   vm2_mux_100:
     <<: *default
@@ -66,6 +74,10 @@ parameters:
   QA7_LINK_BAUD:
     datatype: int
     description: Serial link baud rate passed to wb_soc (chosen so that SYSCLK / baud is an integer)
+    paramtype: vlogdefine
+  QA7_READER:
+    datatype: int
+    description: 1 - channel 1 of the link is the PC11 paper tape reader (wb_soc READER)
     paramtype: vlogdefine
   CONFIG_PLL_95:
     datatype: bool

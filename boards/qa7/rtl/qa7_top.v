@@ -8,11 +8,12 @@
 //
 //   cp2102 USB-UART  <-- 921600 baud link -->  wb_uart_mux
 //                                                 ch0  PDP-11 console (wb_uart_vc)
-//                                                 ch1  reader, discarded for now
+//                                                 ch1  paper tape reader (QA7_READER = 1) or discarded
 //                                                 ch2  supervisor console, echo (bring-up test)
 //
 // Macros (set by qa7.core): QA7_PLL (module name of the PLL from xpll.v),
-// QA7_SYS_CLOCK (its frequency, Hz), QA7_LINK_BAUD (see below).
+// QA7_SYS_CLOCK (its frequency, Hz), QA7_LINK_BAUD (see below), QA7_READER (1 - channel 1 is the
+// PC11 paper tape reader at 177550, for the bootstrap loader; 0 or not defined - channel 1 discards).
 //
 // Reset buttons (active low, either one): SW1 of the DAUGHTER board (qa7_button[0]) and SW2 of
 // the CORE board (qa7_reset_n, pin K5, pulled up by 4.7k, SW2 pulls it to GND): short press -
@@ -20,6 +21,10 @@
 // SW1 of the CORE board is PROG_B: it erases the FPGA configuration, do not use it.
 //______________________________________________________________________________
 //
+`ifndef QA7_READER
+`define QA7_READER 0
+`endif
+
 module qa7_top
 (
    input          qa7_clock_50,     // clock input 50 MHz
@@ -89,6 +94,7 @@ wb_soc #(
    .SYSCLK(SYSCLK),
    .BAUD_RATE(115200),
    .MUX(1),
+   .READER(`QA7_READER),
    .LINK_BAUD(`QA7_LINK_BAUD)
 ) soc
 (

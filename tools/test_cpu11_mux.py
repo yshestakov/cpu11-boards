@@ -90,6 +90,7 @@ class FpgaModel(threading.Thread):
         self.running = True
         self.reply = b""
         self.echo = True                          # echo the data of every channel back
+        self.on_warm = b""                        # console text after a warm reset request
         self.release = threading.Event()          # the answer to ESC FC is held back until set
 
     def run(self):
@@ -109,6 +110,8 @@ class FpgaModel(threading.Thread):
                 self.events.append(ev)
                 if ev[0] == "data" and self.echo:
                     out += self.enc.encode(ev[1], ev[2])           # echo
+                elif ev[0] == "warm" and self.on_warm:
+                    out += self.enc.encode(0, self.on_warm)       # what the loaded program prints
                 elif ev[0] == "txsync":
                     self.reply = self.junk + self.enc.resync()   # stale bytes before the marker
                     self.junk = b""
@@ -265,6 +268,55 @@ class TapeTest(unittest.TestCase):
         r, _, _ = select.select([fd], [], [], 0.3)
         os.close(fd)
         self.assertFalse(r)
+
+
+class BoardBootScriptTest(unittest.TestCase):
+    """tools/board_boot_test.py against a model that prints the loaded program's text after a reset."""
+
+    def run_script(self, text, extra=()):
+        model = FpgaModel()
+        model.echo = False
+        model.on_warm = text
+        model.release.set()
+        model.start()
+        tmp = tempfile.TemporaryDirectory()
+        tape = os.path.join(tmp.name, "t.tape")
+        with open(tape, "wb") as f:
+            f.write(b"\xe9\xe9")
+        pidfile = os.path.join(tmp.name, "mux.pid")
+        bridge = subprocess.Popen([sys.executable, os.path.join(HERE, "cpu11_mux.py"), "run", model.path,
+                                   "--link-dir", os.path.join(tmp.name, "l"), "--pidfile", pidfile, "--lda", tape],
+                                  stderr=subprocess.PIPE)
+        try:
+            deadline = time.time() + 5
+            while not os.path.islink(os.path.join(tmp.name, "l", "ch2")):
+                self.assertLess(time.time(), deadline, "bridge did not start")
+                time.sleep(0.05)
+            time.sleep(0.5)
+            r = subprocess.run([sys.executable, os.path.join(HERE, "board_boot_test.py"), "--pidfile", pidfile,
+                                "--link-dir", os.path.join(tmp.name, "l")] + list(extra),
+                               capture_output=True, text=True)
+            return r
+        finally:
+            bridge.terminate()
+            bridge.wait(5)
+            bridge.stderr.close()
+            model.running = False
+            tmp.cleanup()
+
+    def test_pass(self):
+        r = self.run_script(b"LOADED\r\n@")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("OK", r.stdout)
+
+    def test_fail_when_nothing_is_printed(self):
+        r = self.run_script(b"", ["--timeout", "1.5"])
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("FAIL", r.stdout)
+
+    def test_fail_on_other_text(self):
+        r = self.run_script(b"HELLO", ["--timeout", "1.5"])
+        self.assertEqual(r.returncode, 1)
 
 
 class PidfileTest(unittest.TestCase):

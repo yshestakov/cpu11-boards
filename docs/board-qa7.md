@@ -30,7 +30,7 @@ flowchart LR
             ECHO["ch2 echo"]
             DROP["ch1 discard"]
         end
-        UI["LEDs, 7-segment,<br/>SW1 reset button"]
+        UI["LEDs, 7-segment,<br/>daughter board SW1<br/>= reset button"]
     end
     TOOL <-- "/dev/ttyUSB0" --> CP
     CP <-- "RXD, TXD" --> MUX
@@ -49,9 +49,12 @@ flowchart LR
 - **Console channel 0:** `wb_uart_vc`, DL11 registers at 177560, paced at 115200 baud.
 - **Channel 2** is an **echo**: bytes sent to channel 2 come back. It is a link test that needs no PDP-11,
   not the final supervisor console. **Channel 1** discards what it receives and sends nothing.
-- **Buttons:** SW1 (`qa7_button[0]`) is the reset button: a short press is a warm reset, held for about a
-  second a power reset (see the oscillator note above: the times are now real). The mux commands `ESC 0xFE` /
-  `ESC 0xFD` do the same. The other buttons and SW2 are not used.
+- **Buttons:** the reset button is **SW1 of the daughter board** (`qa7_button[0]`, pin B7): a short press is a
+  warm reset, held for about a second a power reset (the times are now real, see the oscillator note above). The mux
+  commands `ESC 0xFE` / `ESC 0xFD` do the same without any button. The other daughter-board buttons are not used.
+  **Do not press SW1 of the core board: it is `PROG_B` and erases the FPGA configuration** (the bitstream is loaded
+  over JTAG into SRAM, it is not in the flash); the board stays blank until it is programmed again. SW2 of the core
+  board (pin K5, `qa7_reset_n`) is not connected to anything in this design.
 - **LEDs / display:** `qa7_led[5:0]` show the `wb_soc` status bits (timer enable, slow clock, halt,
   ACLO, DCLO, system reset ...: `leds[5:0]` of `wb_soc`), the seven-segment digits show the first three bytes of the two
   `wb_gpio` display registers, written by the program at 177700. The PMOD pins `qa7_gpio1[1:0]` carry the 1 µs and 1 ms strobes.
@@ -93,7 +96,7 @@ CP2102 (`/dev/ttyUSB0`) with `tools/cpu11_mux.py` and `tools/board_link_test.py`
 | typing `30` and CR | the PDP-11 calculates and prints `31415926535897932384626433832795`, the first 32 digits of PI, correct; `System ticks (50Hz) elapsed: 00001` (the timer interrupt counts) |
 | channel 1 | sends nothing back |
 
-What this does **not** show: the SW1 button, the LEDs and the seven-segment display were not looked at; long runs and
+What this does **not** show: the daughter-board SW1 button, the LEDs and the seven-segment display were not looked at; long runs and
 many digits were not tried; the link was not stress-tested for throughput (the 20000 byte test was limited by the test,
 not the link); the drop counters of the multiplexer are not visible outside the FPGA, so a drop would show only as a mismatch.
 
@@ -120,7 +123,7 @@ Expected:
 2. channel 0 shows the banner of the test program after a reset (the program prints it once at start, so right
    after configuring the board it was printed before the script was running); typing `0` gives the next prompt;
 3. bytes typed into `/tmp/cpu11/ch2` come back (the echo);
-4. SW1 restarts the program, `kill -USR1 <pid of cpu11_mux.py>` does the same through the link.
+4. SW1 of the daughter board restarts the program, `kill -USR1 <pid of cpu11_mux.py>` does the same through the link.
 
 `/dev/ttyUSB0` needs the group `dialout` (or `sudo`).
 

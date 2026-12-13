@@ -14,8 +14,9 @@
 // Macros (set by qa7.core): QA7_PLL (module name of the PLL from xpll.v),
 // QA7_SYS_CLOCK (its frequency, Hz), QA7_LINK_BAUD (see below).
 //
-// Buttons: SW1 (qa7_button[0]) is the reset button: short press - warm reset, hold for
+// Buttons: SW1 of the DAUGHTER board (qa7_button[0]) is the reset button: short press - warm reset, hold for
 // a second - power reset. The multiplexer commands ESC 0xFE / 0xFD do the same.
+// SW1 of the CORE board is PROG_B: it erases the FPGA configuration, do not use it.
 //______________________________________________________________________________
 //
 module qa7_top

@@ -31,6 +31,10 @@ filesets:
     files:
       - tst/vm2.mem: {file_type: user, copyto: test.mem}
 
+  testmem_vm1:
+    files:
+      - tst/vm1.mem: {file_type: user, copyto: test.mem}
+
   # the same image for a board build (flag image_vm2): Vivado reads it with $readmemh as a memory file
   image_vm2:
     files:
@@ -55,6 +59,18 @@ targets:
       icarus:
         iverilog_options: [-g2005]
 
+  # Simulation of the vm1 SoC (CPU register block through the slave port of the CPU)
+  sim_vm1:
+    description: Simulate the vm1 SoC running the test program
+    default_tool: icarus
+    filesets: [rtl, tb, testmem_vm1]
+    flags: {cpu_vm1: true}
+    toplevel: wb_soc_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_vm1, WB_SOC_VM1=true]
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
   # The same SoC with the console over the multiplexed link (MUX = 1 in the test bench):
   # host model, console text, typing a character and a warm reset by ESC 0xFE
   sim_vm2_mux:
@@ -69,6 +85,10 @@ targets:
         iverilog_options: [-g2005]
 
 parameters:
+  WB_SOC_VM1:
+    datatype: bool
+    description: Test bench only - the vm1 settings of wb_soc (CPU register block, stop addresses)
+    paramtype: vlogdefine
   WB_SOC_CPU:
     datatype: str
     description: Module name of the CPU adapter to instantiate (cpu_adapt_<cpu>)

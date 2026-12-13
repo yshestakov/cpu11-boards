@@ -45,7 +45,15 @@ module cpu_adapt_vm2 #(
    input  [15:0]        wbi_dat_i,     // interrupt vector (wb_vic)
    input                wbi_ack_i,
    output               wbi_stb_o,
-   output               wbi_una_o
+   output               wbi_una_o,
+                                       //
+   input  [3:0]         wbs_adr_i,     // slave port: the CPU's own register block (17777700..17777717)
+   input  [15:0]        wbs_dat_i,     //   used by vm1, tied off in the other adapters
+   output [15:0]        wbs_dat_o,
+   input                wbs_cyc_i,
+   input                wbs_we_i,
+   input                wbs_stb_i,
+   output               wbs_ack_o
 );
 wire        ios;
 wire [16:0] adr;
@@ -83,4 +91,6 @@ vm2_wb #(.VM2_CORE_FIX_PREFETCH(FIX_PREFETCH)) cpu
    .wbi_ack_i(wbi_ack_i),
    .wbi_una_o(wbi_una_o)
 );
+assign wbs_dat_o = 16'h0000;
+assign wbs_ack_o = 1'b0;
 endmodule

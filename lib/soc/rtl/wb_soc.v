@@ -5,6 +5,7 @@
 //   (WB_SOC_CPU)     |               +- wb_uart  (17777560, console)   MUX = 0
 //   wb_vic ----------+               |  or wb_uart_vc behind wb_uart_mux  MUX = 1
 //   wb_rst (clocks, resets, strobes) +- wb_gpio  (17777700, display registers)
+//                                    +- CPU register block (slave port of the CPU, CPU_REGS = 1: vm1)
 //
 // MUX = 0: the console is the serial port uart_rxd/uart_txd (wb_uart).
 // MUX = 1: uart_rxd/uart_txd is the serial link of wb_uart_mux (LINK_BAUD), channel 0
@@ -38,6 +39,10 @@ module wb_soc #(
    parameter UART_PRIO    = 3'o7,        // console interrupt priority
    parameter RX_VEC       = 12'o060,     // console receiver vector
    parameter TX_VEC       = 12'o064,     // console transmitter vector
+   parameter CPU_REGS     = 0,           // 1 - the CPU answers at 17777700..17777717 itself (vm1), the display
+                                         //     registers then snoop the writes to 17777714
+   parameter [21:0] END_ADDR0 = 22'o000172,    // addresses that raise tty_end (the test program stop flag)
+   parameter [21:0] END_ADDR1 = 22'o000172,
    parameter MUX          = 0,           // 1 - console and channels over wb_uart_mux
    parameter LINK_BAUD    = 921600,      // MUX = 1: serial link baud rate
    parameter MUX_FIFO_AW  = 6,           // MUX = 1: FIFO size per channel, 2**MUX_FIFO_AW bytes
@@ -94,7 +99,7 @@ module wb_soc #(
    output   [7:0] leds                 // output LEDs
 );
 localparam ADDR_W = 22;
-localparam N_SLV  = 3;
+localparam N_SLV  = 4;
 
 //______________________________________________________________________________
 //
@@ -183,7 +188,15 @@ wb_rst #(
    .wbi_dat_i(vm_ivec),
    .wbi_ack_i(vm_iack),
    .wbi_stb_o(vm_istb),
-   .wbi_una_o(vm_una)
+   .wbi_una_o(vm_una),
+
+   .wbs_adr_i(s_adr[3:0]),
+   .wbs_dat_i(s_out),
+   .wbs_dat_o(s_dat[63:48]),
+   .wbs_cyc_i(s_cyc),
+   .wbs_we_i(s_we),
+   .wbs_stb_i(s_stb[3]),
+   .wbs_ack_o(s_ack[3])
 );
 
 //______________________________________________________________________________
@@ -194,13 +207,16 @@ localparam [ADDR_W-1:0] MEM_BASE  = 22'o00000000;
 localparam [ADDR_W-1:0] MEM_MASK  = {{(ADDR_W-MEM_AW-1){1'b1}}, {(MEM_AW+1){1'b0}}};
 localparam [ADDR_W-1:0] UART_BASE = 22'o17777560;
 localparam [ADDR_W-1:0] UART_MASK = 22'o17777770;   // 8 bytes
-localparam [ADDR_W-1:0] GPIO_BASE = 22'o17777700;
-localparam [ADDR_W-1:0] GPIO_MASK = 22'o17777760;   // 16 bytes
+localparam [ADDR_W-1:0] GPIO_BASE = CPU_REGS ? 22'o17777714 : 22'o17777700;
+localparam [ADDR_W-1:0] GPIO_MASK = CPU_REGS ? 22'o17777776 : 22'o17777760;   // 2 / 16 bytes
+// CPU register block (slave port of the CPU); never selected when the CPU has none
+localparam [ADDR_W-1:0] CREG_BASE = CPU_REGS ? 22'o17777700 : 22'o17777777;
+localparam [ADDR_W-1:0] CREG_MASK = CPU_REGS ? 22'o17777760 : 22'o00000000;   // 16 bytes
 
 wb_intercon #(
    .N_SLAVES(N_SLV), .ADDR_W(ADDR_W),
-   .SLV_BASE({GPIO_BASE, UART_BASE, MEM_BASE}),
-   .SLV_MASK({GPIO_MASK, UART_MASK, MEM_MASK})
+   .SLV_BASE({CREG_BASE, GPIO_BASE, UART_BASE, MEM_BASE}),
+   .SLV_MASK({CREG_MASK, GPIO_MASK, UART_MASK, MEM_MASK})
 ) intercon (
    .m_adr_i(wb_adr), .m_dat_i(wb_out), .m_dat_o(wb_mux), .m_cyc_i(wb_cyc),
    .m_stb_i(wb_stb), .m_we_i(wb_we), .m_sel_i(wb_sel), .m_ack_o(wb_ack),
@@ -314,10 +330,11 @@ begin : g_mux
       .rx_ack_i(rx_ack)
    );
    assign uart_rts = 1'b0;
+
 end
 endgenerate
 
-wb_gpio #(.ADDR_W(ADDR_W)) gpio
+wb_gpio #(.ADDR_W(ADDR_W), .SNOOP(CPU_REGS)) gpio
 (
    .wb_clk_i(wb_clk), .wb_rst_i(sys_init), .wb_adr_i(s_adr), .wb_dat_i(s_out),
    .wb_dat_o(s_dat[47:32]), .wb_cyc_i(s_cyc), .wb_stb_i(s_stb[2]), .wb_we_i(s_we),
@@ -344,7 +361,7 @@ wb_vic #(.N(2)) vic
 //
 // Simulation stop flag and console
 //
-assign tty_end  = wb_stb & wb_cyc & (wb_adr == 22'o000172);
+assign tty_end  = wb_stb & wb_cyc & ((wb_adr == END_ADDR0) | (wb_adr == END_ADDR1));
 assign tty_dat  = wb_out[7:0];
 assign tty_stb  = (wb_adr == 22'o17777566) & wb_stb & wb_we & wb_ack;
 

@@ -6,9 +6,12 @@
 //    take the whole write data bus, so reg1 is only reachable by byte-odd writes)
 //  - reads return zero, the access is acknowledged at once (combinationally)
 //  - wb_rst_i clears both registers
+//  - SNOOP = 1: the block sits in an address range that another slave (the CPU registers of vm1)
+//    acknowledges; this one only latches the writes and returns zero data without acknowledging
 //
 module wb_gpio #(
-   parameter ADDR_W = 22
+   parameter ADDR_W = 22,
+   parameter SNOOP  = 0               // 1 - only watch the writes, never acknowledge (the CPU answers)
 )(
    input                wb_clk_i,
    input                wb_rst_i,
@@ -39,5 +42,5 @@ begin
 end
 
 assign wb_dat_o = 16'o000000;
-assign wb_ack_o = wb_stb_i;
+assign wb_ack_o = wb_stb_i & ~SNOOP[0];
 endmodule

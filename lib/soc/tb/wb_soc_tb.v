@@ -55,6 +55,11 @@ begin
 end
 
 wb_soc #(
+`ifdef WB_SOC_VM1
+   .CPU_REGS(1),
+   .END_ADDR0(22'o17777674),
+   .END_ADDR1(22'o17777676),
+`endif
    .DEBOUNCE_MS(DEBOUNCE_MS),
    .DCLO_WIDTH(2),
    .BAUD_RATE(921600)

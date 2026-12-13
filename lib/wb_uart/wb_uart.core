@@ -1,13 +1,21 @@
 CAPI=2:
 name: yshestakov:wb:wb_uart:0.1.0
-description: UART with Wishbone interface (baud and clock as parameters)
+description: 065-style UART with Wishbone slave interface and vectored interrupt requests; port of wbc_uart
 
 filesets:
   rtl:
     files:
       - rtl/wb_uart.v
     file_type: verilogSource
-    depend: [yshestakov:wb:wb_common]
+
+  # the original module, for the equivalence test bench only
+  ref:
+    depend: [1801bm1:cpu11:wbc_lib]
+
+  tb:
+    files:
+      - tb/wb_uart_tb.v
+    file_type: verilogSource
 
 targets:
   default: &default
@@ -18,6 +26,15 @@ targets:
     <<: *default
     description: Elaborate the component alone
     default_tool: icarus
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  sim:
+    description: Lock-step comparison with the original wbc_uart
+    default_tool: icarus
+    filesets: [rtl, ref, tb]
+    toplevel: wb_uart_tb
     tools:
       icarus:
         iverilog_options: [-g2005]

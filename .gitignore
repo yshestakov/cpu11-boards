@@ -1,0 +1,6 @@
+build/
+deps/
+*.vvp
+*.log
+*.jou
+__pycache__/

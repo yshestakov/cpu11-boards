@@ -1,0 +1,114 @@
+CAPI=2:
+name: yshestakov:wb:cpu_adapt:0.1.0
+description: Per-CPU adapters from the cpu11 *_wb masters to the library bus
+
+# Select the CPU with the flag cpu_<name> (vm1 vm2 vm3 lsi f11 am4 t11).
+
+filesets:
+  common:
+    depend: [yshestakov:wb:wb_common]
+  cpu_vm1:
+    files: [rtl/cpu_adapt_vm1.v]
+    file_type: verilogSource
+    depend: [1801bm1:cpu11:vm1]
+  cpu_vm2:
+    files: [rtl/cpu_adapt_vm2.v]
+    file_type: verilogSource
+    depend: [1801bm1:cpu11:vm2]
+  cpu_vm3:
+    files: [rtl/cpu_adapt_vm3.v]
+    file_type: verilogSource
+    depend: [1801bm1:cpu11:vm3]
+  cpu_lsi:
+    files: [rtl/cpu_adapt_lsi.v]
+    file_type: verilogSource
+    depend: [1801bm1:cpu11:lsi]
+  cpu_f11:
+    files: [rtl/cpu_adapt_f11.v]
+    file_type: verilogSource
+    depend: [1801bm1:cpu11:f11]
+  cpu_am4:
+    files: [rtl/cpu_adapt_am4.v]
+    file_type: verilogSource
+    depend: [1801bm1:cpu11:am4]
+  cpu_t11:
+    files: [rtl/cpu_adapt_t11.v]
+    file_type: verilogSource
+    depend: [1801bm1:cpu11:t11]
+
+targets:
+  default:
+    filesets: [common]
+    filesets_append:
+      - "cpu_vm1? (cpu_vm1)"
+      - "cpu_vm2? (cpu_vm2)"
+      - "cpu_vm3? (cpu_vm3)"
+      - "cpu_lsi? (cpu_lsi)"
+      - "cpu_f11? (cpu_f11)"
+      - "cpu_am4? (cpu_am4)"
+      - "cpu_t11? (cpu_t11)"
+
+  lint_vm1:
+    description: Elaborate the vm1 adapter
+    default_tool: icarus
+    filesets: [common, cpu_vm1]
+    toplevel: cpu_adapt_vm1
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  lint_vm2:
+    description: Elaborate the vm2 adapter
+    default_tool: icarus
+    filesets: [common, cpu_vm2]
+    toplevel: cpu_adapt_vm2
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  lint_vm3:
+    description: Elaborate the vm3 adapter
+    default_tool: icarus
+    filesets: [common, cpu_vm3]
+    toplevel: cpu_adapt_vm3
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  lint_lsi:
+    description: Elaborate the lsi adapter
+    default_tool: icarus
+    filesets: [common, cpu_lsi]
+    toplevel: cpu_adapt_lsi
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  lint_f11:
+    description: Elaborate the f11 adapter
+    default_tool: icarus
+    filesets: [common, cpu_f11]
+    toplevel: cpu_adapt_f11
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  lint_am4:
+    description: Elaborate the am4 adapter
+    default_tool: icarus
+    filesets: [common, cpu_am4]
+    toplevel: cpu_adapt_am4
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  lint_t11:
+    description: Elaborate the t11 adapter
+    default_tool: icarus
+    filesets: [common, cpu_t11]
+    toplevel: cpu_adapt_t11
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+# vim: set ts=2 sw=2 et:

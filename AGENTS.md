@@ -1,0 +1,81 @@
+# AGENTS.md — cpu11-boards
+
+Instructions for coding agents working in this repo.
+
+## Goal
+
+FuseSoC-based Wishbone peripheral library (`lib/`) and board support (`boards/`) for the PDP-11 CPU replicas of
+[cpu11](https://github.com/yshestakov/cpu11) (`vm1 vm2 vm3 lsi f11 am4 t11`). This repo **depends on** `cpu11`
+and never modifies it; changes to the CPUs go to `cpu11` and are consumed here by updating `deps/cpu11`.
+Read `deps/cpu11/AGENTS.md` and `deps/cpu11/docs/fusesoc.md` first: they hold the lessons about the CPU cores, the
+tool quirks (Vivado, Quartus, Icarus) and the old `wbc_lib` SoC that this library replaces.
+
+## Layout
+
+| Path | Contents |
+|------|----------|
+| `fusesoc.conf` | Registers `cpu11` (git, `deps/cpu11`) and this repo. Use `fusesoc --config fusesoc.conf ...` |
+| `deps/cpu11/` | Upstream library checkout, **gitignored, read-only for us** |
+| `lib/wb_common/` | `wb_common.vh` (bus constants), `wb_intercon` (1 master → N slaves) |
+| `lib/wb_<uart,vic,rst,timer,mem,gpio>/` | One core per peripheral, `rtl/<name>.v`, targets `default`, `lint` |
+| `lib/cpu_adapt/` | `cpu_adapt_<cpu>` adapters from the cpu11 `<cpu>_wb` masters to the library bus; flag `cpu_<name>` |
+| `lib/soc/` | `wb_soc`: generic SoC (adapter + intercon + peripherals) |
+| `boards/<board>/` | `<board>.core`, `rtl/` (top, PLL, vendor RAM), `syn/` (constraints, tool scripts) |
+| `sim/`, `tst/`, `docs/` | Shared SoC testbench, PDP-11 test images, documentation |
+
+VLNV: `yshestakov:wb:<component>:<ver>` for the library, `yshestakov:boards:<board>:<ver>` for boards.
+
+## Status
+
+Everything under `lib/` is a **skeleton**: ports and wiring exist and elaborate with Icarus, there is no function yet
+(`wb_*` slaves return 0/ack, `cpu_adapt_*` do not instantiate the CPU, `wb_soc` is empty). Say so when reporting;
+never describe a skeleton as working. `boards/` is empty: no board has been ported.
+
+## Design rules
+
+- **Internal bus**: Wishbone B4 classic, 22-bit byte address, 16-bit data, `sel[1:0]`. 16-bit CPUs (vm1 vm2 lsi am4
+  t11) are extended by their adapter. Constants come from `wb_common.vh`.
+- **Use the cpu11 `<cpu>_wb` masters directly** (`wbm_*`, `wbi_*` ports). Do not depend on `1801bm1:cpu11:wbc_lib`; the
+  old `wbc_<cpu>` wrappers hardcode UART/VIC/RAM and are the thing being replaced. Take behaviour (register maps,
+  vector handling, baud divider) from `deps/cpu11/xen/lib/wbc_*.v` when porting, and keep the visible behaviour
+  identical until told otherwise.
+- **Components know nothing about neighbours**: no hardcoded address, CPU or board; only Wishbone ports and
+  parameters. Address map and interrupt wiring live in `wb_soc` (parameters).
+- **Per-CPU quirks stay in the adapter** (address width, vector/`wbi_*` path, `ios`, T-11: no bus timeout, no timer,
+  vector 100 via internal vector mode).
+- **Boards supply only what is board-specific**: pins, PLL, clock/reset conditioning, vendor RAM primitives. Reuse
+  pin data from `deps/cpu11/xen/<board>` by reading it, do not copy blindly; record where it came from.
+- Do not mix `hdl/syn/rtl` (QBUS) and `hdl/wbc/rtl` variants: the cpu11 `default` targets already give the right one.
+
+## FuseSoC conventions
+
+- CAPI=2 with the colon (`CAPI=2:`) on the first line, 2-space YAML, vim modeline at the end, `description` filled.
+- One core per directory, file paths relative to the core file. Anything referenced must be inside the core's directory.
+- Targets: `default` (library use, no testbench), `lint` (Icarus, `-g2005`), `sim` (testbench in `sim/` or the
+  component), board targets named after the CPU (`vm2`, `t11`, ...).
+- Use flags `cpu_<name>` with the `"flag? (fileset)"` syntax to select a CPU. Parameters: `vlogdefine` for macros,
+  `vlogparam` for sizes and frequencies.
+- Lessons from cpu11 that apply here: Vivado has no global include (use a Tcl `is_global_include`); Quartus macros are
+  unescaped (set string defines from Tcl); `$readmemh/b` images need `file_type: mem` with `copyto`; ROM-name defines
+  must be listed in the dependency's `default` target; never run Vivado builds in parallel.
+- Use `--build-root` outside the repo (scratchpad); `build/` must never appear in commits.
+
+## Validation
+
+```sh
+. <venv>/bin/activate
+fusesoc --config fusesoc.conf core list | grep -E 'yshestakov|1801bm1'
+fusesoc --config fusesoc.conf run --build-root <tmp> --target=lint yshestakov:wb:<component>
+fusesoc --config fusesoc.conf run --build-root <tmp> --target=lint_<cpu> yshestakov:wb:cpu_adapt
+```
+
+Vendor tools: Vivado 2023.2 at `/opt/xilinx/Vivado/2023.2` (`. settings64.sh`); Quartus is not installed; check Gowin
+and others with `--setup` only and say plainly that nothing was built. Never claim a bitstream was built when it was not.
+
+## Conventions
+
+- Keep `deps/cpu11` pointing at a known commit/tag in `fusesoc.conf` (`sync-version`) once the library is used by a board.
+- Small commits: one component or one board per commit. Do not commit `build/`, `deps/`, bitstreams, vendor project
+  directories or logs.
+- Keep `README.md` in sync with layout, cores and targets.
+- Don't modify files the user has not asked about; pre-existing uncommitted changes belong to the user.

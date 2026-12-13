@@ -1,0 +1,30 @@
+CAPI=2:
+name: yshestakov:wb:wb_soc:0.1.0
+description: Generic PDP-11 SoC of the cpu11 Wishbone library (skeleton)
+
+filesets:
+  rtl:
+    files: [rtl/wb_soc.v]
+    file_type: verilogSource
+    depend:
+      - yshestakov:wb:wb_common
+      - yshestakov:wb:wb_uart
+      - yshestakov:wb:wb_vic
+      - yshestakov:wb:wb_rst
+      - yshestakov:wb:wb_timer
+      - yshestakov:wb:wb_mem
+      - yshestakov:wb:wb_gpio
+
+targets:
+  default: &default
+    filesets: [rtl]
+    toplevel: wb_soc
+
+  lint:
+    <<: *default
+    default_tool: icarus
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+# vim: set ts=2 sw=2 et:

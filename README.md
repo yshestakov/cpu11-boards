@@ -1,0 +1,35 @@
+# cpu11-boards
+
+Board support (pin constraints, PLLs, board tops, vendor project settings) for the
+[cpu11](https://github.com/1801BM1/cpu11) PDP-11 CPU replicas, as FuseSoC cores.
+`cpu11` stays a pure library; this repository only depends on it.
+
+## Setup
+
+    python -m venv .venv && . .venv/bin/activate && pip install fusesoc
+    git clone https://github.com/yshestakov/cpu11.git deps/cpu11     # or: fusesoc --config fusesoc.conf library update cpu11
+    fusesoc --config fusesoc.conf core list | grep -E 'cpu11|boards'
+
+See `deps/cpu11/docs/fusesoc.md` for the library cores, parameters and the
+`wbc_lib` SoC. A board core depends on `1801bm1:cpu11:wbc_lib`, selects the CPU with
+the flag `cpu_<name>`, and provides the board top, which defines the RAM
+modules `wbc_mem` / `wbc_mem_32k`.
+
+## Layout
+
+    fusesoc.conf
+    deps/cpu11/                 upstream CPU library (checkout, ignored)
+    lib/wb_common/              bus constants, interconnect
+    lib/wb_{uart,vic,rst,timer,mem,gpio}/   Wishbone peripherals, one core each
+    lib/cpu_adapt/              per-CPU adapters (flag cpu_<name>)
+    lib/soc/                    generic SoC (wb_soc)
+    boards/<board>/             board core, rtl/ (top, PLL, RAM), syn/ (constraints)
+    sim/  tst/  docs/
+
+Status: `lib/` is a skeleton (ports and wiring only, no function yet), no board is ported.
+Cores are named `yshestakov:wb:<component>`; check one with
+
+    fusesoc --config fusesoc.conf run --target=lint yshestakov:wb:wb_uart
+
+Build outputs go to `build/` (ignored). Do not run vendor builds in parallel. See `AGENTS.md`
+for the design rules.

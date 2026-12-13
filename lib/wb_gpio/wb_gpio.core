@@ -1,0 +1,25 @@
+CAPI=2:
+name: yshestakov:wb:wb_gpio:0.1.0
+description: General purpose I/O
+
+filesets:
+  rtl:
+    files:
+      - rtl/wb_gpio.v
+    file_type: verilogSource
+    depend: [yshestakov:wb:wb_common]
+
+targets:
+  default: &default
+    filesets: [rtl]
+    toplevel: wb_gpio
+
+  lint:
+    <<: *default
+    description: Elaborate the component alone
+    default_tool: icarus
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+# vim: set ts=2 sw=2 et:

@@ -1,0 +1,26 @@
+CAPI=2:
+name: yshestakov:wb:wb_common:0.1.0
+description: Shared definitions and the interconnect of the cpu11 Wishbone library
+
+filesets:
+  inc:
+    files:
+      - rtl/wb_common.vh: {is_include_file: true, include_path: rtl}
+  rtl:
+    files:
+      - rtl/wb_intercon.v
+    file_type: verilogSource
+
+targets:
+  default: &default
+    filesets: [inc, rtl]
+    toplevel: wb_intercon
+
+  lint:
+    <<: *default
+    default_tool: icarus
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+# vim: set ts=2 sw=2 et:

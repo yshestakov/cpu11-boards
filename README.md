@@ -26,7 +26,7 @@ modules `wbc_mem` / `wbc_mem_32k`.
     boards/<board>/             board core, rtl/ (top, PLL, RAM), syn/ (constraints)
     sim/  tst/  docs/
 
-Status: `wb_rst` and `wb_uart` are ported and checked against the originals (`--target=sim`). The rest of `lib/` is a
+Status: `wb_rst`, `wb_uart` and `wb_vic` are ported and checked against the originals (`--target=sim`). The rest of `lib/` is a
 skeleton (ports and wiring only, no function yet), no board is ported.
 Cores are named `yshestakov:wb:<component>`; check one with
 

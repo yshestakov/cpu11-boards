@@ -101,8 +101,11 @@ events = dec.feed(wire)                          # [("select", 1), ("data", 1, b
 
 Events: `("data", ch, bytes)`, `("select", ch)`, `("resync",)`, `("warm",)`, `("power",)`, `("txsync",)`.
 
+### Board test
+
+`tools/board_link_test.py` runs against a running bridge and a board with `wb_soc` `MUX = 1`: echo on channel 2, resets over the link, the banner and the PI program on channel 0 ([board-qa7.md](board-qa7.md)).
+
 ### Not done
 
 Flow control or low latency settings of the USB-UART, a real device behind channel 1 (reader protocol) and
-channel 2, a storage backend. The script has not been run against hardware, only against a software
-model of the multiplexer and the Verilog test bench ([verification.md](verification.md)).
+channel 2, a storage backend. The script was run against the QA7 board ([board-qa7.md](board-qa7.md)) and against a software model of the multiplexer and the Verilog test bench ([verification.md](verification.md)).

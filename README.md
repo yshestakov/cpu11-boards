@@ -25,7 +25,7 @@ modules `wbc_mem` / `wbc_mem_32k`.
     tools/cpu11_mux.py          host side of wb_uart_mux (PTY per channel), see its --help
     lib/cpu_adapt/              per-CPU adapters (flag cpu_<name>)
     lib/soc/                    generic SoC (wb_soc)
-    boards/qa7/                 QA7 board (Artix-7): top, PLL, pins, target vm2_mux
+    boards/qa7/                 QA7 board (Artix-7): top, PLL, pins, target vm2_mux (tested on the board)
     boards/<board>/             board core, rtl/ (top, PLL, RAM), syn/ (constraints)
     sim/  tst/  docs/
 

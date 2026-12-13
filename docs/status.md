@@ -1,7 +1,7 @@
 # Status and plan
 
-Nothing here has been run on an FPGA board yet; everything is verified in simulation (Icarus Verilog)
-or in software.
+Everything is verified in simulation (Icarus Verilog) or in software, and the QA7 build `vm2_mux` has
+been run on the real board (link, resets, console, the PDP-11 test program). Other boards and CPUs have not.
 
 ## Blocks
 
@@ -20,7 +20,7 @@ or in software.
 | `wb_timer` | **skeleton** | the old SoCs have no separate timer, the tick comes from `wb_rst` |
 | `wb_soc` | written, vm2 only | `MUX = 0` serial console, `MUX = 1` console over the link (simulated: banner, typed `0`, warm reset over the link) |
 | `tools/cpu11_mux.py` | written | host side, tested against a model and the Verilog bench |
-| `boards/qa7` | built, **not run on the board** | Vivado build of `vm2_mux`: timing met at 105 MHz; see [board-qa7.md](board-qa7.md) |
+| `boards/qa7` | built and **tested on the board** | `vm2_mux`: timing met at 105 MHz; link, resets, console and PI program checked on hardware, see [board-qa7.md](board-qa7.md) |
 
 ## Plan
 
@@ -35,7 +35,7 @@ Open, in rough order:
 
 1. The reader channel device (paper tape reader style registers, a protocol for the host script) and the supervisor channel logic.
 2. Real adapters for the other CPUs, starting with the ones with the simplest bus (vm1, lsi).
-3. Load the QA7 bitstream and run the checks of [board-qa7.md](board-qa7.md); more boards (Gowin, Altera) after that.
+3. More boards (Gowin, Altera); other CPUs on the QA7.
 4. Bus registers for the reset requests and for the start options, run-time configurable reset timing.
 5. Block device emulation: a packet channel with a length and a CRC, a storage backend in the host script (floppy, RL02).
 6. Flow control per channel if the drop policy turns out to be a problem in use.

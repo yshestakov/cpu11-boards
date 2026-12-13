@@ -77,24 +77,48 @@ Do not run several Vivado builds at once (the router has crashed that way before
 | Test image | `$readmem data file 'test.mem' is read successfully` in the synthesis log |
 | Synthesis warnings | unconnected inputs (unused buttons, `wb_sel_i` of `wb_gpio`, `rq[2]` of the vm2 PLI) and a note about a set/reset register in `wb_vic`; no critical warnings, no latches |
 
-**Not tested on the board.** The bitstream was built and checked for timing; it has not been loaded.
+### Test on the board (2026-12-13)
+
+The bitstream was loaded over JTAG (Xilinx Platform Cable USB II, "End of startup status: HIGH") and tested through the
+CP2102 (`/dev/ttyUSB0`) with `tools/cpu11_mux.py` and `tools/board_link_test.py`. All checks passed:
+
+| Check | Result |
+|-------|--------|
+| the script synchronises with the multiplexer (`ESC 0xFF` after `ESC 0xFC`) | yes |
+| channel 2 echo: text, `ESC`/`0xFF`/`0x80`, all 256 byte values | identical |
+| channel 2 echo: 20000 random bytes in 200 byte writes (0.4 s) | identical, 0 bytes lost |
+| warm reset over the link (`SIGUSR1`, `ESC 0xFE`) | the PDP-11 restarts, banner `Press zero to start PI calculation..` on channel 0 |
+| power reset over the link (`SIGUSR2`, `ESC 0xFD`) | same |
+| typing `0` | next prompt `Enter the number of PI-digits fo calculate:` (receive path and interrupts on real hardware) |
+| typing `30` and CR | the PDP-11 calculates and prints `31415926535897932384626433832795`, the first 32 digits of PI, correct; `System ticks (50Hz) elapsed: 00001` (the timer interrupt counts) |
+| channel 1 | sends nothing back |
+
+What this does **not** show: the SW1 button, the LEDs and the seven-segment display were not looked at; long runs and
+many digits were not tried; the link was not stress-tested for throughput (the 20000 byte test was limited by the test,
+not the link); the drop counters of the multiplexer are not visible outside the FPGA, so a drop would show only as a mismatch.
 
 ## Run it
 
-Programming and the first test are described here, they have not been done:
-
 ```sh
-# program the FPGA over JTAG (the generated script of the edalize backend does the same):
-fusesoc --config fusesoc.conf run --build-root /tmp/qa7 --target=vm2_mux --run yshestakov:boards:qa7
+# program the FPGA over JTAG with the script that edalize generated (this is what was done):
+. /opt/xilinx/Vivado/2023.2/settings64.sh
+D=/tmp/qa7/yshestakov_boards_qa7_0.1.0/vm2_mux-vivado
+vivado -mode batch -nojournal -log /tmp/pgm.log -source $D/yshestakov_boards_qa7_0.1.0_pgm.tcl \
+       -tclargs xc7a35tftg256-1 $D/yshestakov_boards_qa7_0.1.0.bit
+# (`fusesoc ... --run` is meant to do the same; in my session it printed nothing, so it is not what was tested)
 
 # the host side, the USB-UART of the board:
 .venv/bin/python tools/cpu11_mux.py run /dev/ttyUSB0 --link-dir /tmp/cpu11
-screen /tmp/cpu11/ch0       # the PDP-11 console: "Press zero to start PI calculation.."
+screen /tmp/cpu11/ch0       # the PDP-11 console; kill -USR1 <pid> gives a warm reset and the banner again
+
+# automatic test of the link and of the PDP-11 (needs the bridge above to run)
+.venv/bin/python tools/board_link_test.py
 ```
 
-Expected, in this order:
-1. after configuration the script prints `link synchronised` (the multiplexer sent `ESC 0xFF`);
-2. channel 0 shows the banner of the test program; typing `0` gives the next prompt;
+Expected:
+1. the script prints `link synchronised` (the multiplexer answered `ESC 0xFC` with `ESC 0xFF`);
+2. channel 0 shows the banner of the test program after a reset (the program prints it once at start, so right
+   after configuring the board it was printed before the script was running); typing `0` gives the next prompt;
 3. bytes typed into `/tmp/cpu11/ch2` come back (the echo);
 4. SW1 restarts the program, `kill -USR1 <pid of cpu11_mux.py>` does the same through the link.
 

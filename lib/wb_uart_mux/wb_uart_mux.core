@@ -1,0 +1,40 @@
+CAPI=2:
+name: yshestakov:wb:wb_uart_mux:0.1.0
+description: Multiplexer of byte-stream channels over one serial link (escape framing), for the console, reader and supervisor channels
+
+filesets:
+  rtl:
+    files:
+      - rtl/wb_byte_fifo.v
+      - rtl/wb_ser.v
+      - rtl/wb_uart_mux.v
+    file_type: verilogSource
+
+  tb:
+    files:
+      - tb/wb_uart_mux_tb.v
+    file_type: verilogSource
+
+targets:
+  default: &default
+    filesets: [rtl]
+    toplevel: wb_uart_mux
+
+  lint:
+    <<: *default
+    description: Elaborate the component alone
+    default_tool: icarus
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  sim:
+    description: Framing, channels, overflow and a random stress test
+    default_tool: icarus
+    filesets: [rtl, tb]
+    toplevel: wb_uart_mux_tb
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+# vim: set ts=2 sw=2 et:

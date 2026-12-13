@@ -18,6 +18,7 @@ tool quirks (Vivado, Quartus, Icarus) and the old `wbc_lib` SoC that this librar
 | `deps/cpu11/` | Upstream library checkout, **gitignored, read-only for us** |
 | `lib/wb_common/` | `wb_common.vh` (bus constants), `wb_intercon` (1 master → N slaves) |
 | `lib/wb_<uart,vic,rst,timer,mem,gpio>/` | One core per peripheral, `rtl/<name>.v`, targets `default`, `lint` (`wb_rst`, `wb_uart`, `wb_vic` also `sim`) |
+| `lib/wb_uart_mux/` | `wb_uart_mux`: N byte-stream channels over one serial link, escape framing (`DLE` 0x10 default: `ESC ESC` literal, `ESC 0x80+n` select channel, `ESC 0xFF` resync), per-channel FIFOs that drop and count on overflow; `--target=sim` |
 | `lib/cpu_adapt/` | `cpu_adapt_<cpu>` adapters from the cpu11 `<cpu>_wb` masters to the library bus; flag `cpu_<name>` |
 | `lib/soc/` | `wb_soc`: generic SoC (adapter + intercon + peripherals) |
 | `boards/<board>/` | `<board>.core`, `rtl/` (top, PLL, vendor RAM), `syn/` (constraints, tool scripts) |
@@ -45,7 +46,9 @@ devices (cpu11 console, LDA/paper-tape or card reader, supervisor console in ODT
 high-speed serial link). So: keep reset, start options and the UART front end controllable from a bus/registers,
 not from `config.v` macros or constants. Done so far: `start_i`/`boot_i` of the adapters and `sup_rst_i`/`sup_pwr_i` of
 `wb_rst` (ports, exposed as `sup_rst`/`sup_pwr` by `wb_soc`; level requests, a PLL reconfiguration is signalled by
-dropping `pll_lock`). Still open: bus registers for them, run-time reset timing, the UART mux. Not designed yet, do not
+dropping `pll_lock`). Written: `wb_uart_vc` (console channel with a byte stream side, 115200 baud pacing, in `lib/wb_uart`, `--target=sim_vc`)
+and `wb_uart_mux` (stage 1, 3 channels: console, reader, supervisor console). Not wired into `wb_soc` yet, no Python host
+script yet. Still open: bus registers for the reset controls, run-time reset timing, the reader and supervisor channel devices. Not designed yet, do not
 invent the register maps without asking.
 
 ## Design rules

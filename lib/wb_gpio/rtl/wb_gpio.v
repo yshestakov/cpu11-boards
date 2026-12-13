@@ -1,10 +1,14 @@
 //
-// wb_gpio - Wishbone B4 classic slave (SKELETON, no function yet)
+// wb_gpio - two 16-bit output registers (the display registers of wbc_<cpu>)
 //
-// General purpose I/O
+// Behaviour of the register block of the old SoCs (xen/lib/wbc_vm2.v):
+//  - a write with adr[0] = 0 loads reg0, with adr[0] = 1 loads reg1 (both
+//    take the whole write data bus, so reg1 is only reachable by byte-odd writes)
+//  - reads return zero, the access is acknowledged at once (combinationally)
+//  - wb_rst_i clears both registers
 //
 module wb_gpio #(
-   parameter ADDR_W = 22             // internal bus address width (bytes)
+   parameter ADDR_W = 22
 )(
    input                wb_clk_i,
    input                wb_rst_i,
@@ -15,8 +19,25 @@ module wb_gpio #(
    input                wb_stb_i,
    input                wb_we_i,
    input  [1:0]         wb_sel_i,
-   output               wb_ack_o
+   output               wb_ack_o,
+
+   output reg [15:0]    gpio0_o,
+   output reg [15:0]    gpio1_o
 );
-assign wb_dat_o = 16'h0000;
-assign wb_ack_o = wb_cyc_i & wb_stb_i;
+always @(posedge wb_clk_i)
+begin
+   if (wb_rst_i)
+   begin
+      gpio0_o <= 16'o000000;
+      gpio1_o <= 16'o000000;
+   end
+   else
+   begin
+      if (wb_stb_i & ~wb_adr_i[0] & wb_we_i) gpio0_o <= wb_dat_i;
+      if (wb_stb_i &  wb_adr_i[0] & wb_we_i) gpio1_o <= wb_dat_i;
+   end
+end
+
+assign wb_dat_o = 16'o000000;
+assign wb_ack_o = wb_stb_i;
 endmodule

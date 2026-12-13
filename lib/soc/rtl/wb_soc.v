@@ -1,11 +1,257 @@
 //
-// wb_soc - generic SoC: cpu_adapt + wb_intercon + peripherals
-// (SKELETON: empty, to be filled in)
+// wb_soc - generic PDP-11 SoC of the cpu11 Wishbone library
 //
+//   cpu_adapt_<cpu> -+- wb_intercon -+- wb_mem   (RAM at 0)
+//   (WB_SOC_CPU)     |               +- wb_uart  (17777560, console)
+//   wb_vic ----------+               +- wb_gpio  (17777700, display registers)
+//   wb_rst (clocks, resets, strobes)
+//
+// The CPU adapter is selected with the macro WB_SOC_CPU (module name, e.g.
+// cpu_adapt_vm2), the same way as CONFIG_WBC_CPU selects the old wrappers.
+// The behaviour follows xen/lib/wbc_vm2.v and the port list is the same, so
+// the board tops and test benches of the old SoCs can be reused.
+//
+`ifndef WB_SOC_CPU
+`define WB_SOC_CPU cpu_adapt_vm2
+`endif
+
 module wb_soc #(
-   parameter ADDR_W = 22
+   parameter OSCCLK       = 50000000,    // oscillator clock, Hz
+   parameter SYSCLK       = 100000000,   // system clock, Hz
+   parameter BAUD_RATE    = 115200,      // console baud rate (max 921600)
+   parameter TIMER_TICK   = 20000,       // system timer tick, us
+   parameter PWR_WIDTH    = 15,          // power reset width, clocks
+   parameter DEBOUNCE_MS  = 5,           // reset button debounce, ms
+   parameter DCLO_WIDTH   = 15,          // DCLO width, clocks
+   parameter ACLO_DELAY   = 7,           // ACLO delay after DCLO, clocks
+   parameter SLOW_DIV     = SYSCLK/5000000,
+   parameter FIX_PREFETCH = 0,           // 1801BM2 prefetch bugfix
+   parameter MEM_AW       = 13,          // RAM size, address width in words
+   parameter MEMF         = "test.mem",  // RAM image
+   parameter UART_PRIO    = 3'o7,        // console interrupt priority
+   parameter RX_VEC       = 12'o060,     // console receiver vector
+   parameter TX_VEC       = 12'o064      // console transmitter vector
 )(
-   input  wb_clk_i,
-   input  wb_rst_i
+   input          osc_clk,             // external oscillator clock
+   input          sys_clk_p,           // system clock positive phase
+   input          sys_clk_n,           // system clock negative phase
+   input          sys_plock,           // PLL is locked
+   output         sys_us,              // 1 us strobe
+   output         sys_ms,              // 1 ms strobe
+   output         sys_rst,             // system reset
+   output         pwr_rst,             // power reset
+                                       //
+   input          ext_reset,           // external reset button
+   input          ext_ready,           // external system ready
+   input   [15:0] ext_una,             // config word/start address
+   input          ext_halt,            // external halt request
+   input          ena_timer,           // enable system timer
+   input          ena_slow,            // enable slow clock
+                                       //
+   input          uart_rxd,            // serial data input
+   output         uart_txd,            // serial data output
+   input          uart_cts,            // enable local transmitter (active low)
+   output         uart_rts,            // enable remote transmitter
+                                       //
+   output         tty_end,             // debug stop
+   output         tty_stb,             // debug data strobe
+   output   [7:0] tty_dat,             // debug data value
+                                       //
+   output   [7:0] seg_hex0,            // seven segment digit 0
+   output   [7:0] seg_hex1,            // seven segment digit 1
+   output   [7:0] seg_hex2,            // seven segment digit 2
+   output   [7:0] seg_hex3,            // seven segment digit 3
+   output   [7:0] leds                 // output LEDs
 );
+localparam ADDR_W = 22;
+localparam N_SLV  = 3;
+
+//______________________________________________________________________________
+//
+wire              wb_clk;
+wire              sys_init;
+wire              ena_us, ena_ms, clk_slow, i50Hz;
+wire              vm_dclo, vm_aclo;
+wire  [7:4]       vm_virq;
+
+wire  [ADDR_W-1:0] wb_adr;
+wire  [15:0]      wb_out, wb_mux;
+wire              wb_cyc, wb_we, wb_stb, wb_ack;
+wire  [1:0]       wb_sel;
+
+wire  [ADDR_W-1:0] s_adr;
+wire  [15:0]      s_out;
+wire              s_cyc, s_we;
+wire  [1:0]       s_sel;
+wire  [N_SLV-1:0] s_stb, s_ack;
+wire  [N_SLV*16-1:0] s_dat;
+
+wire              vm_istb, vm_iack, vm_una;
+wire  [15:0]      vm_ivec;
+wire              tx_irq, tx_ack, rx_irq, rx_ack;
+wire  [15:0]      baud;
+wire  [15:0]      reg0, reg1;
+
+assign wb_clk   = sys_clk_p;
+assign baud     = 921600/BAUD_RATE-1;
+assign sys_us   = ena_us;
+assign sys_ms   = ena_ms;
+
+//______________________________________________________________________________
+//
+wb_rst #(
+   .OSCCLK(OSCCLK), .REFCLK(SYSCLK), .PWR_WIDTH(PWR_WIDTH),
+   .DEBOUNCE(DEBOUNCE_MS), .DCLO_WIDTH(DCLO_WIDTH), .ACLO_DELAY(ACLO_DELAY),
+   .SYSTICK(TIMER_TICK), .SLOW_DIV(SLOW_DIV)
+) reset (
+   .osc_clk(osc_clk),
+   .sys_clk(wb_clk),
+   .pll_lock(sys_plock),
+   .button(ext_reset),
+   .sys_ready(ext_ready),
+
+   .pwr_rst(pwr_rst),
+   .sys_rst(sys_rst),
+   .sys_dclo(vm_dclo),
+   .sys_aclo(vm_aclo),
+   .sys_us(ena_us),
+   .sys_ms(ena_ms),
+   .sys_slow(clk_slow),
+   .sys_irq(i50Hz)
+);
+
+//______________________________________________________________________________
+//
+`WB_SOC_CPU #(.ADDR_W(ADDR_W)) cpu
+(
+   .clk_p_i(sys_clk_p),
+   .clk_n_i(sys_clk_n),
+   .clk_slow_i(ena_slow),
+   .clk_ena_i(clk_slow),
+
+   .init_o(sys_init),
+   .dclo_i(vm_dclo),
+   .aclo_i(vm_aclo),
+   .halt_i(ext_halt),
+   .evnt_i(i50Hz & ena_timer),
+   .irq_i(vm_virq),
+
+   .wbm_adr_o(wb_adr),
+   .wbm_dat_o(wb_out),
+   .wbm_dat_i(wb_mux),
+   .wbm_cyc_o(wb_cyc),
+   .wbm_we_o(wb_we),
+   .wbm_sel_o(wb_sel),
+   .wbm_stb_o(wb_stb),
+   .wbm_ack_i(wb_ack),
+
+   .wbi_dat_i(vm_ivec),
+   .wbi_ack_i(vm_iack),
+   .wbi_stb_o(vm_istb),
+   .wbi_una_o(vm_una)
+);
+
+//______________________________________________________________________________
+//
+// Address map (flat 22-bit byte addresses)
+//
+localparam [ADDR_W-1:0] MEM_BASE  = 22'o00000000;
+localparam [ADDR_W-1:0] MEM_MASK  = {{(ADDR_W-MEM_AW-1){1'b1}}, {(MEM_AW+1){1'b0}}};
+localparam [ADDR_W-1:0] UART_BASE = 22'o17777560;
+localparam [ADDR_W-1:0] UART_MASK = 22'o17777770;   // 8 bytes
+localparam [ADDR_W-1:0] GPIO_BASE = 22'o17777700;
+localparam [ADDR_W-1:0] GPIO_MASK = 22'o17777760;   // 16 bytes
+
+wb_intercon #(
+   .N_SLAVES(N_SLV), .ADDR_W(ADDR_W),
+   .SLV_BASE({GPIO_BASE, UART_BASE, MEM_BASE}),
+   .SLV_MASK({GPIO_MASK, UART_MASK, MEM_MASK})
+) intercon (
+   .m_adr_i(wb_adr), .m_dat_i(wb_out), .m_dat_o(wb_mux), .m_cyc_i(wb_cyc),
+   .m_stb_i(wb_stb), .m_we_i(wb_we), .m_sel_i(wb_sel), .m_ack_o(wb_ack),
+   .s_adr_o(s_adr), .s_dat_o(s_out), .s_dat_i(s_dat), .s_cyc_o(s_cyc),
+   .s_we_o(s_we), .s_sel_o(s_sel), .s_stb_o(s_stb), .s_ack_i(s_ack)
+);
+
+wb_mem #(.ADDR_W(ADDR_W), .ADDR_WIDTH(MEM_AW), .MEMF(MEMF)) mem
+(
+   .wb_clk_i(wb_clk), .wb_adr_i(s_adr), .wb_dat_i(s_out), .wb_dat_o(s_dat[15:0]),
+   .wb_cyc_i(s_cyc), .wb_we_i(s_we), .wb_sel_i(s_sel), .wb_stb_i(s_stb[0]),
+   .wb_ack_o(s_ack[0])
+);
+
+wb_uart #(.REFCLK(SYSCLK)) uart
+(
+   .wb_clk_i(wb_clk),
+   .wb_rst_i(sys_init),
+   .wb_adr_i(s_adr[2:0]),
+   .wb_dat_i(s_out),
+   .wb_dat_o(s_dat[31:16]),
+   .wb_cyc_i(s_cyc),
+   .wb_we_i(s_we),
+   .wb_stb_i(s_stb[1]),
+   .wb_ack_o(s_ack[1]),
+
+   .tx_dat_o(uart_txd),
+   .tx_cts_i(uart_cts),
+   .rx_dat_i(uart_rxd),
+   .rx_dtr_o(uart_rts),
+
+   .tx_irq_o(tx_irq),
+   .tx_ack_i(tx_ack),
+   .rx_irq_o(rx_irq),
+   .rx_ack_i(rx_ack),
+
+   .cfg_bdiv(baud),
+   .cfg_nbit(2'b11),
+   .cfg_nstp(1'b1),
+   .cfg_pena(1'b0),
+   .cfg_podd(1'b0)
+);
+
+wb_gpio #(.ADDR_W(ADDR_W)) gpio
+(
+   .wb_clk_i(wb_clk), .wb_rst_i(sys_init), .wb_adr_i(s_adr), .wb_dat_i(s_out),
+   .wb_dat_o(s_dat[47:32]), .wb_cyc_i(s_cyc), .wb_stb_i(s_stb[2]), .wb_we_i(s_we),
+   .wb_sel_i(s_sel), .wb_ack_o(s_ack[2]),
+   .gpio0_o(reg0), .gpio1_o(reg1)
+);
+
+wb_vic #(.N(2)) vic
+(
+   .wb_clk_i(wb_clk),
+   .wb_rst_i(vm_dclo),
+   .wb_irq_o(vm_virq),
+   .wb_dat_o(vm_ivec),
+   .wb_stb_i(vm_istb),
+   .wb_ack_o(vm_iack),
+   .wb_una_i(vm_una),
+   .rsel(ext_una),
+   .ivec({{1'b0, UART_PRIO, TX_VEC}, {1'b0, UART_PRIO, RX_VEC}}),
+   .ireq({tx_irq, rx_irq}),
+   .iack({tx_ack, rx_ack})
+);
+
+//______________________________________________________________________________
+//
+// Simulation stop flag and console
+//
+assign tty_end  = wb_stb & wb_cyc & (wb_adr == 22'o000172);
+assign tty_dat  = wb_out[7:0];
+assign tty_stb  = (wb_adr == 22'o17777566) & wb_stb & wb_we & wb_ack;
+
+assign seg_hex0 = reg0[7:0];
+assign seg_hex1 = reg0[15:8];
+assign seg_hex2 = reg1[7:0];
+assign seg_hex3 = reg1[15:8];
+
+assign leds[0]  = ena_timer;
+assign leds[1]  = ena_slow;
+assign leds[2]  = ext_halt;
+assign leds[3]  = vm_aclo;
+assign leds[4]  = vm_dclo;
+assign leds[5]  = sys_rst;
+assign leds[6]  = pwr_rst;
+assign leds[7]  = vm_virq[7];
+
 endmodule

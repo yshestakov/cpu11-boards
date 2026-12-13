@@ -1,6 +1,9 @@
 CAPI=2:
 name: yshestakov:wb:wb_soc:0.1.0
-description: Generic PDP-11 SoC of the cpu11 Wishbone library (skeleton)
+description: Generic PDP-11 SoC of the cpu11 Wishbone library (CPU adapter, interconnect, RAM, UART, VIC, reset)
+
+# Select the CPU with the flag cpu_<name> and the macro WB_SOC_CPU=cpu_adapt_<name>.
+# Only vm2 has a real adapter so far; the other CPUs are skeletons.
 
 filesets:
   rtl:
@@ -8,23 +11,43 @@ filesets:
     file_type: verilogSource
     depend:
       - yshestakov:wb:wb_common
+      - yshestakov:wb:cpu_adapt
       - yshestakov:wb:wb_uart
       - yshestakov:wb:wb_vic
       - yshestakov:wb:wb_rst
-      - yshestakov:wb:wb_timer
       - yshestakov:wb:wb_mem
       - yshestakov:wb:wb_gpio
 
+  tb:
+    files: [tb/wb_soc_tb.v]
+    file_type: verilogSource
+
+  testmem_vm2:
+    files:
+      - tst/vm2.mem: {file_type: user, copyto: test.mem}
+
 targets:
-  default: &default
+  default:
     filesets: [rtl]
     toplevel: wb_soc
+    parameters: [WB_SOC_CPU]
 
-  lint:
-    <<: *default
+  # Simulation of the vm2 SoC, same console output as the old wbc_vm2 SoC
+  sim_vm2:
+    description: Simulate the vm2 SoC running the test program
     default_tool: icarus
+    filesets: [rtl, tb, testmem_vm2]
+    flags: {cpu_vm2: true}
+    toplevel: wb_soc_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2]
     tools:
       icarus:
         iverilog_options: [-g2005]
+
+parameters:
+  WB_SOC_CPU:
+    datatype: str
+    description: Module name of the CPU adapter to instantiate (cpu_adapt_<cpu>)
+    paramtype: vlogdefine
 
 # vim: set ts=2 sw=2 et:

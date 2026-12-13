@@ -25,7 +25,8 @@ The loader is 14 words (28 bytes) at the top of the RAM, the loaded program goes
 | 32 KB (0..077777) | **077744** .. 077777 | 077400 | vm3, f11 (the board RAM of those) |
 
 The loader's last word holds the reader CSR address: **177550** here (the page also lists 177560, the console reader).
-The program sits at `LOAD + 0344 - length`, directly below the loader, and may be at most **226 bytes** (even).
+The program sits at `LOAD + 0344 - length`, directly below the loader, and may be at most **214 bytes** (even; 226 without the
+restore stub below).
 Larger programs are loaded in two steps: first a bigger loader, usually the DEC Absolute Loader, which then reads
 `.lda` files (below).
 
@@ -60,13 +61,20 @@ flowchart LR
 |------|--------------|
 | leader (0351, any number) | each one stores 0351 into the pointer, which becomes 0352 again, so the loader waits |
 | `N = 0343 - L` | stored into the pointer: the next byte goes to `LOAD + N + 1` |
-| the program | ends exactly at `LOAD + 0343`, just below the loader |
+| the program | a 12 byte **restore stub**, then the user code; ends exactly at `LOAD + 0343`, just below the loader |
 | the first 6 bytes of the loader | they land on the start of the loader and restore what the program overwrote |
 | `0373` | the pointer now points to the low byte of the final `BR` |
 | branch offset | replaces the `BR` offset so that it jumps to the first program byte |
 
+**The loader is not reusable after a load, and the stub fixes that.** The pointer operand of `MOV #n,R2` stays at 0375 and the
+final `BR` stays pointed at the program, so a second start would store the leader bytes over the loader's own `BR` and
+its CSR address and never find the reader (the first board test passed, the repeated ones failed, which is how this was
+found). The tape's program therefore starts with `MOV #0352,@#xx7752` and `MOV #000765,@#xx7774`, which put both back;
+the user code follows the stub at the address `LOAD + 0344 - length` (the stub does not change it). A reset can then
+load again, any number of times and with different tapes. `boot_loader.py tape --no-restore` leaves the stub out.
+
 `tools/boot_loader.py tape code.bin --mem-kb 16 -o tape` makes such a tape from a binary; it prints the address the
-program must be assembled for (it depends on the length). `lib/soc/tst/boot_test.s` is a small example.
+code must be assembled for (it depends on the length). `lib/soc/tst/boot_test.s` is a small example.
 The script was cross-checked with a byte-level model of the loader and with the Verilog simulation below.
 
 ## The reader (`wb_pc11r`)
@@ -122,9 +130,12 @@ a possible next step.
 | Test | Result |
 |------|--------|
 | `wb_pc11r`, `--target=sim yshestakov:wb:wb_pc11r` | 36 checks, 0 errors; four deliberate breakages are caught |
-| tape format, byte-level model in `tools/boot_loader.py` | 16 and 32 KB, programs of 2, 100 and 226 bytes: the final branch lands on the first program byte, the loader start is restored |
-| vm2 SoC, `--target=sim_boot_vm2 yshestakov:wb:wb_soc` | 6 checks, 0 errors: the image starts the loader at 037744, the loader pulls the 57 byte tape over channel 1 (**57 request tokens, one per byte**), the loaded program prints `LOADED`, CR LF and `@`; no drops, no framing errors |
-| vm1 SoC, `--target=sim_boot_vm1` | see [verification.md](verification.md) |
+| tape format, byte-level model in `tools/boot_loader.py`, `tools/test_boot_loader.py` | 7 tests: 16 and 32 KB, code of 2, 44 and 214 bytes: the final branch lands on the stub, the code is at the right address, the stub leaves the loader as it was, without it the loader is damaged, the limits, the images |
+| vm2 SoC, `--target=sim_boot_vm2 yshestakov:wb:wb_soc` | 9 checks, 0 errors: the image starts the loader at 037744, the loader pulls the 69 byte tape over channel 1 (**69 request tokens, one per byte**), the loaded program prints `LOADED`, CR LF and `@`; then the PDP-11 is reset over the link (`ESC FE`) and the same happens a **second time**; no drops, no framing errors. With the old tape (no stub) the second load fails |
+| vm1 SoC, `--target=sim_boot_vm1` | the same two loads, see [verification.md](verification.md) |
+| QA7 board, `vm2_boot` | `tools/board_boot_test.py`: 10 loads in a row pass; a second program, then the first, then the second again, all on the same loader |
 | Python tape service, `tools/test_cpu11_mux.py` | 5 tests: one byte per token, several at once, escape bytes, end of tape, `SIGHUP` rewind and reload |
 
-Not tested: real hardware, the other five CPUs, programs near the 226 byte limit in simulation, a DEC absolute loader.
+On the board: the target `vm2_boot` of [board-qa7.md](board-qa7.md) was loaded and `tools/board_boot_test.py` passes (see the table above).
+
+Not tested: the other five CPUs, programs near the 214 byte limit on hardware or in simulation, a DEC absolute loader, `.lda` files.

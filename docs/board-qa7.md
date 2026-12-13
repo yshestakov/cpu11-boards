@@ -65,6 +65,39 @@ flowchart LR
 - **Timer:** `ena_timer = 1` as in the simulation. The original qa7 top had it at 0.
 - **Not connected:** DDR3 and SDRAM, SPI flash, SD card, VGA, I2C, the other GPIO. The RAM is 16 KB of block RAM.
 
+## Target `vm2_boot` (bootstrap loader and paper tape reader)
+
+The same 95 MHz SoC with `READER = 1` and the RAM image `lib/soc/tst/boot_vm2.mem` instead of the PI program: the
+CPU starts the [bootstrap loader](bootloader.md) at 037744, which reads a tape from the PC11 reader (177550) that is
+channel 1 of the link. The console is still channel 0, channel 2 is still the echo.
+
+| Build result (Vivado 2023.2) | |
+|---|---|
+| Timing | met: setup **+0.130 ns**, hold **+0.023 ns**, 0 failing endpoints of 2691 |
+| Resources | 1905 slice LUTs (9.2 %), 991 registers, block RAM as `vm2_mux` |
+| Image | `test.mem` read in synthesis; it holds the start vector `3FE4 00E0` (PC 037744, PSW 340) and the loader at word 1FF2 |
+| Board test | **passed**, see below |
+
+```sh
+fusesoc --config fusesoc.conf run --build-root /tmp/qa7 --target=vm2_boot yshestakov:boards:qa7
+# program the FPGA as described under "Run it", then:
+.venv/bin/python tools/cpu11_mux.py run /dev/ttyUSB0 --link-dir /tmp/cpu11 --pidfile /tmp/cpu11.pid \
+        --lda lib/soc/tst/boot_test.tape
+.venv/bin/python tools/board_boot_test.py --pidfile /tmp/cpu11.pid       # rewinds the tape, resets, expects LOADED @
+```
+
+**Test on the board (2026-12-13):** the bitstream was loaded and `tools/board_boot_test.py` run:
+- first run: `LOADED CR LF @` on the console 0.1 s after the warm reset, the bridge log shows exactly the tape sent (no more, no less);
+- the repeated runs **failed** until the tape got its restore stub (the loader was damaged by the first load, see
+  [bootloader.md](bootloader.md)); after reloading the FPGA and with the new 69 byte tape **10 loads in a row passed**;
+- a second program (`A SECOND PROGRAM, LOADED FROM ANOTHER TAPE`), then `boot_test.tape`, then the second again, each on
+  the same loader after a reset: all printed their text. The channel 2 echo still works (256 byte values).
+Not tested: the SW2 button with this image, a long run, tapes near the limit of 214 bytes.
+
+Right after the configuration the loader has already started and asked for its first byte before the host script
+was running; nobody answered, so it waits. Reset the PDP-11 once (SW2, or `kill -USR1`) after the bridge is up:
+the loader starts again and its request is answered. `tools/board_boot_test.py` does exactly that.
+
 ## Target `vm2_mux_100` (100 MHz, experimental)
 
 The same SoC at 100 MHz (`qa7_pll100`, link divisor 108 clocks, 925926 baud, 0.47 % fast). The vm2 core has

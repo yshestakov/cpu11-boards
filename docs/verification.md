@@ -37,12 +37,14 @@ the per-channel data it expected; the Python decoder must recover exactly those 
 | `wb_uart_vc` | `--target=sim_vc yshestakov:wb:wb_uart` | 27 checks, 0 errors: registers equal to `wb_uart`, pacing exactly 1000 clocks per character at the test baud, stall, overrun, interrupts, loopback |
 | `wb_vic` | `--target=sim yshestakov:wb:wb_vic` | 240016 comparisons, 0 errors, N = 2 and N = 5 with random requests, abandoned cycles and resets |
 | `wb_uart_mux` | `--target=sim yshestakov:wb:wb_uart_mux` | 51 checks, 0 errors: framing, commands, drops both ways, framing error, resync, 420 random bytes both ways without a drop |
-| Python tools | `.venv/bin/python -m unittest tools/test_cpu11_mux.py` | 21 tests (19 without the Verilog dumps): codec, bridge, pid file, tape service (`--lda`) |
+| Python tools | `.venv/bin/python -m unittest tools/test_cpu11_mux.py` | 24 tests (22 without the Verilog dumps): codec, bridge, pid file, tape service (`--lda`), the board boot test script |
 | `wb_soc` (vm2) | `--target=sim_vm2 yshestakov:wb:wb_soc` | the 40 console lines are identical to the old `wbc_vm2` SoC (`wbc_lib --target=cpu_vm2`); both then wait for a key until the 5 ms limit. Repeated after `MUX` was added: the same 40 lines, `Time limit reached` at the end |
 | `wb_soc` (vm1) | `--target=sim_vm1 yshestakov:wb:wb_soc` | the 55 console lines are identical to the old `wbc_vm1` SoC (`wbc_lib --target=cpu_vm1`): the banner `VM1 cpu, 16K` and the PI prompt. Includes the CPU register block through the slave port of the adapter |
 | `wb_pc11r` | `--target=sim yshestakov:wb:wb_pc11r` | 36 checks, 0 errors; four deliberate breakages caught |
-| bootstrap loader, vm2 | `--target=sim_boot_vm2 yshestakov:wb:wb_soc` | 6 checks, 0 errors: loader image, 57 request tokens for a 57 byte tape over channel 1, the loaded program prints `LOADED` and `@` |
-| bootstrap loader, vm1 | `--target=sim_boot_vm1 yshestakov:wb:wb_soc` | the same, with `JMP @#037744` at address 0 as the start |
+| bootstrap loader, vm2 | `--target=sim_boot_vm2 yshestakov:wb:wb_soc` | 9 checks, 0 errors: loader image, 69 request tokens for the 69 byte tape over channel 1, the loaded program prints `LOADED` and `@`; reset over the link and the **same load a second time**. With the old tape (no restore stub) the second load fails (watchdog), as it did on the board |
+| bootstrap loader, vm1 | `--target=sim_boot_vm1 yshestakov:wb:wb_soc` | the same two loads, with `JMP @#037744` at address 0 as the start: 9 checks, 0 errors |
+| bootstrap loader, QA7 board | `tools/board_boot_test.py` | 10 loads in a row, then two different tapes alternating, see [board-qa7.md](board-qa7.md) |
+| `tools/boot_loader.py` | `python3 -m unittest tools/test_boot_loader.py` | 7 tests: the listing, the byte-level model, the restore stub, the limits, the images |
 | `wb_soc` (vm2, `MUX = 1`) | `--target=sim_vm2_mux yshestakov:wb:wb_soc` | 10 checks, 0 errors, 126 console characters on the link, identical to the console register text; see below |
 | other blocks | `--target=lint` | elaborate with Icarus; `wb_gpio`, `wb_mem`, `wb_common`, all `cpu_adapt_*` |
 

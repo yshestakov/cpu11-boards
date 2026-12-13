@@ -7,7 +7,7 @@ carries several **byte-stream channels** over one serial link; the PC side is
 | Channel | Use | In the FPGA |
 |---------|-----|-------------|
 | 0 | console of the emulated PDP-11 | `wb_uart_vc` (DL11-compatible registers) |
-| 1 | reader (paper tape / LDA style) | stream ports `ch1_*` of `wb_soc`, no device yet |
+| 1 | paper tape reader (PC11 at 177550) | `wb_pc11r` with `READER = 1`, otherwise the stream ports `ch1_*` of `wb_soc`; protocol: [bootloader.md](bootloader.md) |
 | 2 | supervisor console | stream ports `ch2_*` of `wb_soc`, no device yet |
 
 ```mermaid

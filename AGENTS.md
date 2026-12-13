@@ -19,8 +19,9 @@ tool quirks (Vivado, Quartus, Icarus) and the old `wbc_lib` SoC that this librar
 | `lib/wb_common/` | `wb_common.vh` (bus constants), `wb_intercon` (1 master → N slaves) |
 | `lib/wb_<uart,vic,rst,timer,mem,gpio>/` | One core per peripheral, `rtl/<name>.v`, targets `default`, `lint` (`wb_rst`, `wb_uart`, `wb_vic` also `sim`) |
 | `lib/wb_uart_mux/` | `wb_uart_mux`: N byte-stream channels over one serial link, escape framing (`DLE` 0x10 default: `ESC ESC` literal, `ESC 0x80+n` select channel, `ESC 0xFF` resync, `ESC 0xFE` / `0xFD` warm / power reset request pulses `rst_req_o` / `pwr_req_o` for `wb_rst` `sup_rst_i` / `sup_pwr_i`, `ESC 0xFC` asks the mux to resync its direction), per-channel FIFOs that drop and count on overflow; `--target=sim` |
+| `lib/wb_pc11r/` | `wb_pc11r`: PC11 paper tape reader (PRS 17777550, PRB 17777552), channel 1 of the mux with the request-token / one-byte-answer protocol (`--target=sim`) |
 | `docs/` | Documentation with Mermaid diagrams: architecture, uart-mux, reset-control, host-tools, verification, status. Keep it in sync with the code |
-| `tools/` | `board_link_test.py`: link and PDP-11 test on a board (needs the bridge running); `cpu11_mux.py`: host side of `wb_uart_mux` (pyserial, one PTY per channel, `reset` subcommand, SIGUSR1/2 reset requests, optional `--pidfile`); `test_cpu11_mux.py`: unit tests, bridge against a model of the FPGA, cross check with the Verilog wire dumps (`CPU11_MUX_SIM_DIR`) |
+| `tools/` | `boot_loader.py`: bootstrap loader RAM images and bootstrap-format tapes (`lib/soc/tst/build_boot_test.py` rebuilds `boot_<cpu>.mem` and the test tape); `board_link_test.py`: link and PDP-11 test on a board (needs the bridge running); `cpu11_mux.py`: host side of `wb_uart_mux` (pyserial, one PTY per channel, `reset` subcommand, SIGUSR1/2 reset requests, optional `--pidfile`); `test_cpu11_mux.py`: unit tests, bridge against a model of the FPGA, cross check with the Verilog wire dumps (`CPU11_MUX_SIM_DIR`) |
 | `lib/cpu_adapt/` | `cpu_adapt_<cpu>` adapters from the cpu11 `<cpu>_wb` masters to the library bus; flag `cpu_<name>` |
 | `lib/soc/` | `wb_soc`: generic SoC (adapter + intercon + peripherals) |
 | `boards/<board>/` | `<board>.core`, `rtl/` (top, PLL, vendor RAM), `syn/` (constraints, tool scripts). Done: `boards/qa7` (Vivado, target `vm2_mux`, built and run on the board) |
@@ -32,12 +33,12 @@ VLNV: `yshestakov:wb:<component>:<ver>` for the library, `yshestakov:boards:<boa
 
 `wb_rst`, `wb_uart` and `wb_vic` are **ported** (`wb_rst` is `wbc_rst` plus the supervisor inputs `sup_rst_i` / `sup_pwr_i`, identical to it when they are low;
 `wb_uart` / `wb_vic` identical to `wbc_uart` / `wbc_vic`; proven by lock-step test benches against the originals, `--target=sim`;
-`wb_rst` has no bus port: it is the clock/reset/strobe source, not a Wishbone slave; `wb_uart` keeps the original ports, address decoding is up to the interconnect). `wb_intercon`, `wb_mem` (from `wbc_mem_generic`), `wb_gpio` (the display registers of the old SoCs), `cpu_adapt_vm2` and `wb_soc`
-are **written** and run the vm2 test program (`--target=sim_vm2` of `wb_soc`; its 40 `tty:` lines, the banner `**Press zero to start PI calculation..**`, are identical to the old
+`wb_rst` has no bus port: it is the clock/reset/strobe source, not a Wishbone slave; `wb_uart` keeps the original ports, address decoding is up to the interconnect). `wb_intercon`, `wb_mem` (from `wbc_mem_generic`), `wb_gpio` (the display registers of the old SoCs), `wb_pc11r`, `cpu_adapt_vm1`, `cpu_adapt_vm2` and `wb_soc`
+are **written** and run the vm2 and vm1 test programs (`--target=sim_vm2` / `sim_vm1` of `wb_soc`; vm1: 55 lines identical to the old `wbc_vm1` SoC; vm2: its 40 `tty:` lines, the banner `**Press zero to start PI calculation..**`, are identical to the old
 `wbc_lib --target=cpu_vm2`; both then idle until the 5 ms limit because the test waits for a key, nothing drives the
 UART input; each run takes 6-10 minutes). All `cpu_adapt_*` share one port list (see `cpu_adapt_vm2.v`);
-the other adapters, `wb_timer` are **skeletons**: ports and wiring exist and elaborate with Icarus, there is no function yet
-(`wb_*` slaves return 0/ack, `cpu_adapt_*` do not instantiate the CPU, `wb_soc` is empty). Say so when reporting;
+the adapters `cpu_adapt_vm3/lsi/f11/am4/t11` and `wb_timer` are **skeletons**: ports and wiring exist and elaborate with Icarus,
+there is no function yet (`wb_timer` returns 0/ack, the adapters do not instantiate their CPU). Say so when reporting;
 never describe a skeleton as working. `boards/qa7` was loaded onto the real board and tested (`tools/board_link_test.py`); other boards do not exist.
 
 ## Direction (from the owner)
@@ -69,6 +70,8 @@ invent the register maps without asking.
 - **Start options**: every adapter has `start_i[15:0]` (start address / config word, meaning per CPU, documented in
   each adapter's header) and `boot_i[1:0]` (boot mode). `wb_soc` exposes them as `ext_una` / `ext_boot`; `ext_una`
   also feeds the `rsel` of `wb_vic` (unaddressed read of vm2/f11).
+- **Start of a CPU** (from the existing test images of cpu11): vm1 and t11 execute the instruction at address 0 (`JMP`), vm2 reads PC/PSW from words 0/1, vm3/lsi/f11/am4 also use the vector 024/026. Bootstrap images follow this (`tools/boot_loader.py`); only vm1 and vm2 have been run.
+- **A device on the mux must be lossless by design**: FIFOs drop on overflow, so a device that receives data (the reader) asks for each byte (request token) instead of letting the host push.
 - **Per-CPU quirks stay in the adapter** (address width, vector/`wbi_*` path, `ios`, T-11: no bus timeout, no timer,
   vector 100 via internal vector mode).
 - **Boards supply only what is board-specific**: pins, PLL, clock/reset conditioning, vendor RAM primitives. Reuse

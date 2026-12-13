@@ -65,6 +65,25 @@ flowchart LR
 - **Timer:** `ena_timer = 1` as in the simulation. The original qa7 top had it at 0.
 - **Not connected:** DDR3 and SDRAM, SPI flash, SD card, VGA, I2C, the other GPIO. The RAM is 16 KB of block RAM.
 
+## Target `vm2_mux_100` (100 MHz, experimental)
+
+The same SoC at 100 MHz (`qa7_pll100`, link divisor 108 clocks, 925926 baud, 0.47 % fast). The vm2 core has
+half-cycle paths (`ea_trdy0` to `wb_iak`, 4.7 ns of 5.0 ns) and the strategy of the 95 MHz target misses by 96 ps. Two
+other Vivado strategies close it, with very little margin:
+
+| Strategy | Setup slack | Hold slack | Timing |
+|----------|-------------|------------|--------|
+| `Performance_ExplorePostRoutePhysOpt` (the default of this board) | -0.096 ns | +0.096 ns | **not met** |
+| `Performance_Explore` | -0.096 ns | +0.096 ns | **not met** |
+| `Performance_ExtraTimingOpt` | +0.011 ns | +0.066 ns | met |
+| `Performance_NetDelay_low` (**used by the target**, `syn/impl_strategy_100.tcl`) | **+0.031 ns** | +0.047 ns | met, 0 failing endpoints of 2467 |
+
+Vivado is deterministic for the same sources, so the result repeats; but any change of the design can move it
+below zero, as happened at 105 MHz after a one-gate change. **The 100 MHz bitstream has not been loaded onto the
+board**; 95 MHz (`vm2_mux`) is the tested and recommended one. Both builds were repeated after the later library
+changes (vm1 adapter, reader slot): the numbers did not change because those parts are optimised away when they
+are off.
+
 ## Build
 
 ```sh

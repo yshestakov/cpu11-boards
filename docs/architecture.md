@@ -76,7 +76,8 @@ Parameter `MUX` selects the console:
 
 With `MUX = 1` the byte streams of channel 1 (reader) and channel 2 (supervisor console) appear as the
 ports `ch1_*` and `ch2_*`, and the drop counters of the multiplexer as `mux_rx_drops_o` / `mux_tx_drops_o`.
-Nothing is attached to the streams inside the SoC yet.
+With `READER = 1` channel 1 is not a port but the paper tape reader `wb_pc11r` inside the SoC ([bootloader.md](bootloader.md)).
+Nothing is attached to channel 2 inside the SoC yet.
 
 ### Address map
 
@@ -88,7 +89,9 @@ bits, i.e. 17760000..17777777 (octal), everything else is `0` + the 16-bit addre
 |-------|---------------|-------|
 | `wb_mem` | 0 .. 77777 (16 KB by default) | `2**MEM_AW` words (`MEM_AW` = 13 by default), no mirrors: addresses above the block are not decoded |
 | `wb_uart` / `wb_uart_vc` | 17777560 .. 17777567 | DL11 style: RCSR 560, RBUF 562, XCSR 564, XBUF 566 |
-| `wb_gpio` | 17777700 .. 17777717 | two 16-bit output registers (see below) |
+| `wb_gpio` | 17777700 .. 17777717 | two 16-bit output registers (see below); with `CPU_REGS = 1` (vm1) only 17777714..17777715, snooping the writes |
+| CPU register block | 17777700 .. 17777717 | `CPU_REGS = 1` (vm1): the CPU's own registers (CSR, error, VE timer, 177714, 177716) through the slave port `wbs_*` of the adapter |
+| `wb_pc11r` | 17777550 .. 17777553 | `READER = 1` with `MUX = 1`: PC11 paper tape reader on channel 1, see [bootloader.md](bootloader.md) |
 | debug | 000172 (any access) | `tty_end`, stops the simulation test; write to 17777566 gives `tty_stb`/`tty_dat` |
 
 Unmapped addresses are not acknowledged, the CPU takes its own bus timeout (vm2: trap to 4).
@@ -147,7 +150,12 @@ All `cpu_adapt_*` modules have the same ports, so `wb_soc` can use any of them:
 | control | `init_o`, `dclo_i`, `aclo_i`, `halt_i`, `evnt_i`, `irq_i[7:4]` |
 | start options | `start_i[15:0]`, `boot_i[1:0]` |
 | bus master | `wbm_adr_o[ADDR_W-1:0]`, `wbm_dat_o`, `wbm_dat_i`, `wbm_cyc_o`, `wbm_we_o`, `wbm_sel_o[1:0]`, `wbm_stb_o`, `wbm_ack_i` |
+| slave port | `wbs_adr_i[3:0]`, `wbs_dat_i`, `wbs_dat_o`, `wbs_cyc_i`, `wbs_we_i`, `wbs_stb_i`, `wbs_ack_o`: the CPU's own register block (used by vm1, tied off in the others) |
 | vector interface | `wbi_dat_i[15:0]`, `wbi_ack_i`, `wbi_stb_o`, `wbi_una_o` |
 
-Only `cpu_adapt_vm2` is complete. The other six adapters carry the common ports and are skeletons
+`cpu_adapt_vm1` and `cpu_adapt_vm2` are complete. The other five adapters carry the common ports and are skeletons
 ([status.md](status.md)).
+
+`wb_soc` parameters that depend on the CPU: `CPU_REGS` (1 for vm1: the CPU answers at 17777700, the display
+registers snoop 177714), `END_ADDR0/1` (the addresses of the stop flag `tty_end`: 000172 for vm2, 17777674 and
+17777676 for vm1). The macro `WB_SOC_CPU` selects the adapter.

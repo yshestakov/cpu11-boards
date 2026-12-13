@@ -7,6 +7,7 @@ Wishbone peripheral library and board support for the PDP-11 CPU replicas of
 |----------|---------------|
 | [architecture.md](architecture.md) | repository layers, the `wb_soc` SoC, address map, bus and interrupt flow, clocks and resets |
 | [uart-mux.md](uart-mux.md) | `wb_uart_mux`: one serial link for several byte-stream channels, frame format, commands, state machines |
+| [bootloader.md](bootloader.md) | the PDP-11 bootstrap loader, the paper tape reader on channel 1, start conventions, tape format, `--lda` |
 | [reset-control.md](reset-control.md) | `wb_rst` and the supervisor reset requests, reset sequence, start address and boot mode |
 | [host-tools.md](host-tools.md) | `tools/cpu11_mux.py`, the host side of the multiplexer |
 | [board-qa7.md](board-qa7.md) | the QA7 board core: pins, clock, build result, how to run |

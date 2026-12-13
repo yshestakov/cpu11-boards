@@ -57,6 +57,7 @@ Options of `run`:
 | `--esc` | 0x10 | escape byte, must match `ESC` |
 | `--link-dir DIR` | none | create symlinks `DIR/ch0`, `DIR/ch1`, ... |
 | `--reset warm\|power` | none | send a reset request right after the start |
+| `--lda FILE` | none | serve the paper tape reader (channel 1) from `FILE`, one byte per request token; `SIGHUP` reloads and rewinds ([bootloader.md](bootloader.md)) |
 | `--pidfile FILE` | none | write the process id to `FILE`; no file is written without the option |
 
 The script puts the PTYs in raw mode and keeps their slave side open, so a terminal program can be
@@ -72,6 +73,7 @@ While it runs:
 |--------|--------|
 | `SIGUSR1` | send a warm reset request (`ESC 0xFE`) |
 | `SIGUSR2` | send a power reset request (`ESC 0xFD`) |
+| `SIGHUP` | with `--lda`: reload the tape file and rewind it |
 | `SIGINT`, `SIGTERM` | stop |
 
 ```sh
@@ -135,6 +137,12 @@ Events: `("data", ch, bytes)`, `("select", ch)`, `("resync",)`, `("warm",)`, `("
 ### Board test
 
 `tools/board_link_test.py [--pidfile FILE]` runs against a running bridge and a board with `wb_soc` `MUX = 1`: echo on channel 2, resets over the link, the banner and the PI program on channel 0 ([board-qa7.md](board-qa7.md)).
+
+### Boot loader tools
+
+`tools/boot_loader.py` makes the RAM image with the PDP-11 bootstrap loader for a CPU (`mem`) and bootstrap-format
+tapes from a binary (`tape`); `lib/soc/tst/build_boot_test.py` rebuilds the test files with the `pdp11-aout`
+binutils. See [bootloader.md](bootloader.md).
 
 ### Not done
 

@@ -33,12 +33,12 @@ targets:
       vivado:
         part: xc7a35tftg256-1
 
-  # vm2 at 105 MHz, the PDP-11 test program, console over the link
+  # vm2 at 95 MHz (105 MHz missed timing by 7 ps after a one-gate change), the PDP-11 test program, console over the link
   vm2_mux:
     <<: *default
-    description: VM2 SoC at 105 MHz, console over the multiplexed link
+    description: VM2 SoC at 95 MHz, console over the multiplexed link
     flags: {cpu_vm2: true, image_vm2: true}
-    parameters: [WB_SOC_CPU=cpu_adapt_vm2, QA7_PLL=qa7_pll105, CONFIG_PLL_105=true, QA7_SYS_CLOCK=105000000, QA7_LINK_BAUD=921000]
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, QA7_PLL=qa7_pll95, CONFIG_PLL_95=true, QA7_SYS_CLOCK=95000000, QA7_LINK_BAUD=922000]
 
 parameters:
   QA7_PLL:
@@ -53,9 +53,9 @@ parameters:
     datatype: int
     description: Serial link baud rate passed to wb_soc (chosen so that SYSCLK / baud is an integer)
     paramtype: vlogdefine
-  CONFIG_PLL_105:
+  CONFIG_PLL_95:
     datatype: bool
-    description: Enables the module qa7_pll105 in xpll.v
+    description: Enables the module qa7_pll95 in xpll.v
     paramtype: vlogdefine
   WB_SOC_CPU:
     datatype: str

@@ -13,7 +13,7 @@ daughter board (LEDs, buttons, 3 seven-segment digits, CP2102 USB-UART). The pin
 
 ## Target `vm2_mux`
 
-The 1801BM2 SoC at **105 MHz** with the console over the multiplexed link, running the PDP-11 test
+The 1801BM2 SoC at **95 MHz** with the console over the multiplexed link, running the PDP-11 test
 program (`lib/soc/tst/vm2.mem`, loaded into the block RAM by `$readmemh`).
 
 ```mermaid
@@ -24,7 +24,7 @@ flowchart LR
     subgraph "QA7 board"
         CP["CP2102<br/>USB-UART"]
         subgraph FPGA["XC7A35T"]
-            MUX["wb_uart_mux<br/>921053 baud"]
+            MUX["wb_uart_mux<br/>922330 baud"]
             VC["wb_uart_vc<br/>PDP-11 console"]
             SOC["wb_soc<br/>vm2, 16 KB RAM"]
             ECHO["ch2 echo"]
@@ -40,21 +40,25 @@ flowchart LR
     SOC --> UI
 ```
 
-- **Clock:** the 50 MHz oscillator feeds the MMCM `qa7_pll105` (105 MHz, two phases). `wb_rst` gets the system
+- **Clock:** the 50 MHz oscillator feeds the MMCM `qa7_pll95` (95 MHz, two phases). `wb_rst` gets the system
   clock as its oscillator clock (`OSCCLK = SYSCLK`), so its millisecond counters are correct; the original
-  top fed 105 MHz into counters that assumed 50 MHz.
-- **Link baud rate:** `QA7_LINK_BAUD = 921000`, so that `105 MHz / 921000` is exactly 114 clocks per bit;
-  the real rate is 921053 baud, 0.06 % from the 921600 the host uses. (A request for 921600 would be rounded
-  down to 113 clocks, 0.8 % fast.)
+  top fed the system clock into counters that assumed 50 MHz.
+- **Why 95 MHz:** the first build at 105 MHz closed timing (+0.212 ns), but after a one-gate change (the SW2 reset input) it
+  missed by 7 ps on a half-cycle path inside the vm2 core (`ea_trdy0` to `wb_iak`). 95 MHz is another PLL of
+  `xpll.v`; it closed with +0.145 ns.
+- **Link baud rate:** `QA7_LINK_BAUD = 922000`, so that `95 MHz / 922000` is 103.04, rounded down to 103 clocks per bit;
+  the real rate is 922330 baud, 0.08 % from the 921600 the host uses.
 - **Console channel 0:** `wb_uart_vc`, DL11 registers at 177560, paced at 115200 baud.
 - **Channel 2** is an **echo**: bytes sent to channel 2 come back. It is a link test that needs no PDP-11,
   not the final supervisor console. **Channel 1** discards what it receives and sends nothing.
-- **Buttons:** the reset button is **SW1 of the daughter board** (`qa7_button[0]`, pin B7): a short press is a
-  warm reset, held for about a second a power reset (the times are now real, see the oscillator note above). The mux
-  commands `ESC 0xFE` / `ESC 0xFD` do the same without any button. The other daughter-board buttons are not used.
+- **Buttons:** there are two reset buttons, either one works (both active low, the design uses their AND):
+  **SW1 of the daughter board** (`qa7_button[0]`, pin B7) and **SW2 of the core board** (`qa7_reset_n`, pin K5, 4.7 kΩ
+  pull-up, the button pulls it to ground). A short press is a warm reset, held for about a second a power reset (the
+  times are real, see the oscillator note above). The mux commands `ESC 0xFE` / `ESC 0xFD` do the same without any
+  button. The other daughter-board buttons are not used. **Whether the buttons work on the board has not been
+  confirmed yet** (see the test section).
   **Do not press SW1 of the core board: it is `PROG_B` and erases the FPGA configuration** (the bitstream is loaded
-  over JTAG into SRAM, it is not in the flash); the board stays blank until it is programmed again. SW2 of the core
-  board (pin K5, `qa7_reset_n`) is not connected to anything in this design.
+  over JTAG into SRAM, it is not in the flash); the board stays blank until it is programmed again.
 - **LEDs / display:** `qa7_led[5:0]` show the `wb_soc` status bits (timer enable, slow clock, halt,
   ACLO, DCLO, system reset ...: `leds[5:0]` of `wb_soc`), the seven-segment digits show the first three bytes of the two
   `wb_gpio` display registers, written by the program at 177700. The PMOD pins `qa7_gpio1[1:0]` carry the 1 µs and 1 ms strobes.
@@ -71,16 +75,16 @@ fusesoc --config fusesoc.conf run --build-root /tmp/qa7 --target=vm2_mux yshesta
 
 Do not run several Vivado builds at once (the router has crashed that way before). A build takes a few minutes.
 
-### Result of the build (Vivado 2023.2, 2026-12-13)
+### Result of the build (Vivado 2023.2, 2026-12-13, 95 MHz with SW2 connected)
 
 | | |
 |---|---|
-| Timing | all constraints met: setup WNS **+0.212 ns**, hold WHS **+0.059 ns**, 0 failing endpoints of 2469 |
-| Resources | 1854 slice LUTs (8.9 %), 948 registers (2.3 %), 4 block RAM tiles (8 %) |
+| Timing | all constraints met: setup WNS **+0.145 ns**, hold WHS **+0.081 ns**, 0 failing endpoints of 2467 |
+| Resources | 1831 slice LUTs (8.8 %), 948 registers (2.3 %), 4 block RAM tiles (8 %) |
 | Test image | `$readmem data file 'test.mem' is read successfully` in the synthesis log |
 | Synthesis warnings | unconnected inputs (unused buttons, `wb_sel_i` of `wb_gpio`, `rq[2]` of the vm2 PLI) and a note about a set/reset register in `wb_vic`; no critical warnings, no latches |
 
-### Test on the board (2026-12-13)
+### Test on the board (2026-12-13, repeated at 95 MHz after SW2 was connected)
 
 The bitstream was loaded over JTAG (Xilinx Platform Cable USB II, "End of startup status: HIGH") and tested through the
 CP2102 (`/dev/ttyUSB0`) with `tools/cpu11_mux.py` and `tools/board_link_test.py`. All checks passed:
@@ -96,7 +100,7 @@ CP2102 (`/dev/ttyUSB0`) with `tools/cpu11_mux.py` and `tools/board_link_test.py`
 | typing `30` and CR | the PDP-11 calculates and prints `31415926535897932384626433832795`, the first 32 digits of PI, correct; `System ticks (50Hz) elapsed: 00001` (the timer interrupt counts) |
 | channel 1 | sends nothing back |
 
-What this does **not** show: the daughter-board SW1 button, the LEDs and the seven-segment display were not looked at; long runs and
+What this does **not** show: the reset buttons (daughter-board SW1 and core-board SW2: SW2 was connected after the first board test; a watcher for the banner after a press was started but had not seen one when this was committed), the LEDs and the seven-segment display were not looked at; long runs and
 many digits were not tried; the link was not stress-tested for throughput (the 20000 byte test was limited by the test,
 not the link); the drop counters of the multiplexer are not visible outside the FPGA, so a drop would show only as a mismatch.
 
@@ -123,7 +127,7 @@ Expected:
 2. channel 0 shows the banner of the test program after a reset (the program prints it once at start, so right
    after configuring the board it was printed before the script was running); typing `0` gives the next prompt;
 3. bytes typed into `/tmp/cpu11/ch2` come back (the echo);
-4. SW1 of the daughter board restarts the program, `kill -USR1 <pid of cpu11_mux.py>` does the same through the link.
+4. a reset button (SW2 of the core board, SW1 of the daughter board) restarts the program, `kill -USR1 <pid of cpu11_mux.py>` does the same through the link.
 
 `/dev/ttyUSB0` needs the group `dialout` (or `sudo`).
 

@@ -14,8 +14,9 @@
 // Macros (set by qa7.core): QA7_PLL (module name of the PLL from xpll.v),
 // QA7_SYS_CLOCK (its frequency, Hz), QA7_LINK_BAUD (see below).
 //
-// Buttons: SW1 of the DAUGHTER board (qa7_button[0]) is the reset button: short press - warm reset, hold for
-// a second - power reset. The multiplexer commands ESC 0xFE / 0xFD do the same.
+// Reset buttons (active low, either one): SW1 of the DAUGHTER board (qa7_button[0]) and SW2 of
+// the CORE board (qa7_reset_n, pin K5, pulled up by 4.7k, SW2 pulls it to GND): short press -
+// warm reset, hold for a second - power reset. The multiplexer commands ESC 0xFE / 0xFD do the same.
 // SW1 of the CORE board is PROG_B: it erases the FPGA configuration, do not use it.
 //______________________________________________________________________________
 //
@@ -23,7 +24,7 @@ module qa7_top
 (
    input          qa7_clock_50,     // clock input 50 MHz
                                     //
-   input          qa7_reset_n,      // push reset button, core board SW2 (not used)
+   input          qa7_reset_n,      // push reset button, core board SW2
    input    [4:0] qa7_button,       // push button [4:0], daughter board
    output   [5:0] qa7_led,          // led outputs: 0 - core board, [5:1] - daughter board
    output   [7:0] qa7_hex,          // seven segment digit mask
@@ -54,6 +55,7 @@ wire  [7:0] leds;                // output LEDs
 wire        tty_end, tty_stb;    // debug (unused on the board)
 wire  [7:0] tty_dat;             //
 wire        uart_rts;            //
+wire        reset_btn_n = qa7_button[0] & qa7_reset_n;   // either reset button, active low
 
 // channel 2 (supervisor console): echo, a link test that needs no PDP-11
 wire  [7:0] ch2_data;
@@ -80,7 +82,7 @@ wire        ch1_valid;
 // so OSCCLK is SYSCLK: the millisecond counters of wb_rst run from it.
 //
 // The link divisor is SYSCLK / QA7_LINK_BAUD rounded down; QA7_LINK_BAUD is chosen so that
-// it is exact, e.g. 105 MHz / 921000 = 114.0, the real rate is 921053 baud, 0.06 % from 921600.
+// it is (almost) exact: 95 MHz / 922000 = 103.04, floor 103, the real rate is 922330 baud, 0.08 % from 921600.
 //
 wb_soc #(
    .OSCCLK(SYSCLK),
@@ -99,7 +101,7 @@ wb_soc #(
    .sys_rst(sys_rst),
    .pwr_rst(pwr_rst),
 
-   .ext_reset(qa7_button[0]),
+   .ext_reset(reset_btn_n),
    .ext_ready(1'b1),
    .sup_rst(1'b0),
    .sup_pwr(1'b0),
@@ -156,7 +158,7 @@ assign qa7_hsel[2] = ~(hsel == 3'b010);
 
 always @(posedge sys_clk_p)
 begin
-    if (~qa7_button[0])
+    if (~reset_btn_n)
         hsel <= 3'b000;
     else
         if (ena_ms)

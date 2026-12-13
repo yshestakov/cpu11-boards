@@ -42,11 +42,13 @@ initial begin clk = 0; forever #5 clk = ~clk; end
 //
 // Host: serial link to the SoC
 //
+reg         host_rst = 1;                  // the serial blocks need a reset
+initial begin repeat (5) @(posedge clk); host_rst = 0; end
 wire        h_busy;
 reg  [7:0]  h_data = 0;
 reg         h_start = 0;
 wb_ser_tx #(.BIT_CLKS(BIT_CLKS)) host_tx
-   (.clk(clk), .rst(1'b0), .data_i(h_data), .start_i(h_start), .busy_o(h_busy), .txd_o(uart_rxd));
+   (.clk(clk), .rst(host_rst), .data_i(h_data), .start_i(h_start), .busy_o(h_busy), .txd_o(uart_rxd));
 
 task host_byte(input [7:0] b);
 begin
@@ -58,7 +60,7 @@ endtask
 wire [7:0]  r_data;
 wire        r_valid, r_ferr;
 wb_ser_rx #(.BIT_CLKS(BIT_CLKS)) host_rx
-   (.clk(clk), .rst(1'b0), .rxd_i(uart_txd), .data_o(r_data), .valid_o(r_valid), .ferr_o(r_ferr));
+   (.clk(clk), .rst(host_rst), .rxd_i(uart_txd), .data_o(r_data), .valid_o(r_valid), .ferr_o(r_ferr));
 
 //
 // Host: escape decoder, console text of channel 0 and the other channels' byte counts
@@ -126,6 +128,14 @@ begin
 end
 endfunction
 
+// watchdog: the run must end by itself
+initial
+begin
+   #((`WB_TB_END_US) * 1000 + 500000);
+   $display("FAIL: watchdog, the test did not finish (con_n=%0d tty_n=%0d)", con_n, tty_n);
+   $finish;
+end
+
 integer errors = 0, checks = 0;
 task expect(input cond, input [255:0] what);
 begin
@@ -142,7 +152,7 @@ integer i, k, pre_con, pre_tty, b1c, b1t, b2c, b2t, m;
 initial
 begin
    // wait for the first banner on the link
-   wait (count_banner(0, con_n) >= 1);
+   while (count_banner(0, con_n) < 1) @(posedge clk);       // polled: wait() does not see array changes
    repeat (2000) @(posedge clk);
    $display("banner 1 on the link at %0t, typing 0", $time);
    host_byte("0");                                     // channel 0 is the default

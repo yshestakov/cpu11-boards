@@ -6,6 +6,7 @@ filesets:
   rtl:
     files:
       - rtl/wb_uart.v
+      - rtl/wb_uart_vc.v
     file_type: verilogSource
 
   # the original module, for the equivalence test bench only
@@ -15,6 +16,11 @@ filesets:
   tb:
     files:
       - tb/wb_uart_tb.v
+    file_type: verilogSource
+
+  tb_vc:
+    files:
+      - tb/wb_uart_vc_tb.v
     file_type: verilogSource
 
 targets:
@@ -35,6 +41,15 @@ targets:
     default_tool: icarus
     filesets: [rtl, ref, tb]
     toplevel: wb_uart_tb
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  sim_vc:
+    description: Virtual console channel, register view against wb_uart and the stream side
+    default_tool: icarus
+    filesets: [rtl, tb_vc]
+    toplevel: wb_uart_vc_tb
     tools:
       icarus:
         iverilog_options: [-g2005]

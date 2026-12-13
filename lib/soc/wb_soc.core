@@ -13,6 +13,7 @@ filesets:
       - yshestakov:wb:wb_common
       - yshestakov:wb:cpu_adapt
       - yshestakov:wb:wb_uart
+      - yshestakov:wb:wb_uart_mux
       - yshestakov:wb:wb_vic
       - yshestakov:wb:wb_rst
       - yshestakov:wb:wb_mem
@@ -20,6 +21,10 @@ filesets:
 
   tb:
     files: [tb/wb_soc_tb.v]
+    file_type: verilogSource
+
+  tb_mux:
+    files: [tb/wb_soc_mux_tb.v]
     file_type: verilogSource
 
   testmem_vm2:
@@ -39,6 +44,19 @@ targets:
     filesets: [rtl, tb, testmem_vm2]
     flags: {cpu_vm2: true}
     toplevel: wb_soc_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2]
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  # The same SoC with the console over the multiplexed link (MUX = 1 in the test bench):
+  # host model, console text, typing a character and a warm reset by ESC 0xFE
+  sim_vm2_mux:
+    description: Simulate the vm2 SoC with the console on wb_uart_mux, type 0, then reset over the link
+    default_tool: icarus
+    filesets: [rtl, tb_mux, testmem_vm2]
+    flags: {cpu_vm2: true}
+    toplevel: wb_soc_mux_tb
     parameters: [WB_SOC_CPU=cpu_adapt_vm2]
     tools:
       icarus:

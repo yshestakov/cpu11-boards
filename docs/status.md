@@ -1,0 +1,49 @@
+# Status and plan
+
+Nothing here has been run on an FPGA board yet; everything is verified in simulation (Icarus Verilog)
+or in software.
+
+## Blocks
+
+| Block | State | Notes |
+|-------|-------|-------|
+| `wb_rst` | ported, extended | identical to `wbc_rst` with the supervisor inputs low; request inputs `sup_rst_i`, `sup_pwr_i` added |
+| `wb_uart` | ported | identical to `wbc_uart`, ports unchanged |
+| `wb_vic` | ported | identical to `wbc_vic` |
+| `wb_uart_vc` | written | console channel with a byte-stream side, 115200 baud pacing |
+| `wb_uart_mux` | written (stage 1) | 3 channels, escape framing, reset commands |
+| `wb_intercon` | written | one master, N slaves, base and mask decoding |
+| `wb_mem` | written | generic inferred RAM, from `wbc_mem_generic` |
+| `wb_gpio` | written | the two display registers of the old SoCs |
+| `cpu_adapt_vm2` | written | runs the PDP-11 test program, console output identical to the old `wbc_vm2` |
+| `cpu_adapt_vm1`, `vm3`, `lsi`, `f11`, `am4`, `t11` | **skeleton** | common ports and the documented `start_i` / `boot_i` mapping, no CPU instantiated |
+| `wb_timer` | **skeleton** | the old SoCs have no separate timer, the tick comes from `wb_rst` |
+| `wb_soc` | written, vm2 only | `MUX = 0` serial console, `MUX = 1` console over the link |
+| `tools/cpu11_mux.py` | written | host side, tested against a model and the Verilog bench |
+| `boards/` | **empty** | no board is ported yet |
+
+## Plan
+
+The owner's goal is a **supervisor CPU** next to the PDP-11 SoC: it controls the reset and the PLL
+configuration, the start address and boot mode, and shares one USB-UART between the PDP-11 console, a
+reader (LDA) channel, its own console and a block device emulation.
+
+Done towards it: start options as ports (`start_i`, `boot_i`), the reset request inputs of `wb_rst`, the
+multiplexer with the reset commands, the console channel, the host script.
+
+Open, in rough order:
+
+1. The reader channel device (paper tape reader style registers, a protocol for the host script) and the supervisor channel logic.
+2. Real adapters for the other CPUs, starting with the ones with the simplest bus (vm1, lsi).
+3. A first board: pins, PLL and clock conditioning, vendor RAM; the board core depends on `wb_soc`.
+4. Bus registers for the reset requests and for the start options, run-time configurable reset timing.
+5. Block device emulation: a packet channel with a length and a CRC, a storage backend in the host script (floppy, RL02).
+6. Flow control per channel if the drop policy turns out to be a problem in use.
+
+## Known limits
+
+- The link uses 108 clocks per bit at 100 MHz and 921600 baud, 0.5 % off; the other side must tolerate it (USB-UART chips do).
+- Channel bytes that do not fit into a FIFO are dropped (counted), not delayed.
+- `wb_uart_vc` has no break or parity reception.
+- `wb_gpio` writes reg1 only for odd byte addresses, a quirk of the old SoC kept on purpose.
+- The test images in `lib/soc/tst/` are copied from cpu11 (`xen/tst/`), prebuilt with the PDP-11 toolchain of its docker image; only the vm2 image is here.

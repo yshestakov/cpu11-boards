@@ -28,6 +28,8 @@ modules `wbc_mem` / `wbc_mem_32k`.
     boards/<board>/             board core, rtl/ (top, PLL, RAM), syn/ (constraints)
     sim/  tst/  docs/
 
+Documentation: see `docs/` (architecture, UART multiplexer, reset control, host tools, verification, status).
+
 Status: `wb_rst`, `wb_uart` and `wb_vic` are ported and checked against the originals (`--target=sim`). `wb_soc` with `cpu_adapt_vm2`, `wb_mem`, `wb_gpio` and the interconnect are written (vm2 only). The rest of `lib/` is a
 skeleton (ports and wiring only, no function yet), no board is ported.
 Cores are named `yshestakov:wb:<component>`; check one with

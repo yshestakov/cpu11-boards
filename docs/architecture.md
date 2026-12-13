@@ -1,0 +1,153 @@
+# Architecture
+
+## Layers
+
+`cpu11` stays a pure CPU library. This repository adds a vendor-independent Wishbone peripheral
+library, a generic SoC and, later, boards. Every box is a FuseSoC core.
+
+```mermaid
+flowchart TB
+    subgraph cpu11["cpu11 repository (deps/cpu11, read only)"]
+        CPUS["CPU cores with a Wishbone master<br/>vm1_wb, vm2_wb, vm3_wb, lsi_wb, f11_wb, am4_wb, t11_wb"]
+    end
+    subgraph lib["lib/ (this repository)"]
+        ADAPT["cpu_adapt<br/>one adapter per CPU, common port list"]
+        COMMON["wb_common<br/>wb_intercon, bus constants"]
+        PERI["wb_rst  wb_uart  wb_uart_vc  wb_vic<br/>wb_mem  wb_gpio  wb_timer"]
+        MUXC["wb_uart_mux<br/>link multiplexer"]
+        SOC["wb_soc<br/>generic SoC"]
+    end
+    BOARDS["boards/ (planned)<br/>pins, PLL, clocks, vendor RAM"]
+    TOOLS["tools/cpu11_mux.py<br/>host side of the link"]
+
+    CPUS --> ADAPT
+    ADAPT --> SOC
+    COMMON --> SOC
+    PERI --> SOC
+    MUXC --> SOC
+    SOC --> BOARDS
+    MUXC -. serial link .- TOOLS
+```
+
+Rules (see also `AGENTS.md`):
+
+- components know nothing about their neighbours: no fixed address, CPU or board, only ports and parameters;
+- the address map and the interrupt wiring are made in `wb_soc`;
+- CPU specific details (address width, interrupt vector path, start options) stay in the adapter;
+- boards supply only what is board specific.
+
+## The SoC
+
+`wb_soc` follows the old `wbc_vm2` of cpu11 (same ports, same behaviour), with the library blocks.
+
+```mermaid
+flowchart LR
+    CPU["cpu_adapt_vm2<br/>(WB_SOC_CPU)"]
+    IC["wb_intercon<br/>address decoder"]
+    MEM["wb_mem<br/>RAM"]
+    UART["wb_uart<br/>serial console<br/>(MUX = 0)"]
+    VC["wb_uart_vc<br/>console channel<br/>(MUX = 1)"]
+    GPIO["wb_gpio<br/>display registers"]
+    VIC["wb_vic<br/>vectored interrupts"]
+    RST["wb_rst<br/>reset, strobes, timer tick"]
+    MUX["wb_uart_mux<br/>(MUX = 1)"]
+
+    CPU -- "Wishbone master" --> IC
+    IC --> MEM
+    IC --> UART
+    IC --> VC
+    IC --> GPIO
+    UART -- "rx/tx irq" --> VIC
+    VC -- "rx/tx irq" --> VIC
+    VIC -- "irq 7, vector" --> CPU
+    RST -- "init, DCLO, ACLO, tick" --> CPU
+    VC <-- "byte streams" --> MUX
+    MUX -- "ESC FE / ESC FD" --> RST
+    MUX <-- "serial link" --> PINS(["uart_rxd / uart_txd"])
+    UART <-- "serial" --> PINS
+```
+
+Parameter `MUX` selects the console:
+
+| `MUX` | Console | Pins `uart_rxd` / `uart_txd` |
+|-------|---------|------------------------------|
+| 0 (default) | `wb_uart`, a real serial port | the console serial line |
+| 1 | `wb_uart_vc` as channel 0 of `wb_uart_mux` | the multiplexed link ([uart-mux.md](uart-mux.md)) |
+
+With `MUX = 1` the byte streams of channel 1 (reader) and channel 2 (supervisor console) appear as the
+ports `ch1_*` and `ch2_*`, and the drop counters of the multiplexer as `mux_rx_drops_o` / `mux_tx_drops_o`.
+Nothing is attached to the streams inside the SoC yet.
+
+### Address map
+
+The bus is Wishbone B4 classic, 16-bit data, 2 byte selects, a flat **22-bit byte address**. A 16-bit CPU
+is extended by its adapter: an access to the I/O page (`wbm_ios_o`) becomes `1_1111_1111` + 13 address
+bits, i.e. 17760000..17777777 (octal), everything else is `0` + the 16-bit address.
+
+| Block | Octal address | Notes |
+|-------|---------------|-------|
+| `wb_mem` | 0 .. 77777 (16 KB by default) | `2**MEM_AW` words (`MEM_AW` = 13 by default), no mirrors: addresses above the block are not decoded |
+| `wb_uart` / `wb_uart_vc` | 17777560 .. 17777567 | DL11 style: RCSR 560, RBUF 562, XCSR 564, XBUF 566 |
+| `wb_gpio` | 17777700 .. 17777717 | two 16-bit output registers (see below) |
+| debug | 000172 (any access) | `tty_end`, stops the simulation test; write to 17777566 gives `tty_stb`/`tty_dat` |
+
+Unmapped addresses are not acknowledged, the CPU takes its own bus timeout (vm2: trap to 4).
+`wb_gpio` keeps the behaviour of the old SoC: a write with address bit 0 = 0 loads register 0 (`seg_hex0/1`),
+with bit 0 = 1 register 1 (`seg_hex2/3`), both take the whole data bus, reads return 0.
+
+### Interrupts
+
+The console interrupt requests go through `wb_vic` with priority 7 (`UART_PRIO`), the vectors are 060
+(receiver) and 064 (transmitter). The vm2 has one vectored request input (priority 7). Simplified flow:
+
+```mermaid
+sequenceDiagram
+    participant U as wb_uart / wb_uart_vc
+    participant V as wb_vic
+    participant C as cpu_adapt_vm2 / vm2_wb
+    U->>V: ireq (flag and interrupt enable)
+    V->>C: wb_irq_o[7] = 1
+    Note over C: the CPU finishes the instruction and takes the interrupt
+    C->>V: wbi_stb_o (vector read)
+    V-->>C: vector value (060 or 064), wbi_ack_i
+    V->>U: iack
+    Note over U: request cleared, the handler runs at the vector
+```
+
+The same vector interface (`wbi_stb`, `wbi_ack`, `wbi_una`) is used for the start address read of vm2/f11:
+when the CPU makes an unaddressed read, `wb_vic` returns `start_i` (see [reset-control.md](reset-control.md)).
+
+### Clocks and resets
+
+```mermaid
+flowchart LR
+    OSC["osc_clk"] --> RST["wb_rst"]
+    SYS["sys_clk_p / sys_clk_n"] --> RST
+    PLL["sys_plock"] --> RST
+    BTN["ext_reset button"] --> RST
+    SUP["sup_rst, sup_pwr<br/>and the mux commands"] --> RST
+    RDY["ext_ready"] --> RST
+    RST -- "pwr_rst, sys_rst" --> OUT(["board / supervisor"])
+    RST -- "DCLO, ACLO" --> CPU["CPU adapter"]
+    RST -- "DCLO" --> VIC["wb_vic reset"]
+    CPU -- "init_o (peripheral reset)" --> PER["wb_uart, wb_uart_vc, wb_gpio"]
+    RST -- "us, ms, slow strobes, timer tick" --> CPU
+```
+
+The peripherals are reset by the CPU's own `INIT` (`init_o`), the interrupt controller by DCLO, the
+multiplexer only at power-up and when the PLL loses lock, so it survives the resets it requests.
+
+## CPU adapters
+
+All `cpu_adapt_*` modules have the same ports, so `wb_soc` can use any of them:
+
+| Group | Ports |
+|-------|-------|
+| clocks | `clk_p_i`, `clk_n_i`, `clk_slow_i`, `clk_ena_i` |
+| control | `init_o`, `dclo_i`, `aclo_i`, `halt_i`, `evnt_i`, `irq_i[7:4]` |
+| start options | `start_i[15:0]`, `boot_i[1:0]` |
+| bus master | `wbm_adr_o[ADDR_W-1:0]`, `wbm_dat_o`, `wbm_dat_i`, `wbm_cyc_o`, `wbm_we_o`, `wbm_sel_o[1:0]`, `wbm_stb_o`, `wbm_ack_i` |
+| vector interface | `wbi_dat_i[15:0]`, `wbi_ack_i`, `wbi_stb_o`, `wbi_una_o` |
+
+Only `cpu_adapt_vm2` is complete. The other six adapters carry the common ports and are skeletons
+([status.md](status.md)).

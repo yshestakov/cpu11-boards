@@ -2,9 +2,16 @@
 // wb_soc - generic PDP-11 SoC of the cpu11 Wishbone library
 //
 //   cpu_adapt_<cpu> -+- wb_intercon -+- wb_mem   (RAM at 0)
-//   (WB_SOC_CPU)     |               +- wb_uart  (17777560, console)
-//   wb_vic ----------+               +- wb_gpio  (17777700, display registers)
-//   wb_rst (clocks, resets, strobes)
+//   (WB_SOC_CPU)     |               +- wb_uart  (17777560, console)   MUX = 0
+//   wb_vic ----------+               |  or wb_uart_vc behind wb_uart_mux  MUX = 1
+//   wb_rst (clocks, resets, strobes) +- wb_gpio  (17777700, display registers)
+//
+// MUX = 0: the console is the serial port uart_rxd/uart_txd (wb_uart).
+// MUX = 1: uart_rxd/uart_txd is the serial link of wb_uart_mux (LINK_BAUD), channel 0
+//          is the console (wb_uart_vc, paced at BAUD_RATE), channels 1 and 2 are
+//          the byte-stream ports ch1_* (reader) and ch2_* (supervisor console).
+//          The mux commands ESC 0xFE / 0xFD request a warm / power reset in
+//          wb_rst like the sup_rst / sup_pwr inputs do.
 //
 // The CPU adapter is selected with the macro WB_SOC_CPU (module name, e.g.
 // cpu_adapt_vm2), the same way as CONFIG_WBC_CPU selects the old wrappers.
@@ -30,7 +37,11 @@ module wb_soc #(
    parameter MEMF         = "test.mem",  // RAM image
    parameter UART_PRIO    = 3'o7,        // console interrupt priority
    parameter RX_VEC       = 12'o060,     // console receiver vector
-   parameter TX_VEC       = 12'o064      // console transmitter vector
+   parameter TX_VEC       = 12'o064,     // console transmitter vector
+   parameter MUX          = 0,           // 1 - console and channels over wb_uart_mux
+   parameter LINK_BAUD    = 921600,      // MUX = 1: serial link baud rate
+   parameter MUX_FIFO_AW  = 6,           // MUX = 1: FIFO size per channel, 2**MUX_FIFO_AW bytes
+   parameter MUX_ESC      = 8'h10        // MUX = 1: escape byte of the link
 )(
    input          osc_clk,             // external oscillator clock
    input          sys_clk_p,           // system clock positive phase
@@ -55,6 +66,22 @@ module wb_soc #(
    output         uart_txd,            // serial data output
    input          uart_cts,            // enable local transmitter (active low)
    output         uart_rts,            // enable remote transmitter
+                                       //
+                                       // MUX = 1: channel 1 (reader) and 2 (supervisor console)
+   output   [7:0] ch1_rx_data_o,       // host -> device
+   output         ch1_rx_valid_o,
+   input          ch1_rx_ready_i,
+   input    [7:0] ch1_tx_data_i,       // device -> host
+   input          ch1_tx_valid_i,
+   output         ch1_tx_ready_o,
+   output   [7:0] ch2_rx_data_o,
+   output         ch2_rx_valid_o,
+   input          ch2_rx_ready_i,
+   input    [7:0] ch2_tx_data_i,
+   input          ch2_tx_valid_i,
+   output         ch2_tx_ready_o,
+   output  [23:0] mux_rx_drops_o,      // dropped bytes per channel, saturating
+   output  [23:0] mux_tx_drops_o,
                                        //
    output         tty_end,             // debug stop
    output         tty_stb,             // debug data strobe
@@ -93,6 +120,7 @@ wire              vm_istb, vm_iack, vm_una;
 wire  [15:0]      vm_ivec;
 wire              tx_irq, tx_ack, rx_irq, rx_ack;
 wire  [15:0]      baud;
+wire              mux_rst_req, mux_pwr_req;
 wire  [15:0]      reg0, reg1;
 
 assign wb_clk   = sys_clk_p;
@@ -112,8 +140,8 @@ wb_rst #(
    .pll_lock(sys_plock),
    .button(ext_reset),
    .sys_ready(ext_ready),
-   .sup_rst_i(sup_rst),
-   .sup_pwr_i(sup_pwr),
+   .sup_rst_i(sup_rst | mux_rst_req),
+   .sup_pwr_i(sup_pwr | mux_pwr_req),
 
    .pwr_rst(pwr_rst),
    .sys_rst(sys_rst),
@@ -187,34 +215,107 @@ wb_mem #(.ADDR_W(ADDR_W), .ADDR_WIDTH(MEM_AW), .MEMF(MEMF)) mem
    .wb_ack_o(s_ack[0])
 );
 
-wb_uart #(.REFCLK(SYSCLK)) uart
-(
-   .wb_clk_i(wb_clk),
-   .wb_rst_i(sys_init),
-   .wb_adr_i(s_adr[2:0]),
-   .wb_dat_i(s_out),
-   .wb_dat_o(s_dat[31:16]),
-   .wb_cyc_i(s_cyc),
-   .wb_we_i(s_we),
-   .wb_stb_i(s_stb[1]),
-   .wb_ack_o(s_ack[1]),
+generate
+if (MUX == 0)
+begin : g_uart
+   wb_uart #(.REFCLK(SYSCLK)) uart
+   (
+      .wb_clk_i(wb_clk),
+      .wb_rst_i(sys_init),
+      .wb_adr_i(s_adr[2:0]),
+      .wb_dat_i(s_out),
+      .wb_dat_o(s_dat[31:16]),
+      .wb_cyc_i(s_cyc),
+      .wb_we_i(s_we),
+      .wb_stb_i(s_stb[1]),
+      .wb_ack_o(s_ack[1]),
 
-   .tx_dat_o(uart_txd),
-   .tx_cts_i(uart_cts),
-   .rx_dat_i(uart_rxd),
-   .rx_dtr_o(uart_rts),
+      .tx_dat_o(uart_txd),
+      .tx_cts_i(uart_cts),
+      .rx_dat_i(uart_rxd),
+      .rx_dtr_o(uart_rts),
 
-   .tx_irq_o(tx_irq),
-   .tx_ack_i(tx_ack),
-   .rx_irq_o(rx_irq),
-   .rx_ack_i(rx_ack),
+      .tx_irq_o(tx_irq),
+      .tx_ack_i(tx_ack),
+      .rx_irq_o(rx_irq),
+      .rx_ack_i(rx_ack),
 
-   .cfg_bdiv(baud),
-   .cfg_nbit(2'b11),
-   .cfg_nstp(1'b1),
-   .cfg_pena(1'b0),
-   .cfg_podd(1'b0)
-);
+      .cfg_bdiv(baud),
+      .cfg_nbit(2'b11),
+      .cfg_nstp(1'b1),
+      .cfg_pena(1'b0),
+      .cfg_podd(1'b0)
+   );
+
+   assign mux_rst_req    = 1'b0;
+   assign mux_pwr_req    = 1'b0;
+   assign ch1_rx_data_o  = 8'h00;
+   assign ch1_rx_valid_o = 1'b0;
+   assign ch1_tx_ready_o = 1'b0;
+   assign ch2_rx_data_o  = 8'h00;
+   assign ch2_rx_valid_o = 1'b0;
+   assign ch2_tx_ready_o = 1'b0;
+   assign mux_rx_drops_o = 24'h000000;
+   assign mux_tx_drops_o = 24'h000000;
+end
+else
+begin : g_mux
+   //
+   // The multiplexer survives the resets it requests: only power-up and PLL
+   // lock loss reset it
+   //
+   reg  [3:0]  por = 4'd0;
+   reg  [1:0]  plock = 2'b00;
+   wire        mux_rst = ~(&por) | ~plock[1];
+
+   always @(posedge wb_clk)
+   begin
+      plock <= {plock[0], sys_plock};
+      if (~(&por)) por <= por + 1'b1;
+   end
+
+   wire [7:0]  vc_rx_data, vc_tx_data;
+   wire        vc_rx_valid, vc_rx_ready, vc_tx_valid, vc_tx_ready;
+
+   wb_uart_mux #(
+      .REFCLK(SYSCLK), .BAUD(LINK_BAUD), .ESC(MUX_ESC), .N_CH(3), .FIFO_AW(MUX_FIFO_AW)
+   ) mux (
+      .clk(wb_clk), .rst(mux_rst),
+      .rxd_i(uart_rxd), .txd_o(uart_txd),
+      .rx_data_o({ch2_rx_data_o, ch1_rx_data_o, vc_rx_data}),
+      .rx_valid_o({ch2_rx_valid_o, ch1_rx_valid_o, vc_rx_valid}),
+      .rx_ready_i({ch2_rx_ready_i, ch1_rx_ready_i, vc_rx_ready}),
+      .tx_data_i({ch2_tx_data_i, ch1_tx_data_i, vc_tx_data}),
+      .tx_valid_i({ch2_tx_valid_i, ch1_tx_valid_i, vc_tx_valid}),
+      .tx_ready_o({ch2_tx_ready_o, ch1_tx_ready_o, vc_tx_ready}),
+      .rx_drops_o(mux_rx_drops_o), .tx_drops_o(mux_tx_drops_o),
+      .ferr_o(),
+      .rst_req_o(mux_rst_req), .pwr_req_o(mux_pwr_req)
+   );
+
+   wb_uart_vc #(.REFCLK(SYSCLK), .BAUD(BAUD_RATE)) uart
+   (
+      .wb_clk_i(wb_clk),
+      .wb_rst_i(sys_init),
+      .wb_adr_i(s_adr[2:0]),
+      .wb_dat_i(s_out),
+      .wb_dat_o(s_dat[31:16]),
+      .wb_cyc_i(s_cyc),
+      .wb_we_i(s_we),
+      .wb_stb_i(s_stb[1]),
+      .wb_ack_o(s_ack[1]),
+
+      .tx_data_o(vc_tx_data), .tx_valid_o(vc_tx_valid), .tx_ready_i(vc_tx_ready),
+      .rx_data_i(vc_rx_data), .rx_valid_i(vc_rx_valid), .rx_ready_o(vc_rx_ready),
+
+      .tx_irq_o(tx_irq),
+      .tx_ack_i(tx_ack),
+      .rx_irq_o(rx_irq),
+      .rx_ack_i(rx_ack)
+   );
+   assign uart_rts = 1'b0;
+end
+endgenerate
 
 wb_gpio #(.ADDR_W(ADDR_W)) gpio
 (

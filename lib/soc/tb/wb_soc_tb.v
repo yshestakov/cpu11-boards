@@ -83,6 +83,8 @@ wb_soc #(
    .uart_txd(uart_txd),
    .uart_cts(1'b0),            // active low transmitter enable
    .uart_rts(uart_rts),
+   .ch1_rx_ready_i(1'b1), .ch1_tx_data_i(8'h00), .ch1_tx_valid_i(1'b0),
+   .ch2_rx_ready_i(1'b1), .ch2_tx_data_i(8'h00), .ch2_tx_valid_i(1'b0),
 
    .tty_end(tty_end),
    .tty_stb(tty_stb),

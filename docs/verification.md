@@ -1,0 +1,88 @@
+# Verification
+
+How each block was checked, how to repeat it and what the checks do not cover. Everything runs in
+Icarus Verilog through FuseSoC (`--target=...`), except the Python tests.
+
+## Methods
+
+**Lock-step comparison** for the ports of existing blocks (`wb_rst`, `wb_uart`, `wb_vic`): the test bench
+instantiates the port and the original from cpu11 (`1801bm1:cpu11:wbc_lib`), drives both with the same
+stimulus and compares *all outputs every clock* with `!==` (so `X` differences count too).
+
+```mermaid
+flowchart LR
+    STIM["stimulus<br/>directed or random"] --> NEW["port<br/>(wb_*)"]
+    STIM --> REF["original<br/>(wbc_*)"]
+    NEW --> CMP{"outputs equal<br/>every clock?"}
+    REF --> CMP
+    CMP --> RES["errors counter<br/>PASS / FAIL"]
+```
+
+**Mutation checks**: after a test passes, the block is broken on a temporary copy (a threshold, a bit, a
+command code, a counter) and the test must fail. This found two vacuous checks (a resync that was not
+observable, stale bytes that a PTY had flushed) which were fixed. The mutated copies are not kept in the repository.
+
+**Counts, not only equality**: tests count the events they exercise (resets, received bytes, interrupts,
+drops) and fail if there are too few, so a test cannot pass by doing nothing.
+
+**Cross checks across languages**: the Verilog stress test of the multiplexer dumps the bytes on the wire and
+the per-channel data it expected; the Python decoder must recover exactly those data.
+
+## Commands and results
+
+| Block | Command | Result recorded |
+|-------|---------|-----------------|
+| `wb_rst` | `--target=sim yshestakov:wb:wb_rst` | 488994 clock comparisons with the original, 0 errors; 3 power resets and 4 warm resets exercised; 13 directed supervisor checks pass |
+| `wb_uart` | `--target=sim yshestakov:wb:wb_uart` | 18842 comparisons, 0 errors; 11 bytes sent and received over 6 frame formats, test mode, break, disabled transmitter, reset |
+| `wb_uart_vc` | `--target=sim_vc yshestakov:wb:wb_uart` | 27 checks, 0 errors: registers equal to `wb_uart`, pacing exactly 1000 clocks per character at the test baud, stall, overrun, interrupts, loopback |
+| `wb_vic` | `--target=sim yshestakov:wb:wb_vic` | 240016 comparisons, 0 errors, N = 2 and N = 5 with random requests, abandoned cycles and resets |
+| `wb_uart_mux` | `--target=sim yshestakov:wb:wb_uart_mux` | 51 checks, 0 errors: framing, commands, drops both ways, framing error, resync, 420 random bytes both ways without a drop |
+| Python tools | `.venv/bin/python -m unittest tools/test_cpu11_mux.py` | 10 tests (8 without the Verilog dumps) |
+| `wb_soc` (vm2) | `--target=sim_vm2 yshestakov:wb:wb_soc` | the 40 console lines are identical to the old `wbc_vm2` SoC (`wbc_lib --target=cpu_vm2`); both then wait for a key until the 5 ms limit. Measured before `MUX` was added to `wb_soc`; with `MUX = 0` the SoC elaborates, the full run has not been repeated since |
+| `wb_soc` (vm2, `MUX = 1`) | `--target=sim_vm2_mux yshestakov:wb:wb_soc` | see below |
+| other blocks | `--target=lint` | elaborate with Icarus; `wb_gpio`, `wb_mem`, `wb_common`, all `cpu_adapt_*` |
+
+To run the Python cross check against the Verilog dumps, run the multiplexer test first, then:
+
+```sh
+CPU11_MUX_SIM_DIR=<build-root>/yshestakov_wb_wb_uart_mux_0.1.0/sim-icarus \
+   .venv/bin/python -m unittest tools/test_cpu11_mux.py
+```
+
+## SoC with the console over the link (`sim_vm2_mux`)
+
+The test bench `lib/soc/tb/wb_soc_mux_tb.v` has a host model (the serial blocks of `wb_uart_mux` and an
+escape decoder) and checks, over a 4 ms run:
+
+1. the console text arriving on channel 0 of the link equals what the program wrote to the console
+   register (it may lag by up to three characters before the reset);
+2. typing `0` on channel 0 (the receive path and the interrupts) lets the program go on after its banner;
+3. `ESC 0xFE` (warm reset request over the link) restarts the program, the banner appears a second time on
+   the link and on the console register, and the texts agree again after the reset;
+4. no framing errors on the link, nothing on channels 1 and 2.
+
+```mermaid
+sequenceDiagram
+    participant T as test bench (host model)
+    participant S as wb_soc MUX=1
+    S-->>T: console text on channel 0 (banner)
+    T->>S: "0" on channel 0
+    S-->>T: console text continues
+    T->>S: ESC FE (warm reset request)
+    Note over S: wb_rst reset, the program restarts
+    S-->>T: banner again
+    Note over T: compare the link text with the console register text
+```
+
+**Result:** not recorded at the time this page was written, the 4 ms simulation (about 8 minutes) was still
+running. Treat the multiplexed SoC as *not yet verified* until `status.md` or this page says otherwise.
+
+## Not covered
+
+- No test on hardware: the serial link timing, the USB-UART behaviour and the board clocks are untested.
+- `wb_uart`: only the default 100 MHz `REFCLK` and a divisor of 0; no reception of an external bitstream; no parity error from a bad frame.
+- `wb_uart_vc`: `PACE = 0` is untested; interrupt timing is only checked for presence, not against `wb_uart`.
+- `wb_vic`: priorities below 4 are not generated, vectors are in the original layout only.
+- `wb_rst`: scaled-down widths and times, not the full-size counters.
+- The Python encoder is checked by its own tests and as the inverse of the decoder, not replayed through the Verilog decoder.
+- Only the vm2 SoC runs; the other CPUs have skeleton adapters.

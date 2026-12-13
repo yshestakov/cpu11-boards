@@ -1,0 +1,32 @@
+# cpu11-boards documentation
+
+Wishbone peripheral library and board support for the PDP-11 CPU replicas of
+[cpu11](https://github.com/yshestakov/cpu11), packaged as FuseSoC cores.
+
+| Document | What is in it |
+|----------|---------------|
+| [architecture.md](architecture.md) | repository layers, the `wb_soc` SoC, address map, bus and interrupt flow, clocks and resets |
+| [uart-mux.md](uart-mux.md) | `wb_uart_mux`: one serial link for several byte-stream channels, frame format, commands, state machines |
+| [reset-control.md](reset-control.md) | `wb_rst` and the supervisor reset requests, reset sequence, start address and boot mode |
+| [host-tools.md](host-tools.md) | `tools/cpu11_mux.py`, the host side of the multiplexer |
+| [verification.md](verification.md) | how every block was checked, the commands, the results and what is not covered |
+| [status.md](status.md) | what is ported or written, what is still a skeleton, the plan |
+
+The diagrams are [Mermaid](https://mermaid.js.org/), GitHub and most Markdown viewers render them.
+
+## Quick start
+
+```sh
+python3 -m venv .venv && .venv/bin/pip install fusesoc pyserial   # or use an existing FuseSoC venv
+git clone https://github.com/yshestakov/cpu11.git deps/cpu11      # the CPU library, ignored by git
+fusesoc --config fusesoc.conf core list | grep -E 'yshestakov|1801bm1'
+
+# a block with its test bench
+fusesoc --config fusesoc.conf run --build-root /tmp/b --target=sim yshestakov:wb:wb_uart_mux
+
+# the SoC running the PDP-11 test program (a few minutes)
+fusesoc --config fusesoc.conf run --build-root /tmp/b --target=sim_vm2     yshestakov:wb:wb_soc
+fusesoc --config fusesoc.conf run --build-root /tmp/b --target=sim_vm2_mux yshestakov:wb:wb_soc
+```
+
+Always use a `--build-root` outside the repository. Simulation needs Icarus Verilog (`iverilog`, `vvp`).

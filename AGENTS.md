@@ -19,6 +19,7 @@ tool quirks (Vivado, Quartus, Icarus) and the old `wbc_lib` SoC that this librar
 | `lib/wb_common/` | `wb_common.vh` (bus constants), `wb_intercon` (1 master → N slaves) |
 | `lib/wb_<uart,vic,rst,timer,mem,gpio>/` | One core per peripheral, `rtl/<name>.v`, targets `default`, `lint` (`wb_rst`, `wb_uart`, `wb_vic` also `sim`) |
 | `lib/wb_uart_mux/` | `wb_uart_mux`: N byte-stream channels over one serial link, escape framing (`DLE` 0x10 default: `ESC ESC` literal, `ESC 0x80+n` select channel, `ESC 0xFF` resync, `ESC 0xFE` / `0xFD` warm / power reset request pulses `rst_req_o` / `pwr_req_o` for `wb_rst` `sup_rst_i` / `sup_pwr_i`, `ESC 0xFC` asks the mux to resync its direction), per-channel FIFOs that drop and count on overflow; `--target=sim` |
+| `docs/` | Documentation with Mermaid diagrams: architecture, uart-mux, reset-control, host-tools, verification, status. Keep it in sync with the code |
 | `tools/` | `cpu11_mux.py`: host side of `wb_uart_mux` (pyserial, one PTY per channel, `reset` subcommand, SIGUSR1/2 reset requests); `test_cpu11_mux.py`: unit tests, bridge against a model of the FPGA, cross check with the Verilog wire dumps (`CPU11_MUX_SIM_DIR`) |
 | `lib/cpu_adapt/` | `cpu_adapt_<cpu>` adapters from the cpu11 `<cpu>_wb` masters to the library bus; flag `cpu_<name>` |
 | `lib/soc/` | `wb_soc`: generic SoC (adapter + intercon + peripherals) |
@@ -48,7 +49,7 @@ high-speed serial link). So: keep reset, start options and the UART front end co
 not from `config.v` macros or constants. Done so far: `start_i`/`boot_i` of the adapters and `sup_rst_i`/`sup_pwr_i` of
 `wb_rst` (ports, exposed as `sup_rst`/`sup_pwr` by `wb_soc`; level requests, a PLL reconfiguration is signalled by
 dropping `pll_lock`). Written: `wb_uart_vc` (console channel with a byte stream side, 115200 baud pacing, in `lib/wb_uart`, `--target=sim_vc`)
-and `wb_uart_mux` (stage 1, 3 channels: console, reader, supervisor console). Host script `tools/cpu11_mux.py` exists. Not wired into `wb_soc` yet (the reset requests of the mux go to `sup_rst` / `sup_pwr`). Still open: bus registers for the reset controls, run-time reset timing, the reader and supervisor channel devices. Not designed yet, do not
+and `wb_uart_mux` (stage 1, 3 channels: console, reader, supervisor console). Host script `tools/cpu11_mux.py` exists. Wired into `wb_soc` with `MUX = 1` (console on channel 0, `ch1_*` / `ch2_*` stream ports, the mux reset commands feed `wb_rst`); target `sim_vm2_mux`. Still open: bus registers for the reset controls, run-time reset timing, the reader and supervisor channel devices. Not designed yet, do not
 invent the register maps without asking.
 
 ## Design rules

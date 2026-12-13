@@ -55,8 +55,8 @@ flowchart LR
   **SW1 of the daughter board** (`qa7_button[0]`, pin B7) and **SW2 of the core board** (`qa7_reset_n`, pin K5, 4.7 kΩ
   pull-up, the button pulls it to ground). A short press is a warm reset, held for about a second a power reset (the
   times are real, see the oscillator note above). The mux commands `ESC 0xFE` / `ESC 0xFD` do the same without any
-  button. The other daughter-board buttons are not used. **Whether the buttons work on the board has not been
-  confirmed yet** (see the test section).
+  button. The other daughter-board buttons are not used. **SW2 of the core board is confirmed on the board**
+  (see the test section); SW1 of the daughter board has not been pressed.
   **Do not press SW1 of the core board: it is `PROG_B` and erases the FPGA configuration** (the bitstream is loaded
   over JTAG into SRAM, it is not in the flash); the board stays blank until it is programmed again.
 - **LEDs / display:** `qa7_led[5:0]` show the `wb_soc` status bits (timer enable, slow clock, halt,
@@ -99,8 +99,9 @@ CP2102 (`/dev/ttyUSB0`) with `tools/cpu11_mux.py` and `tools/board_link_test.py`
 | typing `0` | next prompt `Enter the number of PI-digits fo calculate:` (receive path and interrupts on real hardware) |
 | typing `30` and CR | the PDP-11 calculates and prints `31415926535897932384626433832795`, the first 32 digits of PI, correct; `System ticks (50Hz) elapsed: 00001` (the timer interrupt counts) |
 | channel 1 | sends nothing back |
+| SW2 of the core board, one short press (a watcher on channel 0 was started, the press came 47 s later) | the PDP-11 restarted and printed the banner `Press zero to start PI calculation..`; a short press is a warm reset, the test did not tell a warm from a power reset |
 
-What this does **not** show: the reset buttons (daughter-board SW1 and core-board SW2: SW2 was connected after the first board test; a watcher for the banner after a press was started but had not seen one when this was committed), the LEDs and the seven-segment display were not looked at; long runs and
+What this does **not** show: the daughter-board SW1 (not pressed; it may not be fitted), a long press (power reset after about a second), the LEDs and the seven-segment display were not looked at; long runs and
 many digits were not tried; the link was not stress-tested for throughput (the 20000 byte test was limited by the test,
 not the link); the drop counters of the multiplexer are not visible outside the FPGA, so a drop would show only as a mismatch.
 
@@ -127,7 +128,7 @@ Expected:
 2. channel 0 shows the banner of the test program after a reset (the program prints it once at start, so right
    after configuring the board it was printed before the script was running); typing `0` gives the next prompt;
 3. bytes typed into `/tmp/cpu11/ch2` come back (the echo);
-4. a reset button (SW2 of the core board, SW1 of the daughter board) restarts the program, `kill -USR1 <pid of cpu11_mux.py>` does the same through the link.
+4. SW2 of the core board restarts the program (confirmed; SW1 of the daughter board should do the same), `kill -USR1 <pid of cpu11_mux.py>` does the same through the link.
 
 `/dev/ttyUSB0` needs the group `dialout` (or `sudo`).
 

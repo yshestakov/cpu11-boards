@@ -18,6 +18,7 @@ filesets:
       - yshestakov:wb:wb_rst
       - yshestakov:wb:wb_mem
       - yshestakov:wb:wb_gpio
+      - yshestakov:wb:wb_pc11r
 
   tb:
     files: [tb/wb_soc_tb.v]

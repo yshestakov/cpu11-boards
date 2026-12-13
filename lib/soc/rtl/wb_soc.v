@@ -5,6 +5,7 @@
 //   (WB_SOC_CPU)     |               +- wb_uart  (17777560, console)   MUX = 0
 //   wb_vic ----------+               |  or wb_uart_vc behind wb_uart_mux  MUX = 1
 //   wb_rst (clocks, resets, strobes) +- wb_gpio  (17777700, display registers)
+//                                    +- wb_pc11r (17777550, tape reader, READER = 1 with MUX = 1: channel 1)
 //                                    +- CPU register block (slave port of the CPU, CPU_REGS = 1: vm1)
 //
 // MUX = 0: the console is the serial port uart_rxd/uart_txd (wb_uart).
@@ -43,6 +44,7 @@ module wb_soc #(
                                          //     registers then snoop the writes to 17777714
    parameter [21:0] END_ADDR0 = 22'o000172,    // addresses that raise tty_end (the test program stop flag)
    parameter [21:0] END_ADDR1 = 22'o000172,
+   parameter READER       = 0,           // 1 (needs MUX = 1) - PC11 paper tape reader at 17777550 on channel 1
    parameter MUX          = 0,           // 1 - console and channels over wb_uart_mux
    parameter LINK_BAUD    = 921600,      // MUX = 1: serial link baud rate
    parameter MUX_FIFO_AW  = 6,           // MUX = 1: FIFO size per channel, 2**MUX_FIFO_AW bytes
@@ -99,7 +101,7 @@ module wb_soc #(
    output   [7:0] leds                 // output LEDs
 );
 localparam ADDR_W = 22;
-localparam N_SLV  = 4;
+localparam N_SLV  = 5;
 
 //______________________________________________________________________________
 //
@@ -209,14 +211,17 @@ localparam [ADDR_W-1:0] UART_BASE = 22'o17777560;
 localparam [ADDR_W-1:0] UART_MASK = 22'o17777770;   // 8 bytes
 localparam [ADDR_W-1:0] GPIO_BASE = CPU_REGS ? 22'o17777714 : 22'o17777700;
 localparam [ADDR_W-1:0] GPIO_MASK = CPU_REGS ? 22'o17777776 : 22'o17777760;   // 2 / 16 bytes
+// paper tape reader (PC11), only with MUX = 1 and READER = 1: PRS 17777550, PRB 17777552
+localparam [ADDR_W-1:0] RDR_BASE  = (READER && MUX) ? 22'o17777550 : 22'o17777777;
+localparam [ADDR_W-1:0] RDR_MASK  = (READER && MUX) ? 22'o17777774 : 22'o00000000;   // 4 bytes
 // CPU register block (slave port of the CPU); never selected when the CPU has none
 localparam [ADDR_W-1:0] CREG_BASE = CPU_REGS ? 22'o17777700 : 22'o17777777;
 localparam [ADDR_W-1:0] CREG_MASK = CPU_REGS ? 22'o17777760 : 22'o00000000;   // 16 bytes
 
 wb_intercon #(
    .N_SLAVES(N_SLV), .ADDR_W(ADDR_W),
-   .SLV_BASE({CREG_BASE, GPIO_BASE, UART_BASE, MEM_BASE}),
-   .SLV_MASK({CREG_MASK, GPIO_MASK, UART_MASK, MEM_MASK})
+   .SLV_BASE({RDR_BASE, CREG_BASE, GPIO_BASE, UART_BASE, MEM_BASE}),
+   .SLV_MASK({RDR_MASK, CREG_MASK, GPIO_MASK, UART_MASK, MEM_MASK})
 ) intercon (
    .m_adr_i(wb_adr), .m_dat_i(wb_out), .m_dat_o(wb_mux), .m_cyc_i(wb_cyc),
    .m_stb_i(wb_stb), .m_we_i(wb_we), .m_sel_i(wb_sel), .m_ack_o(wb_ack),
@@ -265,6 +270,8 @@ begin : g_uart
 
    assign mux_rst_req    = 1'b0;
    assign mux_pwr_req    = 1'b0;
+   assign s_dat[79:64]   = 16'h0000;       // no reader without the multiplexer
+   assign s_ack[4]       = 1'b0;
    assign ch1_rx_data_o  = 8'h00;
    assign ch1_rx_valid_o = 1'b0;
    assign ch1_tx_ready_o = 1'b0;
@@ -292,18 +299,20 @@ begin : g_mux
 
    wire [7:0]  vc_rx_data, vc_tx_data;
    wire        vc_rx_valid, vc_rx_ready, vc_tx_valid, vc_tx_ready;
+   wire [7:0]  c1_rx_data, c1_tx_data;                // channel 1 of the multiplexer
+   wire        c1_rx_valid, c1_rx_ready, c1_tx_valid, c1_tx_ready;
 
    wb_uart_mux #(
       .REFCLK(SYSCLK), .BAUD(LINK_BAUD), .ESC(MUX_ESC), .N_CH(3), .FIFO_AW(MUX_FIFO_AW)
    ) mux (
       .clk(wb_clk), .rst(mux_rst),
       .rxd_i(uart_rxd), .txd_o(uart_txd),
-      .rx_data_o({ch2_rx_data_o, ch1_rx_data_o, vc_rx_data}),
-      .rx_valid_o({ch2_rx_valid_o, ch1_rx_valid_o, vc_rx_valid}),
-      .rx_ready_i({ch2_rx_ready_i, ch1_rx_ready_i, vc_rx_ready}),
-      .tx_data_i({ch2_tx_data_i, ch1_tx_data_i, vc_tx_data}),
-      .tx_valid_i({ch2_tx_valid_i, ch1_tx_valid_i, vc_tx_valid}),
-      .tx_ready_o({ch2_tx_ready_o, ch1_tx_ready_o, vc_tx_ready}),
+      .rx_data_o({ch2_rx_data_o, c1_rx_data, vc_rx_data}),
+      .rx_valid_o({ch2_rx_valid_o, c1_rx_valid, vc_rx_valid}),
+      .rx_ready_i({ch2_rx_ready_i, c1_rx_ready, vc_rx_ready}),
+      .tx_data_i({ch2_tx_data_i, c1_tx_data, vc_tx_data}),
+      .tx_valid_i({ch2_tx_valid_i, c1_tx_valid, vc_tx_valid}),
+      .tx_ready_o({ch2_tx_ready_o, c1_tx_ready, vc_tx_ready}),
       .rx_drops_o(mux_rx_drops_o), .tx_drops_o(mux_tx_drops_o),
       .ferr_o(),
       .rst_req_o(mux_rst_req), .pwr_req_o(mux_pwr_req)
@@ -331,6 +340,42 @@ begin : g_mux
    );
    assign uart_rts = 1'b0;
 
+   if (READER)
+   begin : g_reader
+      //
+      // channel 1 is the paper tape reader: request tokens go to the host, tape bytes come back
+      //
+      wb_pc11r rdr
+      (
+         .wb_clk_i(wb_clk),
+         .wb_rst_i(sys_init),
+         .wb_adr_i(s_adr[2:0]),
+         .wb_dat_i(s_out),
+         .wb_dat_o(s_dat[79:64]),
+         .wb_cyc_i(s_cyc),
+         .wb_we_i(s_we),
+         .wb_stb_i(s_stb[4]),
+         .wb_ack_o(s_ack[4]),
+
+         .req_data_o(c1_tx_data), .req_valid_o(c1_tx_valid), .req_ready_i(c1_tx_ready),
+         .rx_data_i(c1_rx_data), .rx_valid_i(c1_rx_valid), .rx_ready_o(c1_rx_ready)
+      );
+      assign ch1_rx_data_o  = 8'h00;
+      assign ch1_rx_valid_o = 1'b0;
+      assign ch1_tx_ready_o = 1'b0;
+   end
+   else
+   begin : g_ch1_ports
+      // channel 1 is brought out as byte-stream ports
+      assign ch1_rx_data_o  = c1_rx_data;
+      assign ch1_rx_valid_o = c1_rx_valid;
+      assign c1_rx_ready    = ch1_rx_ready_i;
+      assign c1_tx_data     = ch1_tx_data_i;
+      assign c1_tx_valid    = ch1_tx_valid_i;
+      assign ch1_tx_ready_o = c1_tx_ready;
+      assign s_dat[79:64]   = 16'h0000;
+      assign s_ack[4]       = 1'b0;
+   end
 end
 endgenerate
 

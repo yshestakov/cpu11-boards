@@ -1,0 +1,38 @@
+CAPI=2:
+name: yshestakov:wb:wb_pc11r:0.1.0
+description: PC11 high-speed paper tape reader (177550/177552) on a byte stream with a request/answer protocol
+
+filesets:
+  rtl:
+    files:
+      - rtl/wb_pc11r.v
+    file_type: verilogSource
+
+  tb:
+    files:
+      - tb/wb_pc11r_tb.v
+    file_type: verilogSource
+
+targets:
+  default: &default
+    filesets: [rtl]
+    toplevel: wb_pc11r
+
+  lint:
+    <<: *default
+    description: Elaborate the component alone
+    default_tool: icarus
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  sim:
+    description: Register behaviour and the request protocol
+    default_tool: icarus
+    filesets: [rtl, tb]
+    toplevel: wb_pc11r_tb
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+# vim: set ts=2 sw=2 et:

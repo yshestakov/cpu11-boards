@@ -5,6 +5,7 @@
     boot_test.tape.hex    bootstrap-format tape of boot_test.s (with the restore stub, so the loader can load again after a
                           reset) for the 16 KB machines, one hex byte per line
     boot_test.tape        the same as binary, for tools/cpu11_mux.py --lda
+    boot_test32.tape(.hex) the same program for the 32 KB machines (vm3, f11), loader at 077744
 """
 import os
 import subprocess
@@ -42,6 +43,18 @@ def main():
         f.write(tape)
     with open(os.path.join(here, "boot_test.tape.hex"), "w") as f:
         f.write("".join("%02x\n" % b for b in tape))
+    # the 32 KB layout: the same program, loaded just below the loader at the top of 32 KB
+    code32 = assemble(src, bl.layout(32)["load"])
+    tape32, origin32 = bl.bootstrap_tape(code32, 32, leader=4)
+    code32 = assemble(src, origin32)
+    tape32, origin32b = bl.bootstrap_tape(code32, 32, leader=4)
+    assert origin32b == origin32 and len(tape32) == len(tape)
+    mem32, jump32 = bl.run_tape(tape32, 32)
+    assert jump32 == origin32 - len(bl.restore_stub(32)) and all(mem32[origin32 + i] == code32[i] for i in range(len(code32)))
+    with open(os.path.join(here, "boot_test32.tape"), "wb") as f:
+        f.write(tape32)
+    with open(os.path.join(here, "boot_test32.tape.hex"), "w") as f:
+        f.write("".join("%02x\n" % b for b in tape32))
     for cpu in bl.START:
         bl.write_vmem(os.path.join(here, "boot_%s.mem" % cpu), bl.mem_words(cpu))
     print("program %d bytes at %o, tape %d bytes" % (len(code2), origin, len(tape)))

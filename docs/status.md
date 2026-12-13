@@ -18,7 +18,7 @@ or in software.
 | `cpu_adapt_vm2` | written | runs the PDP-11 test program, console output identical to the old `wbc_vm2` |
 | `cpu_adapt_vm1`, `vm3`, `lsi`, `f11`, `am4`, `t11` | **skeleton** | common ports and the documented `start_i` / `boot_i` mapping, no CPU instantiated |
 | `wb_timer` | **skeleton** | the old SoCs have no separate timer, the tick comes from `wb_rst` |
-| `wb_soc` | written, vm2 only | `MUX = 0` serial console, `MUX = 1` console over the link |
+| `wb_soc` | written, vm2 only | `MUX = 0` serial console, `MUX = 1` console over the link (simulated: banner, typed `0`, warm reset over the link) |
 | `tools/cpu11_mux.py` | written | host side, tested against a model and the Verilog bench |
 | `boards/` | **empty** | no board is ported yet |
 

@@ -6,7 +6,14 @@
 //   ESC ESC          a data byte equal to ESC
 //   ESC 0x80+n       select the channel n (n < N_CH) for the following data
 //   ESC 0xFF         resync: the current channel becomes 0
+//   ESC 0xFE         warm reset request:  rst_req_o is high for PULSE_CLKS clocks
+//   ESC 0xFD         power reset request: pwr_req_o is high for PULSE_CLKS clocks
+//   ESC 0xFC         asks the multiplexer to resync its own direction: it sends ESC 0xFF
+//                    (when idle) and continues with channel 0
 //   ESC <other>      ignored
+// The commands do not change the current channel (except the resync), so they may be
+// sent in the middle of any data stream. rst_req_o / pwr_req_o are for the reset
+// controller (wb_rst sup_rst_i / sup_pwr_i) instead of the physical buttons.
 // After reset the current channel is 0 in both directions. The multiplexer sends
 // ESC 0xFF first after reset, so the host knows the link has just been (re)started.
 // ESC must be below 0x80.
@@ -26,7 +33,8 @@ module wb_uart_mux #(
    parameter BAUD    = 921600,      // link baud rate
    parameter ESC     = 8'h10,       // escape byte, < 0x80
    parameter N_CH    = 3,           // number of channels
-   parameter FIFO_AW = 6            // FIFO size per channel and direction: 2**FIFO_AW bytes
+   parameter FIFO_AW = 6,           // FIFO size per channel and direction: 2**FIFO_AW bytes
+   parameter PULSE_CLKS = 16        // width of the reset request pulses, clocks (1..255)
 )(
    input                   clk,
    input                   rst,
@@ -44,7 +52,10 @@ module wb_uart_mux #(
 
    output [8*N_CH-1:0]     rx_drops_o, // dropped host->channel bytes per channel
    output [8*N_CH-1:0]     tx_drops_o, // dropped channel->host bytes per channel
-   output reg              ferr_o      // framing error on the link (1 clock pulse)
+   output reg              ferr_o,     // framing error on the link (1 clock pulse)
+
+   output                  rst_req_o,  // warm reset request (ESC 0xFE)
+   output                  pwr_req_o   // power reset request (ESC 0xFD)
 );
 localparam BIT_CLKS = (REFCLK/BAUD) < 4 ? 4 : (REFCLK/BAUD);
 localparam CHW      = log2(N_CH);
@@ -73,6 +84,33 @@ always @(posedge clk) ferr_o <= urx_ferr;
 reg  [CHW-1:0] rx_ch;
 reg            st_esc;
 wire           do_push = urx_valid & (st_esc ? (urx_data == ESC) : (urx_data != ESC));
+
+wire           cmd_ok  = urx_valid & st_esc;
+wire           cmd_rst = cmd_ok & (urx_data == 8'hFE);
+wire           cmd_pwr = cmd_ok & (urx_data == 8'hFD);
+wire           cmd_syn = cmd_ok & (urx_data == 8'hFC);
+reg  [7:0]     rst_cnt, pwr_cnt;
+reg            syn_req;
+wire           syn_ack;
+
+assign rst_req_o = (rst_cnt != 0);
+assign pwr_req_o = (pwr_cnt != 0);
+
+always @(posedge clk)
+begin
+   if (rst)
+   begin
+      rst_cnt <= 0;
+      pwr_cnt <= 0;
+      syn_req <= 1'b0;
+   end
+   else
+   begin
+      if (cmd_rst) rst_cnt <= PULSE_CLKS; else if (rst_cnt != 0) rst_cnt <= rst_cnt - 1'b1;
+      if (cmd_pwr) pwr_cnt <= PULSE_CLKS; else if (pwr_cnt != 0) pwr_cnt <= pwr_cnt - 1'b1;
+      if (cmd_syn) syn_req <= 1'b1; else if (syn_ack) syn_req <= 1'b0;
+   end
+end
 
 always @(posedge clk)
 begin
@@ -173,6 +211,7 @@ begin
 end
 
 wire can_send = ~utx_busy & ~utx_go;
+assign syn_ack = (st == S_IDLE) & syn_req;
 // the byte is popped at the same clock edge as it is taken, so the next arbitration sees the new state
 assign tf_rd = ((st == S_DATA) & can_send) ? ({{(N_CH-1){1'b0}}, 1'b1} << cur) : {N_CH{1'b0}};
 
@@ -193,6 +232,13 @@ begin
       S_FF:
          if (can_send) begin utx_data <= 8'hFF; utx_go <= 1'b1; st <= S_IDLE; end
       S_IDLE:
+         if (syn_req)
+         begin
+            tx_ch <= 0;                       // ESC 0xFF follows, the host continues with channel 0
+            burst <= 0;
+            st    <= S_ESC0;
+         end
+         else
          if (found)
          begin
             cur <= pick;

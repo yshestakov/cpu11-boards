@@ -22,6 +22,7 @@ modules `wbc_mem` / `wbc_mem_32k`.
     lib/wb_common/              bus constants, interconnect
     lib/wb_{uart,vic,rst,timer,mem,gpio}/   Wishbone peripherals, one core each
     lib/wb_uart_mux/            serial link multiplexer (escape framing, byte-stream channels)
+    tools/cpu11_mux.py          host side of wb_uart_mux (PTY per channel), see its --help
     lib/cpu_adapt/              per-CPU adapters (flag cpu_<name>)
     lib/soc/                    generic SoC (wb_soc)
     boards/<board>/             board core, rtl/ (top, PLL, RAM), syn/ (constraints)

@@ -153,7 +153,7 @@ All `cpu_adapt_*` modules have the same ports, so `wb_soc` can use any of them:
 | slave port | `wbs_adr_i[3:0]`, `wbs_dat_i`, `wbs_dat_o`, `wbs_cyc_i`, `wbs_we_i`, `wbs_stb_i`, `wbs_ack_o`: the CPU's own register block (used by vm1, tied off in the others) |
 | vector interface | `wbi_dat_i[15:0]`, `wbi_ack_i`, `wbi_stb_o`, `wbi_una_o` |
 
-`cpu_adapt_vm1` and `cpu_adapt_vm2` are complete. The other five adapters carry the common ports and are skeletons
+`cpu_adapt_vm1`, `cpu_adapt_vm2` and `cpu_adapt_lsi` are complete. The other four adapters carry the common ports and are skeletons
 ([status.md](status.md)).
 
 `wb_soc` parameters that depend on the CPU: `CPU_REGS` (1 for vm1: the CPU answers at 17777700, the display

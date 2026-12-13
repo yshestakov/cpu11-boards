@@ -42,7 +42,7 @@ the generated images follow what the working test images of cpu11 (`xen/tst/*.me
 | vm2 | PC = 037744, PSW = 000340 at words 0 and 1 | the vm2 reads PC and PSW from the start address |
 | vm3, lsi, am4, f11 | the same pair at 0 **and** at 024/026 | these start through the vector 24 in boot mode "load vector 24"; the pair at 0 covers a start from 0 |
 
-(vm3, f11: loader at 077744.) Only **vm1 and vm2** have been run so far; the other five images are generated from the
+(vm3, f11: loader at 077744.) Only **vm1, vm2 and lsi** have been run so far (lsi through the vector 24 in simulation); the other four images are generated from the
 same rules but untested. The images are `lib/soc/tst/boot_<cpu>.mem`, made by `tools/boot_loader.py mem` (the
 script `lib/soc/tst/build_boot_test.py` makes all of them). The earlier PI calculation images (`vm1.mem`, `vm2.mem`)
 stay for the regression runs.
@@ -133,9 +133,10 @@ a possible next step.
 | tape format, byte-level model in `tools/boot_loader.py`, `tools/test_boot_loader.py` | 7 tests: 16 and 32 KB, code of 2, 44 and 214 bytes: the final branch lands on the stub, the code is at the right address, the stub leaves the loader as it was, without it the loader is damaged, the limits, the images |
 | vm2 SoC, `--target=sim_boot_vm2 yshestakov:wb:wb_soc` | 9 checks, 0 errors: the image starts the loader at 037744, the loader pulls the 69 byte tape over channel 1 (**69 request tokens, one per byte**), the loaded program prints `LOADED`, CR LF and `@`; then the PDP-11 is reset over the link (`ESC FE`) and the same happens a **second time**; no drops, no framing errors. With the old tape (no stub) the second load fails |
 | vm1 SoC, `--target=sim_boot_vm1` | the same two loads, see [verification.md](verification.md) |
+| lsi SoC, `--target=sim_boot_lsi` | the same two loads; the lsi starts through the vector 24 (boot mode 11): 9 checks, 0 errors |
 | QA7 board, `vm2_boot` | `tools/board_boot_test.py`: 10 loads in a row pass; a second program, then the first, then the second again, all on the same loader |
 | Python tape service, `tools/test_cpu11_mux.py` | 5 tests: one byte per token, several at once, escape bytes, end of tape, `SIGHUP` rewind and reload |
 
 On the board: the target `vm2_boot` of [board-qa7.md](board-qa7.md) was loaded and `tools/board_boot_test.py` passes (see the table above).
 
-Not tested: the other five CPUs, programs near the 214 byte limit on hardware or in simulation, a DEC absolute loader, `.lda` files.
+Not tested: the other four CPUs (vm3, f11, am4, t11), programs near the 214 byte limit on hardware or in simulation, a DEC absolute loader, `.lda` files.

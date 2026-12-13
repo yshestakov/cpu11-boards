@@ -17,9 +17,10 @@ been run on the real board (link, resets, console, the PDP-11 test program). Oth
 | `wb_gpio` | written | the two display registers of the old SoCs |
 | `cpu_adapt_vm2` | written | runs the PDP-11 test program, console output identical to the old `wbc_vm2` |
 | `cpu_adapt_vm1` | written | with the CPU register block through the slave port; console output identical to the old `wbc_vm1` SoC |
-| `cpu_adapt_vm3`, `lsi`, `f11`, `am4`, `t11` | **skeleton** | common ports and the documented `start_i` / `boot_i` mapping, no CPU instantiated |
+| `cpu_adapt_lsi` | written | LSI-11 with the original microcode ROM; console output identical to the old `wbc_lsi` SoC, bootstrap loader works (start through vector 24, boot mode 11) |
+| `cpu_adapt_vm3`, `f11`, `am4`, `t11` | **skeleton** | common ports and the documented `start_i` / `boot_i` mapping, no CPU instantiated |
 | `wb_pc11r` | written | PC11 reader at 177550 on channel 1, polled (no interrupt), request/answer protocol |
-| bootstrap loader images | generated for 7 CPUs, run on **vm1 and vm2** in simulation | `lib/soc/tst/boot_<cpu>.mem`, see [bootloader.md](bootloader.md) |
+| bootstrap loader images | generated for 7 CPUs, run on **vm1, vm2 and lsi** in simulation | `lib/soc/tst/boot_<cpu>.mem`, see [bootloader.md](bootloader.md) |
 | `wb_timer` | **skeleton** | the old SoCs have no separate timer, the tick comes from `wb_rst` |
 | `wb_soc` | written, vm2 only | `MUX = 0` serial console, `MUX = 1` console over the link (simulated: banner, typed `0`, warm reset over the link) |
 | `tools/cpu11_mux.py` | written | host side, tested against a model and the Verilog bench |
@@ -37,7 +38,7 @@ multiplexer with the reset commands, the console channel, the host script.
 Open, in rough order:
 
 1. A DEC absolute loader (or a small one of our own) for `.lda` files; the reader interrupt; the supervisor channel logic.
-2. Real adapters for the other CPUs (vm3, lsi, f11, am4, t11).
+2. Real adapters for the other CPUs (vm3, f11, am4, t11).
 3. More boards (Gowin, Altera); other CPUs on the QA7.
 4. Bus registers for the reset requests and for the start options, run-time configurable reset timing.
 5. Block device emulation: a packet channel with a length and a CRC, a storage backend in the host script (floppy, RL02).

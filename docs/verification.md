@@ -39,6 +39,8 @@ the per-channel data it expected; the Python decoder must recover exactly those 
 | `wb_uart_mux` | `--target=sim yshestakov:wb:wb_uart_mux` | 51 checks, 0 errors: framing, commands, drops both ways, framing error, resync, 420 random bytes both ways without a drop |
 | Python tools | `.venv/bin/python -m unittest tools/test_cpu11_mux.py` | 24 tests (22 without the Verilog dumps): codec, bridge, pid file, tape service (`--lda`), the board boot test script |
 | `wb_soc` (vm2) | `--target=sim_vm2 yshestakov:wb:wb_soc` | the 40 console lines are identical to the old `wbc_vm2` SoC (`wbc_lib --target=cpu_vm2`); both then wait for a key until the 5 ms limit. Repeated after `MUX` was added: the same 40 lines, `Time limit reached` at the end |
+| `wb_soc` (lsi) | `--target=sim_lsi yshestakov:wb:wb_soc` | the 41 console lines are identical to the old `wbc_lsi` SoC (`wbc_lib --target=cpu_lsi`), with the microcode ROM `all_22b.rom` of the lsi core |
+| bootstrap loader, lsi | `--target=sim_boot_lsi yshestakov:wb:wb_soc` | the same two loads, started through the vector 24 (boot mode 11): 9 checks, 0 errors |
 | `wb_soc` (vm1) | `--target=sim_vm1 yshestakov:wb:wb_soc` | the 55 console lines are identical to the old `wbc_vm1` SoC (`wbc_lib --target=cpu_vm1`): the banner `VM1 cpu, 16K` and the PI prompt. Includes the CPU register block through the slave port of the adapter |
 | `wb_pc11r` | `--target=sim yshestakov:wb:wb_pc11r` | 36 checks, 0 errors; four deliberate breakages caught |
 | bootstrap loader, vm2 | `--target=sim_boot_vm2 yshestakov:wb:wb_soc` | 9 checks, 0 errors: loader image, 69 request tokens for the 69 byte tape over channel 1, the loaded program prints `LOADED` and `@`; reset over the link and the **same load a second time**. With the old tape (no restore stub) the second load fails (watchdog), as it did on the board |
@@ -106,5 +108,5 @@ mutation checked (each run takes about 10 minutes).
 - `wb_vic`: priorities below 4 are not generated, vectors are in the original layout only.
 - `wb_rst`: scaled-down widths and times, not the full-size counters.
 - The Python encoder is checked by its own tests and as the inverse of the decoder, not replayed through the Verilog decoder.
-- The vm1 and vm2 SoCs run; the other five CPUs have skeleton adapters, and their boot images (`boot_<cpu>.mem`) are generated but never run.
+- The vm1, vm2 and lsi SoCs run; the other four CPUs have skeleton adapters, and their boot images (`boot_<cpu>.mem`) are generated but never run.
 - The reader interrupt (PRS bit 6) is stored but raises nothing; the bootstrap loader polls. A DEC absolute loader and `.lda` files were not tried: only the bootstrap tape format was, with a small test program.

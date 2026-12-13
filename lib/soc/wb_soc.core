@@ -34,6 +34,11 @@ filesets:
       - tst/boot_vm2.mem: {file_type: user, copyto: test.mem}
       - tst/boot_test.tape.hex: {file_type: user, copyto: boot_test.tape.hex}
 
+  boot_lsi:
+    files:
+      - tst/boot_lsi.mem: {file_type: user, copyto: test.mem}
+      - tst/boot_test.tape.hex: {file_type: user, copyto: boot_test.tape.hex}
+
   boot_vm1:
     files:
       - tst/boot_vm1.mem: {file_type: user, copyto: test.mem}
@@ -46,6 +51,10 @@ filesets:
   testmem_vm2:
     files:
       - tst/vm2.mem: {file_type: user, copyto: test.mem}
+
+  testmem_lsi:
+    files:
+      - tst/lsi.mem: {file_type: user, copyto: test.mem}
 
   testmem_vm1:
     files:
@@ -87,7 +96,19 @@ targets:
     filesets: [rtl, tb, testmem_vm1]
     flags: {cpu_vm1: true}
     toplevel: wb_soc_tb
-    parameters: [WB_SOC_CPU=cpu_adapt_vm1, WB_SOC_VM1=true]
+    parameters: [WB_SOC_CPU=cpu_adapt_vm1, WB_SOC_VM1=true, WB_SOC_END_IO=true]
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  # Simulation of the lsi SoC (LSI-11 microcode ROM from the lsi core)
+  sim_lsi:
+    description: Simulate the lsi SoC running the test program
+    default_tool: icarus
+    filesets: [rtl, tb, testmem_lsi]
+    flags: {cpu_lsi: true}
+    toplevel: wb_soc_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_lsi, WB_SOC_END_IO=true, 'LSI11_FILE_MICROM="all_22b.rom"']
     tools:
       icarus:
         iverilog_options: [-g2005]
@@ -115,6 +136,17 @@ targets:
       icarus:
         iverilog_options: [-g2005]
 
+  sim_boot_lsi:
+    description: Simulate the lsi SoC booting a program through the bootstrap loader (start through vector 24)
+    default_tool: icarus
+    filesets: [rtl, tb_boot, boot_lsi]
+    flags: {cpu_lsi: true}
+    toplevel: wb_soc_boot_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_lsi, 'LSI11_FILE_MICROM="all_22b.rom"']
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
   # The same SoC with the console over the multiplexed link (MUX = 1 in the test bench):
   # host model, console text, typing a character and a warm reset by ESC 0xFE
   sim_vm2_mux:
@@ -129,6 +161,10 @@ targets:
         iverilog_options: [-g2005]
 
 parameters:
+  WB_SOC_END_IO:
+    datatype: bool
+    description: Test bench only - the stop-flag addresses of wb_soc are in the I/O page (vm1, lsi)
+    paramtype: vlogdefine
   WB_SOC_VM1:
     datatype: bool
     description: Test bench only - the vm1 settings of wb_soc (CPU register block, stop addresses)

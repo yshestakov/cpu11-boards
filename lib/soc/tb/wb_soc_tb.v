@@ -57,6 +57,8 @@ end
 wb_soc #(
 `ifdef WB_SOC_VM1
    .CPU_REGS(1),
+`endif
+`ifdef WB_SOC_END_IO
    .END_ADDR0(22'o17777674),
    .END_ADDR1(22'o17777676),
 `endif

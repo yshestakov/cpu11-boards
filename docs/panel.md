@@ -19,7 +19,7 @@ flowchart LR
 
 Status: the controller (`lib/wb_panel`), the host side (`tools/panel_proto.py`, `tools/cpu11_panel.py`) and the
 wiring into `wb_soc` (`PANEL = 1`, channel 3) and `qa7_top` (`QA7_PANEL`, on by default) are written and tested in
-simulation; the QA7 targets build with the panel and meet timing. **It has not run on a board yet.**
+simulation; the QA7 targets build with the panel and meet timing. **Tested on the QA7 board** (`vm2_mux`, 2026-12-14): see the verification table.
 
 ## Slide switches and push buttons (the DE0)
 
@@ -167,6 +167,7 @@ shows as released in a report) it sends them again.
 
 | Check | Command | Result |
 |-------|---------|--------|
+| QA7 board, `vm2_mux` at 95 MHz, bridge with 4 channels | `cpu11_panel.py info/show/tap/hold/keys/release`, `serve` with a WebSocket client, `board_link_test.py` | INFO correct (qa7, vm2, 95 MHz, 8 LEDs, 6 keys); a tap of key 0 (SW1) and of key 5 (SW2) resets the PDP-11 (reset LEDs lit, banner again); virtual keys held and released; out-of-range key refused; the link test passes with the panel active (console, ESC, resets, echo) |
 | SoC with the panel (vm2, `sim_vm2_panel`): INFO, LED nibbles equal the SoC LEDs, virtual key 0 resets the PDP-11 and is reported | `fusesoc run --target=sim_vm2_panel yshestakov:wb:wb_soc` | 16 checks OK |
 | controller, two sizes (8/5 and 15/10) against a host model | `fusesoc run --target=sim yshestakov:wb:wb_panel` | PASS; 10 of 12 mutations caught, the other two have no observable effect |
 | web server: real aiohttp server and WebSocket clients against the model of the panel, the `serve` command | `.venv/bin/python -m unittest tools/test_panel_server.py` | 21 tests OK; 9 of 9 mutations caught |

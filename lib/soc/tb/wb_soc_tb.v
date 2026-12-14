@@ -58,9 +58,11 @@ wb_soc #(
 `ifdef WB_SOC_MEM32
    .MEM_AW(14),
 `endif
-`ifdef WB_SOC_VM3
+`ifdef WB_SOC_GPIO14
    .GPIO_ADDR(22'o17777714),
    .GPIO_AMASK(22'o17777774),
+`endif
+`ifdef WB_SOC_GPIO_SEL1
    .GPIO_SEL(1),
 `endif
 `ifdef WB_SOC_VM1

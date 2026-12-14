@@ -34,6 +34,16 @@ filesets:
       - tst/boot_vm2.mem: {file_type: user, copyto: test.mem}
       - tst/boot_test.tape.hex: {file_type: user, copyto: boot_test.tape.hex}
 
+  boot_am4:
+    files:
+      - tst/boot_am4.mem: {file_type: user, copyto: test.mem}
+      - tst/boot_test.tape.hex: {file_type: user, copyto: boot_test.tape.hex}
+
+  boot_f11:
+    files:
+      - tst/boot_f11.mem: {file_type: user, copyto: test.mem}
+      - tst/boot_test32.tape.hex: {file_type: user, copyto: boot_test.tape.hex}
+
   boot_vm3:
     files:
       - tst/boot_vm3.mem: {file_type: user, copyto: test.mem}
@@ -56,6 +66,14 @@ filesets:
   testmem_vm2:
     files:
       - tst/vm2.mem: {file_type: user, copyto: test.mem}
+
+  testmem_am4:
+    files:
+      - tst/am4.mem: {file_type: user, copyto: test.mem}
+
+  testmem_f11:
+    files:
+      - tst/f11.mem: {file_type: user, copyto: test.mem}
 
   testmem_vm3:
     files:
@@ -117,7 +135,31 @@ targets:
     filesets: [rtl, tb, testmem_vm3]
     flags: {cpu_vm3: true}
     toplevel: wb_soc_tb
-    parameters: [WB_SOC_CPU=cpu_adapt_vm3, WB_SOC_MEM32=true, WB_SOC_VM3=true]
+    parameters: [WB_SOC_CPU=cpu_adapt_vm3, WB_SOC_MEM32=true, WB_SOC_GPIO14=true, WB_SOC_GPIO_SEL1=true]
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  # Simulation of the am4 SoC (microcode ROM mc.rom of the am4 core)
+  sim_am4:
+    description: Simulate the am4 SoC running the test program
+    default_tool: icarus
+    filesets: [rtl, tb, testmem_am4]
+    flags: {cpu_am4: true}
+    toplevel: wb_soc_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_am4, WB_SOC_END_IO=true, 'M4_FILE_MICROM="mc.rom"']
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  # Simulation of the f11 SoC (32 KB RAM, display registers at 177714, three microcode ROMs)
+  sim_f11:
+    description: Simulate the f11 SoC running the test program
+    default_tool: icarus
+    filesets: [rtl, tb, testmem_f11]
+    flags: {cpu_f11: true}
+    toplevel: wb_soc_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_f11, WB_SOC_MEM32=true, WB_SOC_GPIO14=true, 'F11_FILE_MICROM_000="000.rom"', 'F11_FILE_MICROM_001="001.rom"', 'F11_FILE_MICROM_002="002.rom"']
     tools:
       icarus:
         iverilog_options: [-g2005]
@@ -163,7 +205,29 @@ targets:
     filesets: [rtl, tb_boot, boot_vm3]
     flags: {cpu_vm3: true}
     toplevel: wb_soc_boot_tb
-    parameters: [WB_SOC_CPU=cpu_adapt_vm3, WB_SOC_MEM32=true, WB_SOC_VM3=true]
+    parameters: [WB_SOC_CPU=cpu_adapt_vm3, WB_SOC_MEM32=true, WB_SOC_GPIO14=true, WB_SOC_GPIO_SEL1=true]
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  sim_boot_am4:
+    description: Simulate the am4 SoC booting a program through the bootstrap loader (start through vector 24)
+    default_tool: icarus
+    filesets: [rtl, tb_boot, boot_am4]
+    flags: {cpu_am4: true}
+    toplevel: wb_soc_boot_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_am4, 'M4_FILE_MICROM="mc.rom"']
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  sim_boot_f11:
+    description: Simulate the f11 SoC booting a program through the bootstrap loader (32 KB RAM, loader at 077744)
+    default_tool: icarus
+    filesets: [rtl, tb_boot, boot_f11]
+    flags: {cpu_f11: true}
+    toplevel: wb_soc_boot_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_f11, WB_SOC_MEM32=true, WB_SOC_GPIO14=true, 'F11_FILE_MICROM_000="000.rom"', 'F11_FILE_MICROM_001="001.rom"', 'F11_FILE_MICROM_002="002.rom"']
     tools:
       icarus:
         iverilog_options: [-g2005]
@@ -197,9 +261,13 @@ parameters:
     datatype: bool
     description: Test bench only - 32 KB of RAM in wb_soc (MEM_AW = 14), vm3 and f11
     paramtype: vlogdefine
-  WB_SOC_VM3:
+  WB_SOC_GPIO14:
     datatype: bool
-    description: Test bench only - the vm3 position of the display registers (177714, select bit 1)
+    description: Test bench only - the display registers of wb_soc are at 177714 (vm3, f11)
+    paramtype: vlogdefine
+  WB_SOC_GPIO_SEL1:
+    datatype: bool
+    description: Test bench only - the display register is selected by address bit 1 (vm3; bit 0 otherwise)
     paramtype: vlogdefine
   WB_SOC_END_IO:
     datatype: bool

@@ -94,7 +94,7 @@ invent the register maps without asking.
 
 ## Validation
 
-Python tools: `python3 -m venv .venv && .venv/bin/pip install pyserial` (`.venv/` is ignored), tests:
+Python tools: `python3 -m venv .venv && .venv/bin/pip install pyserial aiohttp` (aiohttp only for `cpu11_panel.py serve`) (`.venv/` is ignored), tests:
 `CPU11_MUX_SIM_DIR=<sim-icarus dir of wb_uart_mux> .venv/bin/python -m unittest tools/test_cpu11_mux.py`.
 
 ```sh

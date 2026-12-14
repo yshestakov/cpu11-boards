@@ -54,7 +54,11 @@ module wb_soc #(
    parameter MUX          = 0,           // 1 - console and channels over wb_uart_mux
    parameter LINK_BAUD    = 921600,      // MUX = 1: serial link baud rate
    parameter MUX_FIFO_AW  = 6,           // MUX = 1: FIFO size per channel, 2**MUX_FIFO_AW bytes
-   parameter MUX_ESC      = 8'h10        // MUX = 1: escape byte of the link
+   parameter MUX_ESC      = 8'h10,       // MUX = 1: escape byte of the link
+   parameter PANEL        = 0,           // 1 (needs MUX = 1) - virtual GPIO panel (wb_panel) on channel 3
+   parameter PANEL_KEYS   = 5,           // PANEL: number of keys, 1..15
+   parameter PANEL_CPU_ID = 0,           // PANEL: CPU ID reported to the host (see wb_panel), 0 - unknown
+   parameter PANEL_BOARD_ID = 0          // PANEL: board ID reported to the host, 0 - unknown
 )(
    input          osc_clk,             // external oscillator clock
    input          sys_clk_p,           // system clock positive phase
@@ -95,6 +99,10 @@ module wb_soc #(
    output         ch2_tx_ready_o,
    output  [23:0] mux_rx_drops_o,      // dropped bytes per channel, saturating
    output  [23:0] mux_tx_drops_o,
+                                       // keys of the panel: physical in (1 = pressed), effective out (physical OR
+                                       // virtual presses of the host); without PANEL the output is the input
+   input  [PANEL_KEYS-1:0] panel_keys_i,
+   output [PANEL_KEYS-1:0] panel_keys_o,
                                        //
    output         tty_end,             // debug stop
    output         tty_stb,             // debug data strobe
@@ -286,6 +294,7 @@ begin : g_uart
    assign ch2_tx_ready_o = 1'b0;
    assign mux_rx_drops_o = 24'h000000;
    assign mux_tx_drops_o = 24'h000000;
+   assign panel_keys_o   = panel_keys_i;
 end
 else
 begin : g_mux
@@ -308,21 +317,56 @@ begin : g_mux
    wire [7:0]  c1_rx_data, c1_tx_data;                // channel 1 of the multiplexer
    wire        c1_rx_valid, c1_rx_ready, c1_tx_valid, c1_tx_ready;
 
+   localparam N_CH = PANEL ? 4 : 3;
+   wire [8*N_CH-1:0] mx_rx_data, mx_tx_data, mx_rx_drops, mx_tx_drops;
+   wire [N_CH-1:0]   mx_rx_valid, mx_rx_ready, mx_tx_valid, mx_tx_ready;
+
    wb_uart_mux #(
-      .REFCLK(SYSCLK), .BAUD(LINK_BAUD), .ESC(MUX_ESC), .N_CH(3), .FIFO_AW(MUX_FIFO_AW)
+      .REFCLK(SYSCLK), .BAUD(LINK_BAUD), .ESC(MUX_ESC), .N_CH(N_CH), .FIFO_AW(MUX_FIFO_AW)
    ) mux (
       .clk(wb_clk), .rst(mux_rst),
       .rxd_i(uart_rxd), .txd_o(uart_txd),
-      .rx_data_o({ch2_rx_data_o, c1_rx_data, vc_rx_data}),
-      .rx_valid_o({ch2_rx_valid_o, c1_rx_valid, vc_rx_valid}),
-      .rx_ready_i({ch2_rx_ready_i, c1_rx_ready, vc_rx_ready}),
-      .tx_data_i({ch2_tx_data_i, c1_tx_data, vc_tx_data}),
-      .tx_valid_i({ch2_tx_valid_i, c1_tx_valid, vc_tx_valid}),
-      .tx_ready_o({ch2_tx_ready_o, c1_tx_ready, vc_tx_ready}),
-      .rx_drops_o(mux_rx_drops_o), .tx_drops_o(mux_tx_drops_o),
+      .rx_data_o(mx_rx_data),
+      .rx_valid_o(mx_rx_valid),
+      .rx_ready_i(mx_rx_ready),
+      .tx_data_i(mx_tx_data),
+      .tx_valid_i(mx_tx_valid),
+      .tx_ready_o(mx_tx_ready),
+      .rx_drops_o(mx_rx_drops), .tx_drops_o(mx_tx_drops),
       .ferr_o(),
       .rst_req_o(mux_rst_req), .pwr_req_o(mux_pwr_req)
    );
+
+   // channels 0 (console), 1 and 2 (the ports)
+   assign {ch2_rx_data_o, c1_rx_data, vc_rx_data}    = mx_rx_data[23:0];
+   assign {ch2_rx_valid_o, c1_rx_valid, vc_rx_valid} = mx_rx_valid[2:0];
+   assign mx_rx_ready[2:0]                           = {ch2_rx_ready_i, c1_rx_ready, vc_rx_ready};
+   assign mx_tx_data[23:0]                           = {ch2_tx_data_i, c1_tx_data, vc_tx_data};
+   assign mx_tx_valid[2:0]                           = {ch2_tx_valid_i, c1_tx_valid, vc_tx_valid};
+   assign {ch2_tx_ready_o, c1_tx_ready, vc_tx_ready} = mx_tx_ready[2:0];
+   assign mux_rx_drops_o = mx_rx_drops[23:0];
+   assign mux_tx_drops_o = mx_tx_drops[23:0];
+
+   if (PANEL)
+   begin : g_panel
+      //
+      // channel 3 is the virtual GPIO panel: the LEDs of the SoC and the keys. It survives the resets
+      // like the multiplexer, so the virtual key presses of the host stay.
+      //
+      wb_panel #(
+         .N_OUT(8), .N_IN(PANEL_KEYS), .CPU_ID(PANEL_CPU_ID), .PLL_MHZ(SYSCLK / 1000000),
+         .BOARD_ID(PANEL_BOARD_ID), .GAP_CLKS(SYSCLK / 1000), .REFRESH_CLKS(SYSCLK * 2)
+      ) panel (
+         .clk(wb_clk), .rst(mux_rst),
+         .out_i(leds), .in_i(panel_keys_i), .in_o(panel_keys_o),
+         .rx_data_i(mx_rx_data[31:24]), .rx_valid_i(mx_rx_valid[3]), .rx_ready_o(mx_rx_ready[3]),
+         .tx_data_o(mx_tx_data[31:24]), .tx_valid_o(mx_tx_valid[3]), .tx_ready_i(mx_tx_ready[3])
+      );
+   end
+   else
+   begin : g_nopanel
+      assign panel_keys_o = panel_keys_i;
+   end
 
    wb_uart_vc #(.REFCLK(SYSCLK), .BAUD(BAUD_RATE)) uart
    (

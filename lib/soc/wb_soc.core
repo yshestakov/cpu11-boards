@@ -19,6 +19,7 @@ filesets:
       - yshestakov:wb:wb_mem
       - yshestakov:wb:wb_gpio
       - yshestakov:wb:wb_pc11r
+      - yshestakov:wb:wb_panel
 
   tb:
     files: [tb/wb_soc_tb.v]
@@ -67,6 +68,10 @@ filesets:
 
   tb_mux:
     files: [tb/wb_soc_mux_tb.v]
+    file_type: verilogSource
+
+  tb_panel:
+    files: [tb/wb_soc_panel_tb.v]
     file_type: verilogSource
 
   tb_echo:
@@ -325,6 +330,17 @@ targets:
     filesets: [rtl, tb_mux, testmem_vm2]
     flags: {cpu_vm2: true}
     toplevel: wb_soc_mux_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2]
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  sim_vm2_panel:
+    description: Simulate the vm2 SoC with the virtual GPIO panel on channel 3, press virtual key 0 (reset)
+    default_tool: icarus
+    filesets: [rtl, tb_panel, testmem_vm2]
+    flags: {cpu_vm2: true}
+    toplevel: wb_soc_panel_tb
     parameters: [WB_SOC_CPU=cpu_adapt_vm2]
     tools:
       icarus:

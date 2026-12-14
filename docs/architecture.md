@@ -153,9 +153,11 @@ All `cpu_adapt_*` modules have the same ports, so `wb_soc` can use any of them:
 | slave port | `wbs_adr_i[3:0]`, `wbs_dat_i`, `wbs_dat_o`, `wbs_cyc_i`, `wbs_we_i`, `wbs_stb_i`, `wbs_ack_o`: the CPU's own register block (used by vm1, tied off in the others) |
 | vector interface | `wbi_dat_i[15:0]`, `wbi_ack_i`, `wbi_stb_o`, `wbi_una_o` |
 
-`cpu_adapt_vm1`, `vm2`, `lsi`, `vm3`, `am4` and `f11` are complete. The `cpu_adapt_t11` carries the common ports and is a skeleton
+All seven adapters are complete (`vm1`, `vm2`, `lsi`, `vm3`, `am4`, `f11`, `t11`)
 ([status.md](status.md)).
 
+The T-11 is a standalone chip, so its adapter does more: it turns the vector levels `irq_i[7:4]` into the coded priority pins CP3-CP0 and VEC, makes the system timer interrupt with the internal vector 100 (priority 6, set by the tick, cleared by the vector fetch), and implements the test registers IREQ (177700) and IVEC (177702) of the T-11 test program through its slave port. The chip has no bus timeout, so `wb_soc` acknowledges the unmapped addresses (`ACK_UNMAPPED = 1`, `DEFAULT_ACK` of `wb_intercon`). `start_i[2:0]` are its BSEL pins (5 = start at address 0).
+
 `wb_soc` parameters that depend on the CPU: `MEM_AW` (14 for the 32 KB of vm3 and f11), `GPIO_ADDR` / `GPIO_AMASK` / `GPIO_SEL` (the display registers: 17777700 by default, 177714 for vm3 with select bit 1 and for f11 with select bit 0), `CPU_REGS` (1 for vm1: the CPU answers at 17777700, the display
-registers snoop 177714), `END_ADDR0/1` (the addresses of the stop flag `tty_end`: 000172 for vm2, 17777674 and
+registers snoop 177714; 2 for t11: IREQ/IVEC at 17777700..707, display registers at 17777710..717), `ACK_UNMAPPED` (1 for t11), `END_ADDR0/1` (the addresses of the stop flag `tty_end`: 000172 for vm2, 17777674 and
 17777676 for vm1). The macro `WB_SOC_CPU` selects the adapter.

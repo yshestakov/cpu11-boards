@@ -88,7 +88,7 @@ the supervisor should set them before it releases a reset. The meaning depends o
 | vm3 | unused | bit 1: 0 = start from 173000, 1 = load vector 24 (`vm_bsel = ~boot_i[1]`) |
 | lsi, am4 | unused | `00`/`01` start from 173000, `10` break into ODT, `11` load vector 24 |
 | f11 | unaddressed fast read: bits 15:9 start address, bit 8 selects 173000, bit 2 ODT on halt | as lsi |
-| t11 | bits 2:0 are the BSEL pins: 000 = 140000, 001 = 100000, 010 = 040000, 011 = 020000, 100 = 010000, 101 = 000000, 110 = 173000, 111 = 172000 | unused |
+| t11 | bits 2:0 are the BSEL pins (`wb_soc` gets 0 by default = 140000; the t11 test benches use 5 = address 0): 000 = 140000, 001 = 100000, 010 = 040000, 011 = 020000, 100 = 010000, 101 = 000000, 110 = 173000, 111 = 172000 | unused |
 
 In `wb_soc` they are the ports `ext_una` (start) and `ext_boot` (boot mode); `ext_una` also feeds the
 `rsel` input of `wb_vic`. Only the vm2 adapter is complete, the others document their mapping in

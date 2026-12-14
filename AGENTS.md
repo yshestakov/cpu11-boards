@@ -33,12 +33,12 @@ VLNV: `yshestakov:wb:<component>:<ver>` for the library, `yshestakov:boards:<boa
 
 `wb_rst`, `wb_uart` and `wb_vic` are **ported** (`wb_rst` is `wbc_rst` plus the supervisor inputs `sup_rst_i` / `sup_pwr_i`, identical to it when they are low;
 `wb_uart` / `wb_vic` identical to `wbc_uart` / `wbc_vic`; proven by lock-step test benches against the originals, `--target=sim`;
-`wb_rst` has no bus port: it is the clock/reset/strobe source, not a Wishbone slave; `wb_uart` keeps the original ports, address decoding is up to the interconnect). `wb_intercon`, `wb_mem` (from `wbc_mem_generic`), `wb_gpio` (the display registers of the old SoCs), `wb_pc11r`, `cpu_adapt_vm1`, `cpu_adapt_vm2`, `cpu_adapt_lsi`, `cpu_adapt_vm3`, `cpu_adapt_am4`, `cpu_adapt_f11` and `wb_soc`
+`wb_rst` has no bus port: it is the clock/reset/strobe source, not a Wishbone slave; `wb_uart` keeps the original ports, address decoding is up to the interconnect). `wb_intercon`, `wb_mem` (from `wbc_mem_generic`), `wb_gpio` (the display registers of the old SoCs), `wb_pc11r`, `cpu_adapt_vm1`, `cpu_adapt_vm2`, `cpu_adapt_lsi`, `cpu_adapt_vm3`, `cpu_adapt_am4`, `cpu_adapt_f11`, `cpu_adapt_t11` and `wb_soc`
 are **written** and run the vm2 and vm1 test programs (`--target=sim_vm2` / `sim_vm1` of `wb_soc`; vm1: 55 lines identical to the old `wbc_vm1` SoC; vm2: its 40 `tty:` lines, the banner `**Press zero to start PI calculation..**`, are identical to the old
 `wbc_lib --target=cpu_vm2`; both then idle until the 5 ms limit because the test waits for a key, nothing drives the
 UART input; each run takes 6-10 minutes). All `cpu_adapt_*` share one port list (see `cpu_adapt_vm2.v`);
-the adapter `cpu_adapt_t11` and `wb_timer` are **skeletons**: ports and wiring exist and elaborate with Icarus,
-there is no function yet (`wb_timer` returns 0/ack, the adapters do not instantiate their CPU). Say so when reporting;
+`wb_timer` is a **skeleton**: ports and wiring exist and elaborate with Icarus,
+there is no function yet (`wb_timer` returns 0/ack). Say so when reporting;
 never describe a skeleton as working. `boards/qa7` was loaded onto the real board and tested (`tools/board_link_test.py`); other boards do not exist.
 
 ## Direction (from the owner)
@@ -70,7 +70,7 @@ invent the register maps without asking.
 - **Start options**: every adapter has `start_i[15:0]` (start address / config word, meaning per CPU, documented in
   each adapter's header) and `boot_i[1:0]` (boot mode). `wb_soc` exposes them as `ext_una` / `ext_boot`; `ext_una`
   also feeds the `rsel` of `wb_vic` (unaddressed read of vm2/f11).
-- **Start of a CPU** (from the existing test images of cpu11): vm1 and t11 execute the instruction at address 0 (`JMP`), vm2 reads PC/PSW from words 0/1, vm3/lsi/f11/am4 also use the vector 024/026. Bootstrap images follow this (`tools/boot_loader.py`); only vm1, vm2, lsi, vm3, am4 and f11 have been run.
+- **Start of a CPU** (from the existing test images of cpu11): vm1 and t11 execute the instruction at address 0 (`JMP`), vm2 reads PC/PSW from words 0/1, vm3/lsi/f11/am4 also use the vector 024/026. Bootstrap images follow this (`tools/boot_loader.py`); all seven have run in simulation (the t11 test tape ends in WAIT: a reset can deadlock the t11 model in a spinning loop).
 - **A device on the mux must be lossless by design**: FIFOs drop on overflow, so a device that receives data (the reader) asks for each byte (request token) instead of letting the host push.
 - **Per-CPU quirks stay in the adapter** (address width, vector/`wbi_*` path, `ios`, T-11: no bus timeout, no timer,
   vector 100 via internal vector mode).

@@ -42,8 +42,7 @@ the generated images follow what the working test images of cpu11 (`xen/tst/*.me
 | vm2 | PC = 037744, PSW = 000340 at words 0 and 1 | the vm2 reads PC and PSW from the start address |
 | vm3, lsi, am4, f11 | the same pair at 0 **and** at 024/026 | these start through the vector 24 in boot mode "load vector 24"; the pair at 0 covers a start from 0 |
 
-(vm3, f11: loader at 077744.) Only **vm1, vm2, lsi, vm3, am4 and f11** have been run so far (all but vm1 and vm2 through the vector 24 in simulation); the t11 image is generated from the
-same rules (`JMP` at address 0, like the vm1) but untested. The images are `lib/soc/tst/boot_<cpu>.mem`, made by `tools/boot_loader.py mem` (the
+(vm3, f11: loader at 077744.) All seven images have run in simulation (the vm3, lsi, am4, f11 through the vector 24); vm2, vm3 and am4 also on the QA7 board. The t11 starts like the vm1 (`JMP` at address 0 with BSEL = 5, `start_i` = 5). The images are `lib/soc/tst/boot_<cpu>.mem`, made by `tools/boot_loader.py mem` (the
 script `lib/soc/tst/build_boot_test.py` makes all of them). The earlier PI calculation images (`vm1.mem`, `vm2.mem`)
 stay for the regression runs.
 
@@ -125,6 +124,17 @@ to interpret. That loader is not part of this repository: the bootstrap loader r
 reads it), then the absolute loader reads the `.lda` file from the same reader. Writing a small absolute loader is
 a possible next step.
 
+## T-11: restart after a reset can deadlock
+
+The pin-level T-11 model can **deadlock in its start sequence when a DCLO catches the CPU in a spinning loop**: the chip
+issues no CAS (data strobe) while its BCLR output is asserted, and after such a restart BCLR is never cleared. It depends
+on the phase in which DCLO arrives: in the pin-level test bench a `BR .` loop deadlocks, `WAIT` and some other loops restart
+fine (the original T-11 test program restarts too). The bootstrap test therefore uses a variant of the test program that ends
+in `WAIT`, which has no bus activity when the reset comes (`boot_test_wait.s`, tape `boot_test_wait.tape`); with the
+`BR .` ending the second load of the t11 never starts. This is a property of the model, the adapter and the SoC are not
+involved (the same happens without them); nothing was done to the CPU. The effect for a user: when a t11 board is reset
+while it runs a tight loop, a second reset may be needed.
+
 ## Verification
 
 | Test | Result |
@@ -134,12 +144,14 @@ a possible next step.
 | vm2 SoC, `--target=sim_boot_vm2 yshestakov:wb:wb_soc` | 9 checks, 0 errors: the image starts the loader at 037744, the loader pulls the 69 byte tape over channel 1 (**69 request tokens, one per byte**), the loaded program prints `LOADED`, CR LF and `@`; then the PDP-11 is reset over the link (`ESC FE`) and the same happens a **second time**; no drops, no framing errors. With the old tape (no stub) the second load fails |
 | vm1 SoC, `--target=sim_boot_vm1` | the same two loads, see [verification.md](verification.md) |
 | vm3 SoC, `--target=sim_boot_vm3` | the same two loads in the 32 KB layout (loader at 077744, tape `boot_test32.tape` for that layout): 9 checks, 0 errors |
+| t11 SoC, `--target=sim_boot_t11` | the same two loads (JMP at 0, BSEL 5): 9 checks, 0 errors. The tape is `boot_test_wait.tape`, see below |
 | am4 SoC, `--target=sim_boot_am4` | the same two loads, started through the vector 24: 9 checks, 0 errors |
 | f11 SoC, `--target=sim_boot_f11` | the same two loads in the 32 KB layout: 9 checks, 0 errors |
 | lsi SoC, `--target=sim_boot_lsi` | the same two loads; the lsi starts through the vector 24 (boot mode 11): 9 checks, 0 errors |
+| QA7 board, `vm3_boot` and `am4_boot` | the same board test: 10 loads in a row and two tapes alternating on each (vm3 in the 32 KB layout) |
 | QA7 board, `vm2_boot` | `tools/board_boot_test.py`: 10 loads in a row pass; a second program, then the first, then the second again, all on the same loader |
 | Python tape service, `tools/test_cpu11_mux.py` | 5 tests: one byte per token, several at once, escape bytes, end of tape, `SIGHUP` rewind and reload |
 
 On the board: the target `vm2_boot` of [board-qa7.md](board-qa7.md) was loaded and `tools/board_boot_test.py` passes (see the table above).
 
-Not tested: the t11 (no real adapter yet), programs near the 214 byte limit on hardware or in simulation, a DEC absolute loader, `.lda` files.
+Not tested: the f11 and t11 on hardware, programs near the 214 byte limit on hardware or in simulation, a DEC absolute loader, `.lda` files.

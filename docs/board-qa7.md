@@ -88,6 +88,44 @@ Tested on the board on 2026-12-14: each bitstream was loaded in turn and the lin
 reset button, the bootstrap loader on these two (simulation only), the old vm3 debug register at 177710 (not implemented),
 temperature or hours of running.
 
+## Targets `f11_mux`, `t11_mux`, `f11_boot` and `t11_boot` (F11 and T-11)
+
+The last two CPUs on the board, with the clocks of the old `soc_qa7` of cpu11. The board top got three more per-CPU macros
+(`QA7_CPU_REGS`, `QA7_ACK_UNMAPPED`, `QA7_START`) for the T-11: IREQ/IVEC at 177700 and the display registers at 177710,
+unmapped addresses acknowledged (no bus timeout), and the start word 5 that is the BSEL pins (start at address 0).
+
+| | `f11_mux` | `f11_boot` | `t11_mux` | `t11_boot` |
+|---|---|---|---|---|
+| CPU, clock | F11 at 100 MHz | F11 at 100 MHz | T-11 at 75 MHz | T-11 at 75 MHz |
+| RAM | 32 KB, display registers at 177714 (select bit 0) | same | 16 KB | 16 KB |
+| Link | divisor 108 (925000), 925926 baud, +0.47 % | same | divisor 81 (925000), 925926 baud | same |
+| Image | PI test program | loader, 32 KB layout (`7FE4` = 077744) | the t11 test program | loader, `JMP @#037744` at 0 |
+| Reader on channel 1 | no | yes | no | yes |
+| Timing (Vivado 2023.2) | met: setup **+0.420**, hold **+0.024** | met: **+0.343** / **+0.072** | met: **+0.739** / **+0.069** | met: **+0.656** / **+0.071** |
+| Resources | 4058 LUTs | 4125 LUTs | 1421 LUTs | 1493 LUTs |
+| Read in synthesis | `000.rom`, `001.rom`, `002.rom`, image | same | image | image |
+
+For the loader targets serve `boot_test32.tape` (F11) and `boot_test_wait.tape` (T-11, whose program ends in `WAIT`: a reset
+that catches the T-11 model in a spinning loop can deadlock it, see [bootloader.md](bootloader.md)).
+
+**Test on the board (2026-12-14):** all four bitstreams were loaded in turn.
+
+| | Result |
+|---|---|
+| `f11_mux`, `tools/board_link_test.py` | all nine checks passed (echo of 20000 bytes, resets over the link, `0`, PI digits); 1,000,000 echoed bytes without a bad chunk and 100 correct digits of PI |
+| `f11_boot`, `tools/board_boot_test.py` | the first load, ten loads in a row, and three loads alternating two tapes on the same loader: all passed |
+| `t11_mux`, `tools/board_link_test.py --program t11` | all checks passed: channel 2 echo, both messages after a warm and a power reset, the console echoes all 256 byte values (interrupt-driven receive and transmit through `wb_vic` and the coded priority pins), channel 1 silent |
+| `t11_boot` with the `WAIT`-ending tape (`boot_test_wait.tape`) | the first load, ten loads in a row and three loads alternating two tapes: all passed |
+| `t11_boot` with the ordinary tape (program ends in `BR .`), one reset each | **7 of 12 resets failed**: the T-11 did not restart |
+
+**The T-11 restart problem is real on the board.** After a reset the T-11 comes back only if the reset does not arrive in the middle of one
+of its bus cycles: in the pin-level simulation a scan of the DCLO arrival time against a `BR .` loop (one bus cycle every 12 clocks) shows
+a deadlock for 6 consecutive phases out of every 12, and none for the other 6; on the board 7 of 12 resets failed with the spinning loop and
+about 1 of 10 with the t11 test program's echo loop (the link check repeats a reset up to six times and prints the number of attempts).
+The T-11 start sequence issues bus cycles before it clears `BCLR`, and the core issues no CAS while `BCLR` is asserted, so a reset that
+interrupts a bus cycle leaves it waiting forever. Once stuck it stays stuck through further resets until one arrives in the right phase.
+No workaround is built in yet; see [bootloader.md](bootloader.md).
+
 ## Targets `vm3_boot` and `am4_boot` (bootstrap loader on the other CPUs)
 
 The bootstrap loader and the PC11 reader on channel 1 for the vm3 and the am4, as `vm2_boot` for the vm2 (see below): the

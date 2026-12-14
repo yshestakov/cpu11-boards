@@ -11,7 +11,7 @@
 //                                                 ch1  paper tape reader (QA7_READER = 1) or discarded
 //                                                 ch2  supervisor console, echo (bring-up test)
 //
-// Macros (set by qa7.core): QA7_MEM_AW, QA7_GPIO_ADDR, QA7_GPIO_AMASK, QA7_GPIO_SEL (RAM size and the
+// Macros (set by qa7.core): QA7_CPU_REGS, QA7_ACK_UNMAPPED, QA7_START (t11), QA7_MEM_AW, QA7_GPIO_ADDR, QA7_GPIO_AMASK, QA7_GPIO_SEL (RAM size and the
 // position of the display registers, per CPU), QA7_PLL (module name of the PLL from xpll.v),
 // QA7_SYS_CLOCK (its frequency, Hz), QA7_LINK_BAUD (see below), QA7_READER (1 - channel 1 is the
 // PC11 paper tape reader at 177550, for the bootstrap loader; 0 or not defined - channel 1 discards).
@@ -33,6 +33,15 @@
 `endif
 `ifndef QA7_GPIO_AMASK
 `define QA7_GPIO_AMASK 4194288      // 22'o17777760
+`endif
+`ifndef QA7_CPU_REGS
+`define QA7_CPU_REGS 0              // wb_soc CPU_REGS: 1 - vm1 register block, 2 - t11 (IREQ/IVEC at 177700)
+`endif
+`ifndef QA7_ACK_UNMAPPED
+`define QA7_ACK_UNMAPPED 0          // 1 - acknowledge the unmapped addresses (t11 has no bus timeout)
+`endif
+`ifndef QA7_START
+`define QA7_START 0                 // start word of the CPU (ext_una); t11: BSEL pins, 5 = start at address 0
 `endif
 `ifndef QA7_GPIO_SEL
 `define QA7_GPIO_SEL 0              // address bit that selects display register 1
@@ -112,6 +121,8 @@ wb_soc #(
    .GPIO_ADDR(`QA7_GPIO_ADDR),
    .GPIO_AMASK(`QA7_GPIO_AMASK),
    .GPIO_SEL(`QA7_GPIO_SEL),
+   .CPU_REGS(`QA7_CPU_REGS),
+   .ACK_UNMAPPED(`QA7_ACK_UNMAPPED),
    .LINK_BAUD(`QA7_LINK_BAUD)
 ) soc
 (
@@ -128,7 +139,7 @@ wb_soc #(
    .ext_ready(1'b1),
    .sup_rst(1'b0),
    .sup_pwr(1'b0),
-   .ext_una(16'o000000),
+   .ext_una(`QA7_START),
    .ext_boot(2'b11),
    .ext_halt(1'b0),
    .ena_timer(1'b1),

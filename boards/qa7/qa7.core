@@ -83,6 +83,35 @@ targets:
     flags: {cpu_am4: true, image_boot_am4: true}
     parameters: [WB_SOC_CPU=cpu_adapt_am4, QA7_PLL=qa7_pll85, CONFIG_PLL_85=true, QA7_SYS_CLOCK=85000000, QA7_LINK_BAUD=921600, QA7_READER=1, 'M4_FILE_MICROM="mc.rom"']
 
+  # f11 at 100 MHz (as the old soc_qa7), 32 KB RAM, display registers at 177714 (select bit 0), three microcode ROMs;
+  # 100 MHz / 925000 = 108.1, floor 108, the real link rate is 925926 baud (+0.47 percent)
+  f11_mux:
+    <<: *default
+    description: F11 SoC at 100 MHz, console over the multiplexed link
+    flags: {cpu_f11: true, image_f11: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_f11, QA7_PLL=qa7_pll100, CONFIG_PLL_100=true, QA7_SYS_CLOCK=100000000, QA7_LINK_BAUD=925000, QA7_MEM_AW=14, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=0, 'F11_FILE_MICROM_000="000.rom"', 'F11_FILE_MICROM_001="001.rom"', 'F11_FILE_MICROM_002="002.rom"']
+
+  f11_boot:
+    <<: *default
+    description: F11 SoC at 100 MHz, bootstrap loader image (32 KB layout), PC11 reader on channel 1
+    flags: {cpu_f11: true, image_boot_f11: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_f11, QA7_PLL=qa7_pll100, CONFIG_PLL_100=true, QA7_SYS_CLOCK=100000000, QA7_LINK_BAUD=925000, QA7_MEM_AW=14, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=0, QA7_READER=1, 'F11_FILE_MICROM_000="000.rom"', 'F11_FILE_MICROM_001="001.rom"', 'F11_FILE_MICROM_002="002.rom"']
+
+  # t11 at 75 MHz (as the old soc_qa7), 16 KB RAM, BSEL 5 (start at address 0), IREQ/IVEC at 177700, display registers
+  # at 177710, unmapped addresses acknowledged (no bus timeout); 75 MHz / 925000 = 81.08, real link rate 925926 baud
+  t11_mux:
+    <<: *default
+    description: T-11 SoC at 75 MHz, console over the multiplexed link (the t11 test program)
+    flags: {cpu_t11: true, image_t11: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_t11, QA7_PLL=qa7_pll75, CONFIG_PLL_75=true, QA7_SYS_CLOCK=75000000, QA7_LINK_BAUD=925000, QA7_CPU_REGS=2, QA7_ACK_UNMAPPED=1, QA7_START=5]
+
+  # the t11 boot test program ends in WAIT: serve lib/soc/tst/boot_test_wait.tape (see docs/bootloader.md)
+  t11_boot:
+    <<: *default
+    description: T-11 SoC at 75 MHz, bootstrap loader image, PC11 reader on channel 1
+    flags: {cpu_t11: true, image_boot_t11: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_t11, QA7_PLL=qa7_pll75, CONFIG_PLL_75=true, QA7_SYS_CLOCK=75000000, QA7_LINK_BAUD=925000, QA7_CPU_REGS=2, QA7_ACK_UNMAPPED=1, QA7_START=5, QA7_READER=1]
+
   # the same at 100 MHz; QA7_LINK_BAUD 925000: 100 MHz / 925000 = 108.1, floor 108, the real rate is 925926 baud, 0.47 % fast
   vm2_mux_100:
     <<: *default
@@ -103,6 +132,18 @@ parameters:
   QA7_LINK_BAUD:
     datatype: int
     description: Serial link baud rate passed to wb_soc (chosen so that SYSCLK / baud is an integer)
+    paramtype: vlogdefine
+  QA7_CPU_REGS:
+    datatype: int
+    description: wb_soc CPU_REGS (1 - vm1 register block, 2 - t11 IREQ/IVEC)
+    paramtype: vlogdefine
+  QA7_ACK_UNMAPPED:
+    datatype: int
+    description: 1 - wb_soc acknowledges the unmapped addresses (t11 has no bus timeout)
+    paramtype: vlogdefine
+  QA7_START:
+    datatype: int
+    description: Start word of the CPU (ext_una); t11 BSEL pins, 5 = start at address 0
     paramtype: vlogdefine
   QA7_MEM_AW:
     datatype: int

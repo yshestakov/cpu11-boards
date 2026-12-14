@@ -111,6 +111,24 @@ filesets:
     files:
       - tst/boot_am4.mem: {file_type: mem, copyto: test.mem}
 
+  # bootstrap loader images for the f11 and t11 (flags image_boot_f11, image_boot_t11)
+  image_boot_f11:
+    files:
+      - tst/boot_f11.mem: {file_type: mem, copyto: test.mem}
+
+  image_boot_t11:
+    files:
+      - tst/boot_t11.mem: {file_type: mem, copyto: test.mem}
+
+  # test program images of the f11 and t11 for board builds (flags image_f11, image_t11)
+  image_f11:
+    files:
+      - tst/f11.mem: {file_type: mem, copyto: test.mem}
+
+  image_t11:
+    files:
+      - tst/t11.mem: {file_type: mem, copyto: test.mem}
+
   # PI test images for board builds of the other CPUs (flags image_vm3, image_am4)
   image_vm3:
     files:
@@ -128,7 +146,7 @@ filesets:
 targets:
   default:
     filesets: [rtl]
-    filesets_append: ["image_vm2? (image_vm2)", "image_boot_vm2? (image_boot_vm2)", "image_vm3? (image_vm3)", "image_am4? (image_am4)", "image_boot_vm3? (image_boot_vm3)", "image_boot_am4? (image_boot_am4)"]
+    filesets_append: ["image_vm2? (image_vm2)", "image_boot_vm2? (image_boot_vm2)", "image_vm3? (image_vm3)", "image_am4? (image_am4)", "image_boot_vm3? (image_boot_vm3)", "image_boot_am4? (image_boot_am4)", "image_f11? (image_f11)", "image_t11? (image_t11)", "image_boot_f11? (image_boot_f11)", "image_boot_t11? (image_boot_t11)"]
     toplevel: wb_soc
     parameters: [WB_SOC_CPU]
 

@@ -6,6 +6,8 @@
                           reset) for the 16 KB machines, one hex byte per line
     boot_test.tape        the same as binary, for tools/cpu11_mux.py --lda
     boot_test32.tape(.hex) the same program for the 32 KB machines (vm3, f11), loader at 077744
+    boot_test_wait.tape(.hex) the same for 16 KB but ending in WAIT instead of BR . (the t11 model can deadlock
+                          in its start sequence if a reset catches it in a spinning loop, see docs/bootloader.md)
 """
 import os
 import subprocess
@@ -43,6 +45,17 @@ def main():
         f.write(tape)
     with open(os.path.join(here, "boot_test.tape.hex"), "w") as f:
         f.write("".join("%02x\n" % b for b in tape))
+    # the same program ending in WAIT (for the t11)
+    srcw = os.path.join(here, "boot_test_wait.s")
+    codew = assemble(srcw, lay["load"])
+    tapew, originw = bl.bootstrap_tape(codew, 16, leader=4)
+    codew = assemble(srcw, originw)
+    tapew, originw2 = bl.bootstrap_tape(codew, 16, leader=4)
+    assert originw2 == originw and len(tapew) == len(tape)
+    with open(os.path.join(here, "boot_test_wait.tape"), "wb") as f:
+        f.write(tapew)
+    with open(os.path.join(here, "boot_test_wait.tape.hex"), "w") as f:
+        f.write("".join("%02x\n" % b for b in tapew))
     # the 32 KB layout: the same program, loaded just below the loader at the top of 32 KB
     code32 = assemble(src, bl.layout(32)["load"])
     tape32, origin32 = bl.bootstrap_tape(code32, 32, leader=4)

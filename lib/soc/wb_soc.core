@@ -34,6 +34,12 @@ filesets:
       - tst/boot_vm2.mem: {file_type: user, copyto: test.mem}
       - tst/boot_test.tape.hex: {file_type: user, copyto: boot_test.tape.hex}
 
+  boot_t11:
+    files:
+      - tst/boot_t11.mem: {file_type: user, copyto: test.mem}
+      # the program of this tape ends in WAIT: a reset that catches the t11 model in a spinning loop can deadlock it
+      - tst/boot_test_wait.tape.hex: {file_type: user, copyto: boot_test.tape.hex}
+
   boot_am4:
     files:
       - tst/boot_am4.mem: {file_type: user, copyto: test.mem}
@@ -66,6 +72,10 @@ filesets:
   testmem_vm2:
     files:
       - tst/vm2.mem: {file_type: user, copyto: test.mem}
+
+  testmem_t11:
+    files:
+      - tst/t11.mem: {file_type: user, copyto: test.mem}
 
   testmem_am4:
     files:
@@ -149,6 +159,19 @@ targets:
       icarus:
         iverilog_options: [-g2005]
 
+  # Simulation of the t11 SoC: no bus timeout (unmapped addresses acknowledged), IREQ/IVEC at 177700,
+  # display registers at 177710, BSEL 5 (start at 0), 200 us timer tick like the old wbc_t11 SoC run
+  sim_t11:
+    description: Simulate the t11 SoC running the test program
+    default_tool: icarus
+    filesets: [rtl, tb, testmem_t11]
+    flags: {cpu_t11: true}
+    toplevel: wb_soc_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_t11, WB_SOC_T11=true, WB_SOC_TICK200=true, WB_SOC_START=5]
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
   # Simulation of the am4 SoC (microcode ROM mc.rom of the am4 core)
   sim_am4:
     description: Simulate the am4 SoC running the test program
@@ -219,6 +242,17 @@ targets:
       icarus:
         iverilog_options: [-g2005]
 
+  sim_boot_t11:
+    description: Simulate the t11 SoC booting a program through the bootstrap loader (JMP at address 0)
+    default_tool: icarus
+    filesets: [rtl, tb_boot, boot_t11]
+    flags: {cpu_t11: true}
+    toplevel: wb_soc_boot_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_t11, WB_SOC_T11=true, WB_SOC_START=5]
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
   sim_boot_am4:
     description: Simulate the am4 SoC booting a program through the bootstrap loader (start through vector 24)
     default_tool: icarus
@@ -269,6 +303,18 @@ parameters:
   WB_SOC_MEM32:
     datatype: bool
     description: Test bench only - 32 KB of RAM in wb_soc (MEM_AW = 14), vm3 and f11
+    paramtype: vlogdefine
+  WB_SOC_T11:
+    datatype: bool
+    description: Test bench only - the t11 settings of wb_soc (CPU_REGS = 2, ACK_UNMAPPED = 1)
+    paramtype: vlogdefine
+  WB_SOC_TICK200:
+    datatype: bool
+    description: Test bench only - system timer tick of 200 us (the t11 test program sees the timer interrupt)
+    paramtype: vlogdefine
+  WB_SOC_START:
+    datatype: int
+    description: Test bench only - the start word of the CPU (t11 BSEL pins, 5 = start at 0)
     paramtype: vlogdefine
   WB_SOC_GPIO14:
     datatype: bool

@@ -14,6 +14,10 @@
 //
 `timescale 1ns / 100ps
 
+`ifndef WB_SOC_START
+`define WB_SOC_START 0               // the start word / BSEL of the CPU (t11: 5 = start at 0)
+`endif
+
 `ifndef WB_TB_END_US
 `define WB_TB_END_US 9000
 `endif
@@ -176,6 +180,10 @@ begin
 end
 
 wb_soc #(
+`ifdef WB_SOC_T11
+   .CPU_REGS(2),
+   .ACK_UNMAPPED(1),
+`endif
 `ifdef WB_SOC_MEM32
    .MEM_AW(14),
 `endif
@@ -212,7 +220,7 @@ wb_soc #(
    .ext_ready(1'b1),
    .sup_rst(1'b0),
    .sup_pwr(1'b0),
-   .ext_una(16'o000000),
+   .ext_una(`WB_SOC_START),
    .ext_boot(2'b11),
    .ext_halt(1'b0),
    .ena_timer(1'b1),

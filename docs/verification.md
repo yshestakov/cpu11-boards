@@ -39,6 +39,10 @@ the per-channel data it expected; the Python decoder must recover exactly those 
 | `wb_uart_mux` | `--target=sim yshestakov:wb:wb_uart_mux` | 51 checks, 0 errors: framing, commands, drops both ways, framing error, resync, 420 random bytes both ways without a drop |
 | Python tools | `.venv/bin/python -m unittest tools/test_cpu11_mux.py` | 24 tests (22 without the Verilog dumps): codec, bridge, pid file, tape service (`--lda`), the board boot test script |
 | `wb_soc` (vm2) | `--target=sim_vm2 yshestakov:wb:wb_soc` | the 40 console lines are identical to the old `wbc_vm2` SoC (`wbc_lib --target=cpu_vm2`); both then wait for a key until the 5 ms limit. Repeated after `MUX` was added: the same 40 lines, `Time limit reached` at the end |
+| regression after the display register parameters of `wb_soc` | `sim_vm1`, `sim_vm2`, `sim_lsi` | all three still print the same console lines as the old SoCs (55, 41 and 41 lines) |
+| `wb_soc` (am4) | `--target=sim_am4 yshestakov:wb:wb_soc` | the 55 console lines are identical to the old `wbc_am4` SoC (`wbc_lib --target=cpu_am4`), microcode ROM `mc.rom` |
+| `wb_soc` (f11) | `--target=sim_f11 yshestakov:wb:wb_soc` | the 41 console lines are identical to the old `wbc_f11` SoC (`wbc_lib --target=cpu_f11`), 32 KB RAM, ROMs `000.rom`, `001.rom`, `002.rom` |
+| bootstrap loader, am4 and f11 | `--target=sim_boot_am4`, `--target=sim_boot_f11` | the same two loads each (f11 in the 32 KB layout): 9 checks, 0 errors |
 | `wb_soc` (vm3) | `--target=sim_vm3 yshestakov:wb:wb_soc` | the 41 console lines are identical to the old `wbc_vm3` SoC (`wbc_lib --target=cpu_vm3`), 32 KB RAM |
 | bootstrap loader, vm3 | `--target=sim_boot_vm3 yshestakov:wb:wb_soc` | two loads in the 32 KB layout, started through the vector 24: 9 checks, 0 errors |
 | `wb_soc` (lsi) | `--target=sim_lsi yshestakov:wb:wb_soc` | the 41 console lines are identical to the old `wbc_lsi` SoC (`wbc_lib --target=cpu_lsi`), with the microcode ROM `all_22b.rom` of the lsi core |
@@ -110,5 +114,5 @@ mutation checked (each run takes about 10 minutes).
 - `wb_vic`: priorities below 4 are not generated, vectors are in the original layout only.
 - `wb_rst`: scaled-down widths and times, not the full-size counters.
 - The Python encoder is checked by its own tests and as the inverse of the decoder, not replayed through the Verilog decoder.
-- The vm1, vm2, lsi and vm3 SoCs run; the other three CPUs (f11, am4, t11) have skeleton adapters, and their boot images (`boot_<cpu>.mem`) are generated but never run. The old vm3 SoC has a HALT-mode debug register at 177710 (`halt_rq`, `evnt_rq`); it is not in `wb_soc` (the PI test does not use it).
+- The vm1, vm2, lsi, vm3, am4 and f11 SoCs run; the t11 has a skeleton adapter and its boot image (`boot_t11.mem`) is generated but never run. The old vm3 SoC has a HALT-mode debug register at 177710 (`halt_rq`, `evnt_rq`); it is not in `wb_soc` (the PI test does not use it).
 - The reader interrupt (PRS bit 6) is stored but raises nothing; the bootstrap loader polls. A DEC absolute loader and `.lda` files were not tried: only the bootstrap tape format was, with a small test program.

@@ -19,13 +19,15 @@ been run on the real board (link, resets, console, the PDP-11 test program). Oth
 | `cpu_adapt_vm1` | written | with the CPU register block through the slave port; console output identical to the old `wbc_vm1` SoC |
 | `cpu_adapt_lsi` | written | LSI-11 with the original microcode ROM; console output identical to the old `wbc_lsi` SoC, bootstrap loader works (start through vector 24, boot mode 11) |
 | `cpu_adapt_vm3` | written | 22-bit address with the MMU in the CPU, 32 KB RAM (`MEM_AW = 14`), display registers at 177714; console output identical to the old `wbc_vm3` SoC; bootstrap loader works (32 KB layout, loader at 077744) |
-| `cpu_adapt_f11`, `am4`, `t11` | **skeleton** | common ports and the documented `start_i` / `boot_i` mapping, no CPU instantiated |
+| `cpu_adapt_am4` | written | like the lsi (16-bit address, boot mode); console output identical to the old `wbc_am4` SoC (55 lines); bootstrap loader works (vector 24) |
+| `cpu_adapt_f11` | written | 22-bit address, unaddressed fast read (`wbi_una_o`) answered by the VIC, 32 KB RAM, display registers at 177714; console output identical to the old `wbc_f11` SoC; bootstrap loader works (32 KB layout) |
+| `cpu_adapt_t11` | **skeleton** | common ports and the documented `start_i` / `boot_i` mapping, no CPU instantiated |
 | `wb_pc11r` | written | PC11 reader at 177550 on channel 1, polled (no interrupt), request/answer protocol |
-| bootstrap loader images | generated for 7 CPUs, run on **vm1, vm2, lsi and vm3** in simulation | `lib/soc/tst/boot_<cpu>.mem`, see [bootloader.md](bootloader.md) |
+| bootstrap loader images | generated for 7 CPUs, run on **vm1, vm2, lsi, vm3, am4 and f11** in simulation | `lib/soc/tst/boot_<cpu>.mem`, see [bootloader.md](bootloader.md) |
 | `wb_timer` | **skeleton** | the old SoCs have no separate timer, the tick comes from `wb_rst` |
 | `wb_soc` | written, vm2 only | `MUX = 0` serial console, `MUX = 1` console over the link (simulated: banner, typed `0`, warm reset over the link) |
 | `tools/cpu11_mux.py` | written | host side, tested against a model and the Verilog bench |
-| `boards/qa7` | `vm2_mux` built and **tested on the board**; `vm2_boot` (bootstrap loader + reader) **tested on the board**, `vm2_mux_100` (100 MHz, 31 ps of slack) **tested on the board** (link test, 1 MB echo, 100 digits of PI) | `vm2_mux`: timing met at 95 MHz (the core board SW2 reset button confirmed by a press, the daughter board SW1 not tried); link, resets, console and PI program checked on hardware, see [board-qa7.md](board-qa7.md) |
+| `boards/qa7` | `vm2_mux`, `vm3_mux` and `am4_mux` built and **tested on the board**; `vm2_boot` (bootstrap loader + reader) **tested on the board**, `vm2_mux_100` (100 MHz, 31 ps of slack) **tested on the board** (link test, 1 MB echo, 100 digits of PI) | `vm2_mux`: timing met at 95 MHz (the core board SW2 reset button confirmed by a press, the daughter board SW1 not tried); link, resets, console and PI program checked on hardware, see [board-qa7.md](board-qa7.md) |
 
 ## Plan
 
@@ -39,7 +41,7 @@ multiplexer with the reset commands, the console channel, the host script.
 Open, in rough order:
 
 1. A DEC absolute loader (or a small one of our own) for `.lda` files; the reader interrupt; the supervisor channel logic.
-2. Real adapters for the other CPUs (f11, am4, t11).
+2. The real adapter of the last CPU, the t11 (pin-level bus, `t11_wb`).
 3. More boards (Gowin, Altera); other CPUs on the QA7.
 4. Bus registers for the reset requests and for the start options, run-time configurable reset timing.
 5. Block device emulation: a packet channel with a length and a CRC, a storage backend in the host script (floppy, RL02).

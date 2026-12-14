@@ -43,9 +43,12 @@ flowchart LR
 - **Clock:** the 50 MHz oscillator feeds the MMCM `qa7_pll95` (95 MHz, two phases). `wb_rst` gets the system
   clock as its oscillator clock (`OSCCLK = SYSCLK`), so its millisecond counters are correct; the original
   top fed the system clock into counters that assumed 50 MHz.
-- **Why 95 MHz:** the first build at 105 MHz closed timing (+0.212 ns), but after a one-gate change (the SW2 reset input) it
-  missed by 7 ps on a half-cycle path inside the vm2 core (`ea_trdy0` to `wb_iak`). 95 MHz is another PLL of
-  `xpll.v`; it closed with +0.145 ns.
+- **Why 95 MHz:** the vm2 core has no margin at 105 MHz. The first build at 105 MHz closed timing (+0.212 ns), but after a
+  one-gate change (the SW2 reset input) it missed by 7 ps on a half-cycle path inside the core (`ea_trdy0` to `wb_iak`).
+  The SW2 input is not the cause: it is synchronized inside `wb_rst` and is on none of the failing paths. A comparison of two
+  105 MHz builds (targets `vm2_mux_105` and `vm2_mux_105_nosw2`, which defines `QA7_NO_SW2`) gave WNS -0.011 ns with SW2
+  and -0.153 ns without it, both on paths from `ea_trdy1_reg` in the core: the result is placement noise. 95 MHz is another
+  PLL of `xpll.v`; it closed with +0.145 ns.
 - **Link baud rate:** `QA7_LINK_BAUD = 922000`, so that `95 MHz / 922000` is 103.04, rounded down to 103 clocks per bit;
   the real rate is 922330 baud, 0.08 % from the 921600 the host uses.
 - **Console channel 0:** `wb_uart_vc`, DL11 registers at 177560, paced at 115200 baud.

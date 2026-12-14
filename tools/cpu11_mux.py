@@ -371,7 +371,8 @@ def main(argv=None):
     run = sub.add_parser("run", help="bridge the serial link to PTYs")
     run.add_argument("port")
     run.add_argument("--baud", type=int, default=921600)
-    run.add_argument("--channels", type=int, default=3)
+    run.add_argument("--channels", type=int, default=4,
+                     help="number of channels, at least the N_CH of the FPGA, 4 with the panel (default 4)")
     run.add_argument("--esc", type=lambda s: int(s, 0), default=ESC)
     run.add_argument("--link-dir", help="create symlinks DIR/ch0, DIR/ch1, ... to the PTYs")
     run.add_argument("--reset", choices=("warm", "power"), help="send a reset request at start")

@@ -120,7 +120,24 @@ targets:
     flags: {cpu_vm2: true, image_vm2: true}
     parameters: [WB_SOC_CPU=cpu_adapt_vm2, QA7_PLL=qa7_pll100, CONFIG_PLL_100=true, QA7_SYS_CLOCK=100000000, QA7_LINK_BAUD=925000]
 
+  # 105 MHz with and without the SW2 reset input (timing comparison, see docs/board-qa7.md)
+  vm2_mux_105:
+    <<: *default
+    description: VM2 SoC at 105 MHz, console over the multiplexed link (timing experiment)
+    flags: {cpu_vm2: true, image_vm2: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, QA7_PLL=qa7_pll105, CONFIG_PLL_105=true, QA7_SYS_CLOCK=105000000, QA7_LINK_BAUD=922000]
+
+  vm2_mux_105_nosw2:
+    <<: *default
+    description: VM2 SoC at 105 MHz, SW2 reset input not connected (timing experiment)
+    flags: {cpu_vm2: true, image_vm2: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, QA7_PLL=qa7_pll105, CONFIG_PLL_105=true, QA7_SYS_CLOCK=105000000, QA7_LINK_BAUD=922000, QA7_NO_SW2=true]
+
 parameters:
+  QA7_NO_SW2:
+    datatype: bool
+    description: SW2 of the core board is not part of the reset (timing experiment)
+    paramtype: vlogdefine
   QA7_PLL:
     datatype: str
     description: Module name of the PLL of xpll.v
@@ -176,6 +193,10 @@ parameters:
   CONFIG_PLL_95:
     datatype: bool
     description: Enables the module qa7_pll95 in xpll.v
+    paramtype: vlogdefine
+  CONFIG_PLL_105:
+    datatype: bool
+    description: Enables the module qa7_pll105 in xpll.v
     paramtype: vlogdefine
   CONFIG_PLL_100:
     datatype: bool

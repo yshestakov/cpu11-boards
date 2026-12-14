@@ -82,7 +82,11 @@ wire  [7:0] leds;                // output LEDs
 wire        tty_end, tty_stb;    // debug (unused on the board)
 wire  [7:0] tty_dat;             //
 wire        uart_rts;            //
+`ifdef QA7_NO_SW2
+wire        reset_btn_n = qa7_button[0];                 // SW2 of the core board is not connected (timing experiment)
+`else
 wire        reset_btn_n = qa7_button[0] & qa7_reset_n;   // either reset button, active low
+`endif
 
 // channel 2 (supervisor console): echo, a link test that needs no PDP-11
 wire  [7:0] ch2_data;

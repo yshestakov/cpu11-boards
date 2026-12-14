@@ -90,6 +90,7 @@ targets:
     default_tool: icarus
     filesets: [common, cpu_f11]
     toplevel: cpu_adapt_f11
+    parameters: ['F11_FILE_MICROM_000="000.rom"', 'F11_FILE_MICROM_001="001.rom"', 'F11_FILE_MICROM_002="002.rom"']
     tools:
       icarus:
         iverilog_options: [-g2005]
@@ -99,6 +100,7 @@ targets:
     default_tool: icarus
     filesets: [common, cpu_am4]
     toplevel: cpu_adapt_am4
+    parameters: ['M4_FILE_MICROM="mc.rom"']
     tools:
       icarus:
         iverilog_options: [-g2005]

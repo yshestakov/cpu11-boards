@@ -1,10 +1,21 @@
 //
-// cpu_adapt_am4 - adapts the cpu11 am4 Wishbone master (am4_wb) to the
-// internal bus of the library (22-bit flat address, 16-bit data, vector
-// interrupts of wb_vic). Port list is common to all cpu_adapt_* modules.
-// SKELETON: does not instantiate the CPU yet.
+// cpu_adapt_am4 - adapts the AM4 (Am9080-style "M4" microprogrammed LSI-11 replica) Wishbone master
+// (am4_wb) to the internal bus of the library: 22-bit flat byte address, 16-bit data, vector
+// interrupts of wb_vic. The port list is common to all cpu_adapt_* modules.
 //
-// start_i / boot_i: start_i unused; boot_i as for lsi (vm_bsel)
+// Address: the am4_wb address is 16 bits plus the I/O page select wbm_ios_o. The flat address is
+//    ios = 1:  {9'b111111111, adr[12:0]}     I/O page, 17760000 .. 17777777
+//    ios = 0:  {6'b000000,    adr[15:0]}     memory space, 0 .. 177777
+//
+// Interrupts: one vectored request (VIRQ) from irq_i[7], the halt request halt_i and the timer
+// event evnt_i go straight to the CPU. No unaddressed read, no register block.
+//
+// start_i is not used. boot_i is the boot mode selector of the CPU (vm_bsel), as for the lsi:
+// 00/01 start from 173000, 10 break into ODT, 11 load the vector 24 (PC from 24, PSW from 26).
+// wb_soc uses 11.
+//
+// The microcode ROM is read by the CPU model (am4_mcrom) from the file named by the define
+// M4_FILE_MICROM (for example "mc.rom"), the consumer has to set it.
 //
 module cpu_adapt_am4 #(
    parameter ADDR_W = 22
@@ -45,15 +56,44 @@ module cpu_adapt_am4 #(
    input                wbs_stb_i,
    output               wbs_ack_o
 );
-assign init_o    = 1'b0;
-assign wbm_adr_o = {ADDR_W{1'b0}};
-assign wbm_dat_o = 16'h0000;
-assign wbm_cyc_o = 1'b0;
-assign wbm_we_o  = 1'b0;
-assign wbm_sel_o = 2'b00;
-assign wbm_stb_o = 1'b0;
-assign wbi_stb_o = 1'b0;
-assign wbi_una_o = 1'b0;
-assign wbs_dat_o = 16'h0000;
+wire        ios;
+wire [15:0] adr;
+
+assign wbm_adr_o = ios ? {{(ADDR_W-13){1'b1}}, adr[12:0]}
+                       : {{(ADDR_W-16){1'b0}}, adr[15:0]};
+
+am4_wb cpu
+(
+   .vm_clk_p(clk_p_i),
+   .vm_clk_n(clk_n_i),
+   .vm_clk_slow(clk_slow_i),
+   .vm_clk_ena(clk_ena_i),
+
+   .vm_init(init_o),
+   .vm_dclo(dclo_i),
+   .vm_aclo(aclo_i),
+   .vm_halt(halt_i),
+   .vm_evnt(evnt_i),
+   .vm_virq(irq_i[7]),
+   .vm_bsel(boot_i),
+
+   .wbm_gnt_i(1'b1),
+   .wbm_ios_o(ios),
+   .wbm_adr_o(adr),
+   .wbm_dat_o(wbm_dat_o),
+   .wbm_dat_i(wbm_dat_i),
+   .wbm_cyc_o(wbm_cyc_o),
+   .wbm_we_o(wbm_we_o),
+   .wbm_sel_o(wbm_sel_o),
+   .wbm_stb_o(wbm_stb_o),
+   .wbm_ack_i(wbm_ack_i),
+
+   .wbi_dat_i(wbi_dat_i),
+   .wbi_stb_o(wbi_stb_o),
+   .wbi_ack_i(wbi_ack_i)
+);
+
+assign wbi_una_o = 1'b0;               // no unaddressed read
+assign wbs_dat_o = 16'h0000;           // no register block of its own
 assign wbs_ack_o = 1'b0;
 endmodule

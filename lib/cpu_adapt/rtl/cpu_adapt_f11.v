@@ -1,14 +1,29 @@
 //
-// cpu_adapt_f11 - adapts the cpu11 f11 Wishbone master (f11_wb) to the
-// internal bus of the library (22-bit flat address, 16-bit data, vector
-// interrupts of wb_vic). Port list is common to all cpu_adapt_* modules.
-// SKELETON: does not instantiate the CPU yet.
+// cpu_adapt_f11 - adapts the F11 (DEC PDP-11/23 chipset replica) Wishbone master (f11_wb) to the
+// internal bus of the library: 22-bit flat byte address, 16-bit data, vector interrupts of wb_vic.
+// The port list is common to all cpu_adapt_* modules.
 //
-// start_i / boot_i: start_i: unaddressed fast read word, [15:9] start address, [8] 173000 selector, [2] ODT on halt;
-//   boot_i: as for lsi (vm_bsel)
+// Address: f11_wb gives a 22-bit physical address (its MMU is in the CPU) and the I/O bank select
+// wbm_ios_o. The flat address is
+//    ios = 1:  {9'b111111111, adr[12:0]}     I/O page, 17760000 .. 17777777
+//    ios = 0:  adr[21:0]                     physical memory address
+// The RAM of the SoC covers 0 .. 077777 with MEM_AW = 14 (32 KB, as on the boards).
+//
+// Interrupts: irq_i[7:4] are the four vectored request levels, halt_i the halt request, evnt_i
+// the timer event. vm_umap is not used.
+//
+// Start: the F11 starts by an unaddressed fast read (wbi_una_o): wb_vic answers it with its rsel
+// input, which wb_soc connects to the same word as start_i. So start_i is not used here. The word
+// is: [15:9] start address, [8] 173000 selector, [2] ODT on halt; boot_i is the boot mode selector
+// of the CPU (vm_bsel) as for the lsi: 11 loads the vector 24.
+//
+// The microcode ROMs are read by the CPU model from the files named by the defines
+// F11_FILE_MICROM_000, F11_FILE_MICROM_001 and F11_FILE_MICROM_002, the consumer has to set them.
 //
 module cpu_adapt_f11 #(
-   parameter ADDR_W = 22
+   parameter ADDR_W      = 22,
+   parameter CORE_MMU    = 1,           // F11_CORE_MMU: memory management unit
+   parameter CORE_FPP    = 1            // F11_CORE_FPP: floating point microcode
 )(
    input                clk_p_i,       // processor clock, positive
    input                clk_n_i,       // processor clock, negative
@@ -46,15 +61,47 @@ module cpu_adapt_f11 #(
    input                wbs_stb_i,
    output               wbs_ack_o
 );
-assign init_o    = 1'b0;
-assign wbm_adr_o = {ADDR_W{1'b0}};
-assign wbm_dat_o = 16'h0000;
-assign wbm_cyc_o = 1'b0;
-assign wbm_we_o  = 1'b0;
-assign wbm_sel_o = 2'b00;
-assign wbm_stb_o = 1'b0;
-assign wbi_stb_o = 1'b0;
-assign wbi_una_o = 1'b0;
-assign wbs_dat_o = 16'h0000;
+wire        ios;
+wire [21:0] adr;
+
+assign wbm_adr_o = ios ? {{(ADDR_W-13){1'b1}}, adr[12:0]} : adr[ADDR_W-1:0];
+
+f11_wb #(
+   .F11_CORE_MMU(CORE_MMU),
+   .F11_CORE_FPP(CORE_FPP)
+) cpu
+(
+   .vm_clk_p(clk_p_i),
+   .vm_clk_n(clk_n_i),
+   .vm_clk_slow(clk_slow_i),
+   .vm_clk_ena(clk_ena_i),
+
+   .vm_init(init_o),
+   .vm_dclo(dclo_i),
+   .vm_aclo(aclo_i),
+   .vm_halt(halt_i),
+   .vm_evnt(evnt_i),
+   .vm_virq(irq_i),
+   .vm_umap(),
+   .vm_bsel(boot_i),
+
+   .wbm_gnt_i(1'b1),
+   .wbm_ios_o(ios),
+   .wbm_adr_o(adr),
+   .wbm_dat_o(wbm_dat_o),
+   .wbm_dat_i(wbm_dat_i),
+   .wbm_cyc_o(wbm_cyc_o),
+   .wbm_we_o(wbm_we_o),
+   .wbm_sel_o(wbm_sel_o),
+   .wbm_stb_o(wbm_stb_o),
+   .wbm_ack_i(wbm_ack_i),
+
+   .wbi_dat_i(wbi_dat_i),
+   .wbi_stb_o(wbi_stb_o),
+   .wbi_ack_i(wbi_ack_i),
+   .wbi_una_o(wbi_una_o)
+);
+
+assign wbs_dat_o = 16'h0000;           // no register block of its own
 assign wbs_ack_o = 1'b0;
 endmodule

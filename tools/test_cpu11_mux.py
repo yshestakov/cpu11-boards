@@ -91,6 +91,8 @@ class FpgaModel(threading.Thread):
         self.reply = b""
         self.echo = True                          # echo the data of every channel back
         self.on_warm = b""                        # console text after a warm reset request
+        self.on_power = None                      # ... after a power reset request (default: the same as on_warm)
+        self.echo_channels = (0, 1, 2)            # the channels that are echoed when echo is on
         self.release = threading.Event()          # the answer to ESC FC is held back until set
 
     def run(self):
@@ -108,10 +110,12 @@ class FpgaModel(threading.Thread):
             out = b""
             for ev in self.dec.feed(data):
                 self.events.append(ev)
-                if ev[0] == "data" and self.echo:
+                if ev[0] == "data" and self.echo and ev[1] in self.echo_channels:
                     out += self.enc.encode(ev[1], ev[2])           # echo
                 elif ev[0] == "warm" and self.on_warm:
                     out += self.enc.encode(0, self.on_warm)       # what the loaded program prints
+                elif ev[0] == "power" and (self.on_power if self.on_power is not None else self.on_warm):
+                    out += self.enc.encode(0, self.on_power if self.on_power is not None else self.on_warm)
                 elif ev[0] == "txsync":
                     self.reply = self.junk + self.enc.resync()   # stale bytes before the marker
                     self.junk = b""
@@ -317,6 +321,58 @@ class BoardBootScriptTest(unittest.TestCase):
     def test_fail_on_other_text(self):
         r = self.run_script(b"HELLO", ["--timeout", "1.5"])
         self.assertEqual(r.returncode, 1)
+
+
+class T11LinkScriptTest(unittest.TestCase):
+    """tools/board_link_test.py --program t11 against a model of the board running the t11 test program."""
+    BANNER = b"\r\n\r\nInterrupt test...\n\r\r\n\r\nT-11 started, echo test...@\n\r"
+
+    def run_script(self, banner, echo_channels, extra=()):
+        model = FpgaModel()
+        model.on_warm = banner
+        model.echo_channels = echo_channels
+        model.release.set()
+        model.start()
+        tmp = tempfile.TemporaryDirectory()
+        pidfile = os.path.join(tmp.name, "mux.pid")
+        bridge = subprocess.Popen([sys.executable, os.path.join(HERE, "cpu11_mux.py"), "run", model.path,
+                                   "--link-dir", os.path.join(tmp.name, "l"), "--pidfile", pidfile],
+                                  stderr=subprocess.PIPE)
+        try:
+            deadline = time.time() + 5
+            while not os.path.islink(os.path.join(tmp.name, "l", "ch2")):
+                self.assertLess(time.time(), deadline, "bridge did not start")
+                time.sleep(0.05)
+            time.sleep(0.5)
+            return subprocess.run([sys.executable, os.path.join(HERE, "board_link_test.py"), "--program", "t11",
+                                   "--pidfile", pidfile, "--link-dir", os.path.join(tmp.name, "l")] + list(extra),
+                                  capture_output=True, text=True)
+        finally:
+            bridge.terminate()
+            bridge.wait(5)
+            bridge.stderr.close()
+            model.running = False
+            tmp.cleanup()
+
+    def test_pass(self):
+        r = self.run_script(self.BANNER, (0, 2))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("RESULT: all checks passed", r.stdout)
+
+    def test_fail_without_the_banner(self):
+        r = self.run_script(b"", (0, 2), ["--attempts", "2"])
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("FAIL", r.stdout)
+
+    def test_fail_when_the_console_does_not_echo(self):
+        r = self.run_script(self.BANNER, (2,))
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("echoes all 256", r.stdout)
+
+    def test_fail_when_channel_1_answers(self):
+        r = self.run_script(self.BANNER, (0, 1, 2))
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("ch1 sends nothing back", r.stdout)
 
 
 class PidfileTest(unittest.TestCase):

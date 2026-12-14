@@ -8,12 +8,22 @@ The pid file is used to send the reset requests (signals) to the bridge. Without
 bridge is looked up by its command line (a process started as `python .../cpu11_mux.py run`), which
 fails if there are several.
 
-Checks (the board must run the vm2 test program, see lib/soc/tst):
+Checks for --program pi (the default: the PI test program of vm1/vm2/vm3/lsi/f11/am4, see lib/soc/tst):
   1. channel 2 is an echo (qa7 bring-up top): text, ESC/0xFF/0x80 bytes, all 256 byte values, 20000 random bytes
   2. a warm reset request over the link restarts the PDP-11, its banner appears on channel 0
   3. typing 0 gives the next prompt, a number of digits makes the PDP-11 calculate and print PI
   4. a power reset request restarts it again
   5. channel 1 does not send anything back
+
+Checks for --program t11 (the t11 test program: it prints "Interrupt test..." and "T-11 started, echo test...@"
+after every reset and then echoes the console):
+  1. channel 2 echo as above
+  2. a warm reset request: both messages appear on channel 0
+  3. the console echoes every byte value typed on channel 0 (in chunks: the console takes one character per 87 us)
+  4. a power reset request: both messages again, and the echo still works
+  5. channel 1 does not send anything back
+The T-11 model does not restart reliably when a reset catches it in the middle of a bus cycle (see
+docs/bootloader.md), so a reset is repeated up to --attempts times and the number of attempts is printed.
 Exit status 0 if all checks pass.
 """
 import argparse
@@ -72,6 +82,8 @@ def main():
     ap.add_argument("--link-dir", default="/tmp/cpu11")
     ap.add_argument("--pidfile", help="pid file of the bridge (cpu11_mux.py run --pidfile)")
     ap.add_argument("--pi-digits", type=int, default=30)
+    ap.add_argument("--attempts", type=int, default=6, help="t11: how often a reset is repeated until the CPU restarts")
+    ap.add_argument("--program", choices=("pi", "t11"), default="pi", help="the test program the board runs")
     args = ap.parse_args()
     ch0, ch1, ch2 = (opn(os.path.join(args.link_dir, "ch%d" % i)) for i in range(3))
     pid = bridge_pid(args.pidfile)
@@ -97,6 +109,36 @@ def main():
         os.write(ch2, data[i:i + 200])
         got += rd(ch2, 200, t=2)
     check("ch2 echo: 20000 random bytes", got == data, "(%d bytes back, %.1f s)" % (len(got), time.time() - t0))
+
+    if args.program == "t11":
+        def echo_all():
+            data = bytes(range(256))
+            got = b""
+            for i in range(0, 256, 16):                  # chunks: the console takes one character per 87 us
+                chunk = data[i:i + 16]
+                os.write(ch0, chunk)
+                got += rd(ch0, len(chunk), t=2)
+            return data, got
+
+        for kind, sig in (("warm", signal.SIGUSR1), ("power", signal.SIGUSR2)):
+            b, tries = b"", 0
+            while tries < args.attempts:
+                tries += 1
+                rd(ch0, t=0.3)
+                os.kill(pid, sig)
+                b = rd(ch0, t=4, until=b"echo test...@\n\r")
+                if b"T-11 started, echo test...@" in b:
+                    break
+            rd(ch0, t=0.3)
+            ok = b"Interrupt test..." in b and b"T-11 started, echo test...@" in b
+            check("%s reset over the link: both messages" % kind, ok,
+                  "(restarted after %d attempt%s%s)" % (tries, "" if tries == 1 else "s", "" if tries == 1 else ", the model deadlocked on the others") if ok else show(b).decode("ascii", "replace"))
+            data, got = echo_all()
+            check("%s reset: the console echoes all 256 byte values" % kind, got == data, "(%d of 256 bytes)" % len(got))
+        os.write(ch1, b"reader data")
+        check("ch1 sends nothing back", rd(ch1, t=0.5) == b"")
+        print("RESULT:", "all checks passed" if not failed else "FAILED: " + ", ".join(failed))
+        return 1 if failed else 0
 
     for kind, sig in (("warm", signal.SIGUSR1), ("power", signal.SIGUSR2)):
         rd(ch0, t=0.3)

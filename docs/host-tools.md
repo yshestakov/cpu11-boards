@@ -136,13 +136,15 @@ Events: `("data", ch, bytes)`, `("select", ch)`, `("resync",)`, `("warm",)`, `("
 
 ### Board test
 
-`tools/board_link_test.py [--pidfile FILE]` runs against a running bridge and a board with `wb_soc` `MUX = 1`: echo on channel 2, resets over the link, the banner and the PI program on channel 0 ([board-qa7.md](board-qa7.md)).
+`tools/board_link_test.py [--pidfile FILE] [--program pi|t11]` runs against a running bridge and a board with `wb_soc` `MUX = 1`: echo on channel 2, resets over the link, the banner and the PI program on channel 0 ([board-qa7.md](board-qa7.md)).
 
 ### Boot loader tools
 
 `tools/boot_loader.py` makes the RAM image with the PDP-11 bootstrap loader for a CPU (`mem`) and bootstrap-format
 tapes from a binary (`tape`); `lib/soc/tst/build_boot_test.py` rebuilds the test files with the `pdp11-aout`
 binutils. See [bootloader.md](bootloader.md).
+
+`--program t11` is the variant for the t11 test program (it prints `Interrupt test...` and `T-11 started, echo test...@` after a reset and echoes the console): channel 2 echo, both messages after a warm and a power reset (a reset is repeated up to `--attempts` times because the T-11 model does not always restart), the echo of all 256 byte values, channel 1 silent.
 
 ### Not done
 

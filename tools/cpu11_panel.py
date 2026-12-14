@@ -11,8 +11,9 @@ bitstream with the panel channel. The numbers of LEDs and keys and the CPU/PLL a
     cpu11_panel.py hold KEY                                      press and keep it pressed
     cpu11_panel.py release [KEY|all]                             release a held key (or all)
     cpu11_panel.py keys MASK                                     set all virtual keys, MASK is a number
-    cpu11_panel.py serve [--host 127.0.0.1] [--port 8080]        web server: WebSocket /ws and JSON /api/state
-                         [--static DIR] [--refresh 5]            for a WebUI (index.html of DIR, default tools/panel_web)
+    cpu11_panel.py serve [--host 127.0.0.1] [--port 8080]        web server: WebUI at /, WebSocket /ws, JSON /api/state
+                         [--static DIR] [--refresh 5]            (index.html of DIR, default tools/panel_web)
+    cpu11_panel.py serve --demo qa7|de0                          the same with a simulated board, no hardware needed
 
 The FPGA keeps the virtual presses until they change, also after this script ended. It cannot tell
 which presses are virtual, so the mask of the held keys is kept in the file DIR/ch3.virtual (or --state FILE);
@@ -111,12 +112,32 @@ def main(argv=None):
     sv.add_argument("--port", type=int, default=8080)
     sv.add_argument("--static", help="directory with the WebUI (index.html), default tools/panel_web if present")
     sv.add_argument("--refresh", type=float, default=5.0, help="seconds between two requests for the full state")
+    sv.add_argument("--demo", choices=("qa7", "de0"), help="serve a simulated board instead of the panel channel (to try the WebUI)")
     args = ap.parse_args(argv)
 
     labels = None
     if args.labels:
         with open(args.labels) as f:
             labels = json.load(f)
+    if args.cmd == "serve" and args.demo:
+        try:
+            import asyncio
+            import panel_server
+            import panel_demo
+        except ImportError as e:
+            print("serve needs aiohttp (pip install aiohttp): %s" % e, file=sys.stderr)
+            return 2
+        demo, fd = panel_demo.DemoPanel.create(args.demo)
+        try:
+            asyncio.run(panel_server.serve_forever(fd, args.host, args.port, args.static, labels, args.refresh))
+        except KeyboardInterrupt:
+            pass
+        except OSError as e:
+            print("cannot listen on %s:%d: %s (try another --port)" % (args.host, args.port, e.strerror or e), file=sys.stderr)
+            demo.stop = True
+            return 1
+        demo.stop = True
+        return 0
     dev = args.dev or os.path.join(args.link_dir, "ch%d" % args.channel)
     try:
         client = pp.PanelClient.open(dev)
@@ -134,6 +155,10 @@ def main(argv=None):
             asyncio.run(panel_server.serve_forever(client.fd, args.host, args.port, args.static, labels, args.refresh))
         except KeyboardInterrupt:
             pass
+        except OSError as e:
+            print("cannot listen on %s:%d: %s (try another --port)" % (args.host, args.port, e.strerror or e), file=sys.stderr)
+            client.close()
+            return 1
         client.close()
         return 0
     spath = None if args.dev and not args.state else state_path(args)

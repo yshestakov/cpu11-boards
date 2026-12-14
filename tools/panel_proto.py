@@ -18,7 +18,7 @@ import select
 import time
 
 CPU_NAMES = {1: "vm1", 2: "vm2", 3: "vm3", 4: "lsi", 5: "t11", 6: "f11", 7: "am4"}
-BOARD_NAMES = {1: "qa7"}
+BOARD_NAMES = {1: "qa7", 2: "de0"}
 OP_COUNT_LED, OP_COUNT_KEY, OP_DISPLAY, OP_CPU, OP_PLL, OP_BOARD = 1, 2, 3, 4, 5, 6
 
 

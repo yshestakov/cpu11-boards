@@ -24,7 +24,7 @@
 //                                3  reserved (display)
 //                                4  CPU ID: 1 vm1, 2 vm2, 3 vm3, 4 lsi, 5 t11, 6 f11, 7 am4 (not sent if 0)
 //                                5  PLL: (frequency in MHz - 50) / 5, 50..125 MHz (not sent below 50 MHz)
-//                                6  board ID: 1 qa7 (not sent if 0)
+//                                6  board ID: 1 qa7, 2 de0 (not sent if 0)
 //                 reserved opcodes and arguments are ignored
 //   All nibbles are also reported after the reset and every REFRESH_CLKS clocks (0 = never).
 //

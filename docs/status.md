@@ -41,7 +41,7 @@ multiplexer with the reset commands, the console channel, the host script.
 Open, in rough order:
 
 1. A DEC absolute loader (or a small one of our own) for `.lda` files; the reader interrupt; the supervisor channel logic.
-2. T-11 restart: fixed in `t11_wb` (supervised cold restart), verified in simulation and on the board (`t11_boot`, `BR .` tape: 52 of 52 resets passed, 7 of 12 failed before the fix); `t11_mux` link check with the fixed bitstream still to do.
+2. T-11 restart: fixed in `t11_wb` (supervised cold restart), verified in simulation and on the board (`t11_boot`, `BR .` tape: 52 of 52 resets passed, 7 of 12 failed before the fix); `t11_mux` link test (`--program t11 --attempts 1`) passed 3 runs of 3, every reset restarted at the first attempt.
 3. More boards (Gowin, Altera); other CPUs on the QA7.
 4. Bus registers for the reset requests and for the start options, run-time configurable reset timing.
 5. Block device emulation: a packet channel with a length and a CRC, a storage backend in the host script (floppy, RL02).

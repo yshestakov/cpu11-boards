@@ -126,6 +126,14 @@ a possible next step.
 
 ## T-11: restart after a reset can deadlock (also seen on the board)
 
+**Fixed in `t11_wb`** (cpu11 repository, `t11/hdl/wbc/rtl/t11_wb.v`, not yet committed there): DCLO aborts the Wishbone cycle at once
+(`wbm_cyc_o` is negated) and the core is restarted cold; RAS/CAS are not looked at, since there is no DRAM to refresh. The deadlock
+(the core waits for a CAS that it does not issue while BCLR is asserted) is caught by a supervisor: if BCLR is not cleared within
+`RESTART_CLKS` (2048) clocks after DCLO, another 8-clock DCLO is given. Pin-level scan: 0 of 40 DCLO phases stuck with the original
+test program (14 of 40 before) and 0 of 30 with `BR .` (18 of 30 before); `sim_t11` is identical to the old SoC; `sim_boot_t11` passes two
+loads with both the WAIT and the `BR .` tapes. On the board (`t11_boot`, `BR .` tape) 52 of 52 resets loaded the tape. The text below describes the cause that was found before the fix.
+
+
 The pin-level T-11 model can **deadlock in its start sequence when a DCLO catches the CPU in a spinning loop**: the chip
 issues no CAS (data strobe) while its BCLR output is asserted, and after such a restart BCLR is never cleared. It depends
 on the phase in which DCLO arrives: in the pin-level test bench a `BR .` loop deadlocks, `WAIT` and some other loops restart

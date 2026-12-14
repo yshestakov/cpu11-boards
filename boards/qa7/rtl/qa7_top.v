@@ -10,6 +10,7 @@
 //                                                 ch0  PDP-11 console (wb_uart_vc)
 //                                                 ch1  paper tape reader (QA7_READER = 1) or discarded
 //                                                 ch2  supervisor console, echo (bring-up test)
+//                                                 ch3  virtual GPIO panel (QA7_PANEL = 1, wb_panel): LEDs and keys
 //
 // Macros (set by qa7.core): QA7_CPU_REGS, QA7_ACK_UNMAPPED, QA7_START (t11), QA7_MEM_AW, QA7_GPIO_ADDR, QA7_GPIO_AMASK, QA7_GPIO_SEL (RAM size and the
 // position of the display registers, per CPU), QA7_PLL (module name of the PLL from xpll.v),
@@ -42,6 +43,12 @@
 `endif
 `ifndef QA7_START
 `define QA7_START 0                 // start word of the CPU (ext_una); t11: BSEL pins, 5 = start at address 0
+`endif
+`ifndef QA7_PANEL
+`define QA7_PANEL 1                  // 1 - virtual GPIO panel on channel 3 (6 keys: SW1..SW5 of the daughter board, SW2 of the core board)
+`endif
+`ifndef QA7_CPU_ID
+`define QA7_CPU_ID 0                // CPU ID reported by the panel: 1 vm1, 2 vm2, 3 vm3, 4 lsi, 5 t11, 6 f11, 7 am4
 `endif
 `ifndef QA7_GPIO_SEL
 `define QA7_GPIO_SEL 0              // address bit that selects display register 1
@@ -82,10 +89,14 @@ wire  [7:0] leds;                // output LEDs
 wire        tty_end, tty_stb;    // debug (unused on the board)
 wire  [7:0] tty_dat;             //
 wire        uart_rts;            //
+// Keys of the panel, 1 = pressed: 0..4 SW1..SW5 of the daughter board, 5 SW2 of the core board. The effective
+// keys (physical OR the virtual presses of the host) are the reset buttons: SW1 and SW2, active low for wb_rst.
+wire  [5:0] panel_keys_i = ~{qa7_reset_n, qa7_button};
+wire  [5:0] panel_keys_o;
 `ifdef QA7_NO_SW2
-wire        reset_btn_n = qa7_button[0];                 // SW2 of the core board is not connected (timing experiment)
+wire        reset_btn_n = ~panel_keys_o[0];                      // SW2 of the core board is not a reset (timing experiment)
 `else
-wire        reset_btn_n = qa7_button[0] & qa7_reset_n;   // either reset button, active low
+wire        reset_btn_n = ~(panel_keys_o[0] | panel_keys_o[5]);  // either reset button, active low
 `endif
 
 // channel 2 (supervisor console): echo, a link test that needs no PDP-11
@@ -120,6 +131,10 @@ wb_soc #(
    .SYSCLK(SYSCLK),
    .BAUD_RATE(115200),
    .MUX(1),
+   .PANEL(`QA7_PANEL),
+   .PANEL_KEYS(6),
+   .PANEL_CPU_ID(`QA7_CPU_ID),
+   .PANEL_BOARD_ID(1),
    .READER(`QA7_READER),
    .MEM_AW(`QA7_MEM_AW),
    .GPIO_ADDR(`QA7_GPIO_ADDR),
@@ -170,6 +185,9 @@ wb_soc #(
 
    .mux_rx_drops_o(),
    .mux_tx_drops_o(),
+
+   .panel_keys_i(panel_keys_i),
+   .panel_keys_o(panel_keys_o),
 
    .tty_end(tty_end),
    .tty_stb(tty_stb),

@@ -54,7 +54,7 @@ CMD_WARM = 0xFE
 CMD_RESYNC = 0xFF
 
 COMMANDS = {"warm": CMD_WARM, "power": CMD_POWER, "txsync": CMD_TXSYNC}
-DEFAULT_NAMES = ("console", "reader", "supervisor")
+DEFAULT_NAMES = ("console", "reader", "supervisor", "panel")
 
 
 class FrameDecoder:

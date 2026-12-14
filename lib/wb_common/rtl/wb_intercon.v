@@ -7,11 +7,13 @@
 // shared, only the strobe is per slave. The master acknowledge is the OR of the
 // slave acknowledges, the read data is the OR of the selected slave data (the
 // slaves must output zero data when not selected, or the strobe masks it here).
-// Unmapped addresses are not acknowledged.
+// Unmapped addresses are not acknowledged, unless DEFAULT_ACK = 1: then a cycle that selects no
+// slave is acknowledged at once and reads zero (for a CPU without a bus timeout, like the T-11).
 //
 module wb_intercon #(
    parameter N_SLAVES = 1,
    parameter ADDR_W   = 22,
+   parameter DEFAULT_ACK = 0,
    parameter [N_SLAVES*ADDR_W-1:0] SLV_BASE = {N_SLAVES*ADDR_W{1'b0}},
    parameter [N_SLAVES*ADDR_W-1:0] SLV_MASK = {N_SLAVES*ADDR_W{1'b0}}
 )(
@@ -60,5 +62,5 @@ begin
 end
 
 assign m_dat_o = mux;
-assign m_ack_o = |s_ack_i;
+assign m_ack_o = (|s_ack_i) | (DEFAULT_ACK[0] & m_stb_i & m_cyc_i & ~(|s_stb_o));
 endmodule

@@ -45,6 +45,9 @@ module wb_soc #(
    parameter GPIO_SEL     = 0,
    parameter CPU_REGS     = 0,           // 1 - the CPU answers at 17777700..17777717 itself (vm1), the display
                                          //     registers then snoop the writes to 17777714
+                                         // 2 - the CPU registers are at 17777700..17777707 (t11: IREQ, IVEC),
+                                         //     the display registers at 17777710..17777717
+   parameter ACK_UNMAPPED = 0,           // 1 - acknowledge the unmapped addresses at once, reads give zero (t11)
    parameter [21:0] END_ADDR0 = 22'o000172,    // addresses that raise tty_end (the test program stop flag)
    parameter [21:0] END_ADDR1 = 22'o000172,
    parameter READER       = 0,           // 1 (needs MUX = 1) - PC11 paper tape reader at 17777550 on channel 1
@@ -212,17 +215,17 @@ localparam [ADDR_W-1:0] MEM_BASE  = 22'o00000000;
 localparam [ADDR_W-1:0] MEM_MASK  = {{(ADDR_W-MEM_AW-1){1'b1}}, {(MEM_AW+1){1'b0}}};
 localparam [ADDR_W-1:0] UART_BASE = 22'o17777560;
 localparam [ADDR_W-1:0] UART_MASK = 22'o17777770;   // 8 bytes
-localparam [ADDR_W-1:0] GPIO_BASE = CPU_REGS ? 22'o17777714 : GPIO_ADDR;
-localparam [ADDR_W-1:0] GPIO_MASK = CPU_REGS ? 22'o17777776 : GPIO_AMASK;   // 2 bytes with CPU_REGS, else as set
+localparam [ADDR_W-1:0] GPIO_BASE = (CPU_REGS == 1) ? 22'o17777714 : (CPU_REGS == 2) ? 22'o17777710 : GPIO_ADDR;
+localparam [ADDR_W-1:0] GPIO_MASK = (CPU_REGS == 1) ? 22'o17777776 : (CPU_REGS == 2) ? 22'o17777770 : GPIO_AMASK;   // 2 / 8 bytes, else as set
 // paper tape reader (PC11), only with MUX = 1 and READER = 1: PRS 17777550, PRB 17777552
 localparam [ADDR_W-1:0] RDR_BASE  = (READER && MUX) ? 22'o17777550 : 22'o17777777;
 localparam [ADDR_W-1:0] RDR_MASK  = (READER && MUX) ? 22'o17777774 : 22'o00000000;   // 4 bytes
 // CPU register block (slave port of the CPU); never selected when the CPU has none
 localparam [ADDR_W-1:0] CREG_BASE = CPU_REGS ? 22'o17777700 : 22'o17777777;
-localparam [ADDR_W-1:0] CREG_MASK = CPU_REGS ? 22'o17777760 : 22'o00000000;   // 16 bytes
+localparam [ADDR_W-1:0] CREG_MASK = (CPU_REGS == 2) ? 22'o17777770 : CPU_REGS ? 22'o17777760 : 22'o00000000;   // 8 / 16 bytes
 
 wb_intercon #(
-   .N_SLAVES(N_SLV), .ADDR_W(ADDR_W),
+   .N_SLAVES(N_SLV), .ADDR_W(ADDR_W), .DEFAULT_ACK(ACK_UNMAPPED),
    .SLV_BASE({RDR_BASE, CREG_BASE, GPIO_BASE, UART_BASE, MEM_BASE}),
    .SLV_MASK({RDR_MASK, CREG_MASK, GPIO_MASK, UART_MASK, MEM_MASK})
 ) intercon (
@@ -382,7 +385,7 @@ begin : g_mux
 end
 endgenerate
 
-wb_gpio #(.ADDR_W(ADDR_W), .SNOOP(CPU_REGS), .SEL_BIT(CPU_REGS ? 0 : GPIO_SEL)) gpio
+wb_gpio #(.ADDR_W(ADDR_W), .SNOOP(CPU_REGS == 1), .SEL_BIT(CPU_REGS ? 0 : GPIO_SEL)) gpio
 (
    .wb_clk_i(wb_clk), .wb_rst_i(sys_init), .wb_adr_i(s_adr), .wb_dat_i(s_out),
    .wb_dat_o(s_dat[47:32]), .wb_cyc_i(s_cyc), .wb_stb_i(s_stb[2]), .wb_we_i(s_we),

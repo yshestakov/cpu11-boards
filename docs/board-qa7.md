@@ -49,6 +49,9 @@ flowchart LR
   105 MHz builds (targets `vm2_mux_105` and `vm2_mux_105_nosw2`, which defines `QA7_NO_SW2`) gave WNS -0.011 ns with SW2
   and -0.153 ns without it, both on paths from `ea_trdy1_reg` in the core: the result is placement noise. 95 MHz is another
   PLL of `xpll.v`; it closed with +0.145 ns.
+- **Panel (channel 3):** `QA7_PANEL = 1` (default) puts the virtual GPIO panel on channel 3, see [panel.md](panel.md): 8 LEDs
+  of the SoC and 6 keys (SW1..SW5, SW2). Builds with the panel: `vm2_mux` (95 MHz) WNS +0.320 ns, `t11_mux` +1.025 ns.
+  Run the bridge with the default `--channels 4`. Not tested on the board yet.
 - **Link baud rate:** `QA7_LINK_BAUD = 922000`, so that `95 MHz / 922000` is 103.04, rounded down to 103 clocks per bit;
   the real rate is 922330 baud, 0.08 % from the 921600 the host uses.
 - **Console channel 0:** `wb_uart_vc`, DL11 registers at 177560, paced at 115200 baud.

@@ -26,7 +26,7 @@ been run on the real board (link, resets, console, the PDP-11 test program). Oth
 | bootstrap loader images | generated for 7 CPUs, run on **all seven CPUs** in simulation | `lib/soc/tst/boot_<cpu>.mem`, see [bootloader.md](bootloader.md) |
 | `wb_timer` | **skeleton** | the old SoCs have no separate timer, the tick comes from `wb_rst` |
 | `wb_soc` | written, vm2 only | `MUX = 0` serial console, `MUX = 1` console over the link (simulated: banner, typed `0`, warm reset over the link) |
-| `wb_panel`, `tools/cpu11_panel.py` | written, simulated, **not wired into `wb_soc`/`qa7_top`** | virtual LEDs and keys on a channel of the link, see [panel.md](panel.md) |
+| `wb_panel`, `tools/cpu11_panel.py` | written, simulated, wired into `wb_soc` (`PANEL`) and `qa7_top` (`QA7_PANEL`); QA7 targets build with it; **not tested on the board** | virtual LEDs and keys on a channel of the link, see [panel.md](panel.md) |
 | `tools/cpu11_mux.py` | written | host side, tested against a model and the Verilog bench |
 | `boards/qa7` | `vm2_mux`, `vm3_mux` and `am4_mux` built and **tested on the board**; `f11_mux`, `f11_boot`, `t11_mux`, `t11_boot` built and **tested on the board** (the t11 does not restart reliably after a reset, see [bootloader.md](bootloader.md)); `vm2_boot`, `vm3_boot` and `am4_boot` (bootstrap loader + reader) **tested on the board**, `vm2_mux_100` (100 MHz, 31 ps of slack) **tested on the board** (link test, 1 MB echo, 100 digits of PI) | `vm2_mux`: timing met at 95 MHz (the core board SW2 reset button confirmed by a press, the daughter board SW1 not tried); link, resets, console and PI program checked on hardware, see [board-qa7.md](board-qa7.md) |
 

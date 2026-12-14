@@ -17,9 +17,47 @@ flowchart LR
     B <--> T[cpu11_panel.py / panel_proto.py]
 ```
 
-Status: the controller (`lib/wb_panel`) and the host side (`tools/panel_proto.py`, `tools/cpu11_panel.py`) are
-written and tested in simulation. It is **not yet wired into `wb_soc` and `qa7_top`** (channel 3 does not exist in
-a bitstream), so it has not run on a board.
+Status: the controller (`lib/wb_panel`), the host side (`tools/panel_proto.py`, `tools/cpu11_panel.py`) and the
+wiring into `wb_soc` (`PANEL = 1`, channel 3) and `qa7_top` (`QA7_PANEL`, on by default) are written and tested in
+simulation; the QA7 targets build with the panel and meet timing. **It has not run on a board yet.**
+
+## Slide switches and push buttons (the DE0)
+
+The protocol has one kind of input, a *key*: a bit that is 1 while pressed. A slide switch and a push button both
+fit, they differ only in how the host treats the bit, so it is a question for the WebUI and not for the FPGA:
+
+| | push button | slide switch |
+|--|-------------|--------------|
+| host widget | momentary: press on mouse-down / touch, release on mouse-up (`press` / `release`, or `tap`) | toggle: a click sends `press` or `release` and the state stays |
+| FPGA | the same key bit | the same key bit, held until changed |
+
+The DE0 has 10 slide switches and 3 push buttons, 13 keys, within the limit of 15: for example keys 0..9 are SW0..SW9
+and keys 10..12 BUTTON0..BUTTON2 (board ID 2). The host learns which is which from the board ID (a table in the
+WebUI) or from the labels file, which can carry the kind: `{"keys": {"0": {"name": "SW0", "kind": "slide"},
+"10": {"name": "BUTTON0", "kind": "push"}}}`.
+
+One limit comes from the OR of physical and virtual keys: a slide switch that is physically up (1) cannot be forced to 0
+from the host, the host can only turn on switches that are physically off. For remote work, where nobody touches the
+board, that is no restriction. The WebUI should show the **effective** state (`keys`) and mark a switch as "forced by
+hardware" when `keys` is 1 and `virtual` is false. If forcing a switch off is ever needed, it takes a protocol
+extension (an override mask: a key whose virtual value replaces the physical one), not a change of the host.
+
+## In the SoC and on the QA7
+
+`wb_soc` with `MUX = 1` and `PANEL = 1` puts `wb_panel` on channel 3 (`N_CH = 4`). The LEDs are the 8 `leds` of the
+SoC (LED0 timer enable, 1 slow clock enable, 2 halt, 3 ACLO, 4 DCLO, 5 `sys_rst`, 6 `pwr_rst`, 7 console interrupt
+request). The keys come in through `panel_keys_i` and the effective keys (physical OR virtual) go out through
+`panel_keys_o`, so the top level decides what a key does. The panel is reset only at power-up, like the multiplexer,
+so virtual presses survive a PDP-11 reset. The CPU ID, the board ID and the clock are parameters
+(`PANEL_CPU_ID`, `PANEL_BOARD_ID`, `SYSCLK`).
+
+`qa7_top` has 6 keys: key 0..4 are SW1..SW5 of the daughter board, key 5 is SW2 of the core board. The effective
+SW1 and SW2 are the reset buttons, so a virtual press of key 0 or 5 resets the PDP-11 like the physical button (and
+a held key holds the reset). The CPU ID comes from the target (`QA7_CPU_ID`), the board ID is 1. `QA7_PANEL=0` removes it.
+
+**The bridge must know channel 3.** A bridge with `--channels 3` ignores the FPGA's `ESC 0x83` and the panel bytes
+land in the channel that was selected before, the PDP-11 console. `cpu11_mux.py run` has 4 channels by default
+for this reason; do not lower it for a bitstream with the panel.
 
 ## Protocol
 
@@ -45,7 +83,7 @@ reserved control bytes are ignored.
 | op 3 | | reserved (display) |
 | op 4, arg n | FPGA to host | CPU ID: 1 vm1, 2 vm2, 3 vm3, 4 lsi, 5 t11, 6 f11, 7 am4; not sent if 0 |
 | op 5, arg n | FPGA to host | system clock `(MHz - 50) / 5`, 50..125 MHz; not sent below 50 MHz |
-| op 6, arg n | FPGA to host | board ID: 1 `qa7`; not sent if 0 |
+| op 6, arg n | FPGA to host | board ID: 1 `qa7`, 2 `de0`; not sent if 0 |
 | op 7 | | reserved |
 
 The limit of 15 signals per class comes from the 4-bit argument that carries the count.
@@ -129,6 +167,7 @@ shows as released in a report) it sends them again.
 
 | Check | Command | Result |
 |-------|---------|--------|
+| SoC with the panel (vm2, `sim_vm2_panel`): INFO, LED nibbles equal the SoC LEDs, virtual key 0 resets the PDP-11 and is reported | `fusesoc run --target=sim_vm2_panel yshestakov:wb:wb_soc` | 16 checks OK |
 | controller, two sizes (8/5 and 15/10) against a host model | `fusesoc run --target=sim yshestakov:wb:wb_panel` | PASS; 10 of 12 mutations caught, the other two have no observable effect |
 | web server: real aiohttp server and WebSocket clients against the model of the panel, the `serve` command | `.venv/bin/python -m unittest tools/test_panel_server.py` | 21 tests OK; 9 of 9 mutations caught |
 | host software: codec, client and CLI against a model of the panel (PTY), cross check with the RTL bytes | `CPU11_PANEL_SIM_DIR=<sim_dump-icarus dir> .venv/bin/python -m unittest tools/test_panel_proto.py` | 29 tests OK; 10 of 10 mutations of the Python caught |

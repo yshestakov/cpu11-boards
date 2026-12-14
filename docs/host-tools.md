@@ -53,7 +53,7 @@ Options of `run`:
 | Option | Default | Meaning |
 |--------|---------|---------|
 | `--baud` | 921600 | link baud rate, must match `wb_uart_mux` `BAUD` |
-| `--channels` | 3 | number of channels, must match `N_CH` |
+| `--channels` | 4 | number of channels, at least the `N_CH` of the FPGA (3, or 4 with the panel). Keep it at 4 or more: a bridge that does not know channel 3 ignores the FPGA's `ESC 0x83` and the panel bytes would land in the console channel |
 | `--esc` | 0x10 | escape byte, must match `ESC` |
 | `--link-dir DIR` | none | create symlinks `DIR/ch0`, `DIR/ch1`, ... |
 | `--reset warm\|power` | none | send a reset request right after the start |

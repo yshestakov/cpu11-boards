@@ -8,7 +8,8 @@ carries several **byte-stream channels** over one serial link; the PC side is
 |---------|-----|-------------|
 | 0 | console of the emulated PDP-11 | `wb_uart_vc` (DL11-compatible registers) |
 | 1 | paper tape reader (PC11 at 177550) | `wb_pc11r` with `READER = 1`, otherwise the stream ports `ch1_*` of `wb_soc`; protocol: [bootloader.md](bootloader.md) |
-| 2 | supervisor console | stream ports `ch2_*` of `wb_soc`, no device yet |
+| 2 | supervisor console | stream ports `ch2_*` of `wb_soc`, no device yet (the QA7 top uses it as an echo for the link test) |
+| 3 | virtual GPIO panel (LEDs and keys) | `wb_panel`, only with `PANEL = 1` in `wb_soc` (`N_CH` is then 4); protocol: [panel.md](panel.md) |
 
 ```mermaid
 flowchart LR
@@ -17,6 +18,7 @@ flowchart LR
         VC["wb_uart_vc<br/>console, registers on the bus"]
         P1["ch1 streams<br/>reader"]
         P2["ch2 streams<br/>supervisor"]
+        PN["wb_panel<br/>LEDs and keys (PANEL = 1)"]
         subgraph MUX["wb_uart_mux"]
             direction TB
             DEC["frame decoder"]
@@ -30,6 +32,7 @@ flowchart LR
         VC <--> MUX
         P1 <--> MUX
         P2 <--> MUX
+        PN <--> MUX
         MUX -- "rst_req_o, pwr_req_o" --> RST["wb_rst"]
     end
     SER <-- "RXD / TXD" --> HOST["PC: cpu11_mux.py<br/>PTY per channel"]
@@ -53,7 +56,7 @@ current channel is 0 in both directions.
 | `ESC` + anything else | ignored | both |
 
 The commands do not change the current channel (except `0xFF`), so they can be sent in the middle of
-any stream. A channel number is `0x80 + n` with `n` up to 2 for now, the codes `0xFC..0xFF` are reserved
+any stream. A channel number is `0x80 + n` with `n` up to 3 (channel 3 exists with `N_CH = 4`; a host that selects a channel the FPGA does not have is ignored, an FPGA that talks on channel 3 to a host that does not know it is ignored by `cpu11_mux.py --channels 3`), the codes `0xFC..0xFF` are reserved
 for commands. The escape byte is `0x10` and not `0x1B`, because terminal output (ANSI colours) is full
 of `0x1B`; avoid `0x11` and `0x13` (XON/XOFF), which drivers may swallow.
 
@@ -139,7 +142,7 @@ sequenceDiagram
 | `REFCLK` | 100000000 | system clock, Hz |
 | `BAUD` | 921600 | link baud rate (8N1); clocks per bit = `REFCLK / BAUD`, rounded down (108 at 100 MHz is 0.5 % off) |
 | `ESC` | `8'h10` | escape byte, below `0x80` |
-| `N_CH` | 3 | number of channels |
+| `N_CH` | 3 | number of channels (`wb_soc` sets it to 4 with `PANEL = 1`) |
 | `FIFO_AW` | 6 | FIFO of `2**FIFO_AW` bytes per channel and direction |
 | `PULSE_CLKS` | 16 | width of the reset request pulses, 1..255 clocks |
 

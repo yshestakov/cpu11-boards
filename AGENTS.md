@@ -89,6 +89,7 @@ invent the register maps without asking.
 - Lessons from cpu11 that apply here: Vivado has no global include (use a Tcl `is_global_include`); Quartus macros are
   unescaped (set string defines from Tcl); `$readmemh/b` images need `file_type: mem` with `copyto`; ROM-name defines
   must be listed in the dependency's `default` target; never run Vivado builds in parallel.
+- The bridge must know every channel the FPGA uses: an unknown `ESC 0x80+n` is ignored and the bytes that follow land in the channel selected before. `cpu11_mux.py run` defaults to 4 channels (the panel is channel 3); never lower it for a bitstream with `PANEL = 1`.
 - Never find a process with `pgrep -f <name>` and kill it from a shell command that contains the same name: the pattern matches your own shell. Use `--pidfile` (`cpu11_mux.py`) or `pgrep -x`.
 - Use `--build-root` outside the repo (scratchpad); `build/` must never appear in commits.
 

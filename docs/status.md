@@ -40,7 +40,13 @@ acknowledged (and cleared) the UART request in a cycle that was not for it; the 
 raised it again. Fix in `t11/hdl/wbc/rtl/t11_wb.v`: `wbi_stb_o` is given only if the core latched an external vector
 request (`t11_virq` sampled while the core's PI output is high, which matched the core's own latch registers in all
 10412 latches of a run). Checked in simulation: the 200 us configuration runs (40 rounds of the echo test), `sim_t11` is
-identical to the old SoC, `sim_boot_t11` passes. Not yet rebuilt and tried on the board.
+identical to the old SoC, `sim_boot_t11` passes.
+
+On the board (`t11_mux` and `t11_boot` rebuilt with the fix and the panel; WNS +0.671 and +0.604 ns): `t11_boot` loads
+the `BR .` tape in 52 of 52 resets, `t11_mux` passes the link test 20 of 20. The no-reset echo soak, which stalled within
+about 1000 characters before the fix, ran **1091 rounds (about 280000 characters) before it stalled once**: the fix
+removed the common failure (about 300 times rarer), **a second, rarer stall mechanism is still there** and not
+understood yet. The pending hunt is a simulation of the echo test with random timing between the host bytes.
 
 ## Plan
 

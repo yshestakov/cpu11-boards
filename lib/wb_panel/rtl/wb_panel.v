@@ -1,0 +1,219 @@
+//
+// wb_panel - virtual GPIO panel on a byte stream (one channel of wb_uart_mux)
+//
+// Makes the indicators and buttons of a board reachable over the serial link, for remote work:
+//   out_i  N_OUT observed outputs (LEDs, 1 = lit) are reported to the host
+//   in_i   N_IN physical inputs (buttons/keys, 1 = pressed) are reported to the host
+//   in_o   N_IN effective inputs = in_i | the virtual presses of the host (give this to the logic)
+// The block knows nothing about a board: the numbers of signals are parameters (0 < N <= 15), polarity is
+// 1 = active, the top level adapts the pins. The host learns the sizes from the block (see INFO), so the host
+// software needs no per-board constants. A display (7-segment) is not part of this block.
+//
+// Every byte is self-contained, so a lost byte damages one nibble only (until the next refresh):
+//
+//   bit 7 = 0   data byte   0 C NN VVVV
+//                 C = 0 LED (output), 1 KEY (input);  NN = nibble number (signals 4*NN .. 4*NN+3);  VVVV = values
+//                 FPGA -> host: the LED nibbles and the effective KEY nibbles, sent when a nibble changes
+//                 host -> FPGA: the virtual KEY presses (OR-ed with the physical keys, held until changed);
+//                               a LED byte or a nibble that does not exist is ignored
+//   bit 7 = 1   control byte  1 OOO AAAA   (OOO opcode, AAAA argument)
+//                 host -> FPGA   0  arg 0  report everything (all nibbles)
+//                                   arg 1  report INFO (the bytes below, then nothing else)
+//                 FPGA -> host   1  number of LEDs       (0..15)
+//                                2  number of KEYs       (0..15)
+//                                3  reserved (display)
+//                                4  CPU ID: 1 vm1, 2 vm2, 3 vm3, 4 lsi, 5 t11, 6 f11, 7 am4 (not sent if 0)
+//                                5  PLL: (frequency in MHz - 50) / 5, 50..125 MHz (not sent below 50 MHz)
+//                 reserved opcodes and arguments are ignored
+//   All nibbles are also reported after the reset and every REFRESH_CLKS clocks (0 = never).
+//
+// The data bytes of changes are rate limited: GAP_CLKS between two of them (a LED written by a program in
+// a loop does not flood the link); a report on request, after the reset and by refresh is not.
+//
+module wb_panel #(
+   parameter N_OUT        = 8,          // LEDs, 1..15
+   parameter N_IN         = 5,          // keys, 1..15
+   parameter CPU_ID       = 0,          // see above, 0 - unknown
+   parameter PLL_MHZ      = 0,          // system clock, MHz, 0 - unknown
+   parameter GAP_CLKS     = 100000,     // minimum time between two change bytes
+   parameter REFRESH_CLKS = 0           // periodic report of everything, 0 - off
+)(
+   input                clk,
+   input                rst,
+
+   input  [N_OUT-1:0]   out_i,
+   input  [N_IN-1:0]    in_i,
+   output [N_IN-1:0]    in_o,
+
+   input  [7:0]         rx_data_i,      // from the host
+   input                rx_valid_i,
+   output               rx_ready_o,
+
+   output [7:0]         tx_data_o,      // to the host
+   output               tx_valid_o,
+   input                tx_ready_i
+);
+initial
+begin
+   if (N_OUT < 1 || N_OUT > 15 || N_IN < 1 || N_IN > 15)
+      $display("wb_panel: N_OUT and N_IN must be 1..15 (%0d, %0d)", N_OUT, N_IN);
+end
+
+localparam [3:0] NOUT4 = N_OUT;
+localparam [3:0] NIN4  = N_IN;
+localparam [3:0] CPU4  = CPU_ID;
+localparam [3:0] PLL_ARG = (PLL_MHZ >= 50) ? ((PLL_MHZ - 50) / 5) : 4'd0;
+
+wire [15:0] out_w = out_i;
+wire [15:0] in_w  = in_o;
+
+//______________________________________________________________________________
+//
+// Receiver
+//
+reg  [15:0]  virt;                       // virtual presses
+reg          req_all;                    // report all nibbles
+reg          req_info;                   // report INFO
+
+assign rx_ready_o = 1'b1;
+assign in_o       = in_i | virt[N_IN-1:0];
+
+wire         rx_ctl  = rx_data_i[7];
+wire [2:0]   rx_op   = rx_data_i[6:4];
+wire [3:0]   rx_arg  = rx_data_i[3:0];
+wire         rx_cls  = rx_data_i[6];
+wire [1:0]   rx_nib  = rx_data_i[5:4];
+
+always @(posedge clk or posedge rst)
+begin
+   if (rst)
+   begin
+      virt     <= 16'd0;
+      req_all  <= 1'b0;                  // the reset marks all slots to send (force_s)
+      req_info <= 1'b0;
+   end
+   else
+   begin
+      if (all_taken)
+         req_all <= 1'b0;
+      if (info_taken)
+         req_info <= 1'b0;
+      if (rx_valid_i)
+      begin
+         if (rx_ctl)
+         begin
+            if (rx_op == 3'd0 && rx_arg == 4'd0) req_all  <= 1'b1;
+            if (rx_op == 3'd0 && rx_arg == 4'd1) req_info <= 1'b1;
+         end
+         else
+            if (rx_cls && (4 * rx_nib) < N_IN)
+               virt[4*rx_nib +: 4] <= rx_arg;
+      end
+   end
+end
+
+//______________________________________________________________________________
+//
+// Transmitter: one byte at a time. INFO bytes first, then the nibbles: a round robin scan over the 8 slots
+// {class, nibble}, a slot is sent when it was asked for (force) or when it changed (rate limited).
+//
+reg  [3:0]   info_pend;                  // LEDs, KEYs, CPU, PLL still to be sent
+reg  [7:0]   force_s;                    // slots to send in any case
+reg  [3:0]   sent [0:7];                 // what the host knows
+reg  [2:0]   ptr;                        // scanned slot
+reg  [31:0]  gap_cnt, ref_cnt;
+reg          busy;
+reg  [7:0]   tx_byte;
+
+wire         s_cls = ptr[2];
+wire [1:0]   s_nib = ptr[1:0];
+wire [3:0]   s_cur = s_cls ? in_w[4*s_nib +: 4] : out_w[4*s_nib +: 4];
+wire         s_ex  = (4 * s_nib) < (s_cls ? N_IN : N_OUT);
+wire         s_chg = (s_cur != sent[ptr]);
+wire         gap_ok = (gap_cnt == 32'd0);
+wire         s_go  = s_ex & (force_s[ptr] | (s_chg & gap_ok));
+wire         ref_hit = (REFRESH_CLKS != 0) & (ref_cnt == 32'd0);
+
+wire         info_go = ~busy & (info_pend != 4'd0);
+wire         scan_go = ~busy & (info_pend == 4'd0) & s_go & ~req_all & ~ref_hit;   // not in the cycle that sets force_s
+
+wire         all_taken  = req_all;
+wire         info_taken = req_info;
+
+integer i;
+always @(posedge clk or posedge rst)
+begin
+   if (rst)
+   begin
+      info_pend <= 4'd0;
+      force_s   <= 8'hFF;
+      for (i = 0; i < 8; i = i + 1) sent[i] <= 4'd0;
+      ptr       <= 3'd0;
+      gap_cnt   <= 32'd0;
+      ref_cnt   <= REFRESH_CLKS;
+      busy      <= 1'b0;
+      tx_byte   <= 8'd0;
+   end
+   else
+   begin
+      if (gap_cnt != 32'd0)
+         gap_cnt <= gap_cnt - 1'b1;
+      if (REFRESH_CLKS != 0)
+         ref_cnt <= ref_hit ? REFRESH_CLKS : ref_cnt - 1'b1;
+
+      if (all_taken | ref_hit)
+         force_s <= 8'hFF;
+      if (info_taken)
+         info_pend <= {PLL_MHZ >= 50, CPU_ID != 0, N_IN > 0, N_OUT > 0};
+
+      if (busy)
+      begin
+         if (tx_ready_i)
+            busy <= 1'b0;
+      end
+      else
+         if (info_go)
+         begin
+            busy <= 1'b1;
+            if (info_pend[0])
+            begin
+               tx_byte <= {1'b1, 3'd1, NOUT4};
+               info_pend[0] <= 1'b0;
+            end
+            else if (info_pend[1])
+            begin
+               tx_byte <= {1'b1, 3'd2, NIN4};
+               info_pend[1] <= 1'b0;
+            end
+            else if (info_pend[2])
+            begin
+               tx_byte <= {1'b1, 3'd4, CPU4};
+               info_pend[2] <= 1'b0;
+            end
+            else
+            begin
+               tx_byte <= {1'b1, 3'd5, PLL_ARG};
+               info_pend[3] <= 1'b0;
+            end
+         end
+         else
+            if (scan_go)
+            begin
+               busy         <= 1'b1;
+               tx_byte      <= {1'b0, s_cls, s_nib, s_cur};
+               sent[ptr]    <= s_cur;
+               if (~force_s[ptr])
+                  gap_cnt   <= GAP_CLKS;
+               force_s[ptr] <= 1'b0;
+               ptr          <= ptr + 1'b1;
+            end
+            else
+               if (info_pend == 4'd0)
+                  ptr <= ptr + 1'b1;
+   end
+end
+
+assign tx_valid_o = busy;
+assign tx_data_o  = tx_byte;
+
+endmodule

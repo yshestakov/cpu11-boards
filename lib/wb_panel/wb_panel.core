@@ -1,0 +1,38 @@
+CAPI=2:
+name: yshestakov:wb:wb_panel:0.1.0
+description: Virtual GPIO panel (LEDs and buttons) on a byte stream of wb_uart_mux, for remote work with a board
+
+filesets:
+  rtl:
+    files:
+      - rtl/wb_panel.v
+    file_type: verilogSource
+
+  tb:
+    files:
+      - tb/wb_panel_tb.v
+    file_type: verilogSource
+
+targets:
+  default: &default
+    filesets: [rtl]
+    toplevel: wb_panel
+
+  lint:
+    <<: *default
+    description: Elaborate the component alone
+    default_tool: icarus
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  sim:
+    description: Frames, change detection, virtual presses, garbage, request and refresh (two vector widths)
+    default_tool: icarus
+    filesets: [rtl, tb]
+    toplevel: wb_panel_tb
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+# vim: set ts=2 sw=2 et:

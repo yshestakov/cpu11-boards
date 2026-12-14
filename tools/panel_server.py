@@ -61,6 +61,7 @@ class PanelServer:
         self.answer_timeout = answer_timeout
         self.static_dir = static_dir
         self.clients = set()
+        self.momentary = {}                # client -> keys it pressed as momentary (released when it leaves)
         self.link = False
         self.last_req = 0.0
         self.pending_since = None          # time of the oldest request that has no answer yet
@@ -147,7 +148,7 @@ class PanelServer:
         self.virtual = mask & ((1 << n) - 1)
         self.write(pp.cmd_keys(self.virtual, n))
 
-    async def command(self, msg):
+    async def command(self, msg, owner=None):
         """Run one command of a client, return an error text or None."""
         cmd = msg.get("cmd")
         n = self.state.n_keys
@@ -165,12 +166,22 @@ class PanelServer:
 
         try:
             if cmd == "press":
-                self.set_virtual(self.virtual | (1 << key_of(msg)))
+                k = key_of(msg)
+                mom = msg.get("momentary", False)
+                if not isinstance(mom, bool):
+                    raise ValueError("momentary must be true or false")
+                self.set_virtual(self.virtual | (1 << k))
+                if mom and owner is not None:
+                    self.momentary.setdefault(owner, set()).add(k)
             elif cmd == "release":
                 if "key" in msg and msg["key"] != "all":
-                    self.set_virtual(self.virtual & ~(1 << key_of(msg)))
+                    k = key_of(msg)
+                    self.set_virtual(self.virtual & ~(1 << k))
+                    for keys in self.momentary.values():
+                        keys.discard(k)
                 else:
                     self.set_virtual(0)
+                    self.momentary.clear()
             elif cmd == "tap":
                 k = key_of(msg)
                 ms = msg.get("ms", 100)
@@ -183,6 +194,7 @@ class PanelServer:
                 if not isinstance(mask, int) or isinstance(mask, bool) or mask < 0:
                     raise ValueError("mask must be a non-negative number")
                 self.set_virtual(mask)
+                self.momentary.clear()
             else:
                 return "unknown command %r" % (cmd,)
         except ValueError as e:
@@ -222,12 +234,24 @@ class PanelServer:
                 except ValueError as e:
                     await ws.send_str(json.dumps({"type": "error", "message": "bad message: %s" % e}))
                     continue
-                err = await self.command(msg)
+                err = await self.command(msg, ws)
                 if err:
                     await ws.send_str(json.dumps({"type": "error", "message": err}))
         finally:
             self.clients.discard(ws)
+            await self.release_momentary(ws)
         return ws
+
+    async def release_momentary(self, ws):
+        """A client left: the push buttons it still held are released (a held reset key would hold the reset)."""
+        keys = self.momentary.pop(ws, set())
+        mine = 0
+        for k in keys:
+            if not any(k in other for other in self.momentary.values()):
+                mine |= 1 << k
+        if mine & self.virtual:
+            self.set_virtual(self.virtual & ~mine)
+            await self.broadcast()
 
     async def api_state(self, request):
         return web.json_response(self.snapshot())
@@ -247,6 +271,12 @@ class PanelServer:
         site = web.TCPSite(self.runner, host, port)
         await site.start()
         self.port = site._server.sockets[0].getsockname()[1]
+        if host in ("127.0.0.1", "localhost"):
+            # a browser may resolve "localhost" to ::1 first (macOS, ssh tunnels): listen there too, if there is IPv6
+            try:
+                await web.TCPSite(self.runner, "::1", self.port).start()
+            except OSError:
+                pass
         self.tasks.append(self.loop.create_task(self.link_task()))
         return self.port
 
@@ -271,6 +301,13 @@ async def serve_forever(fd, host, port, static_dir=None, labels=None, refresh=5.
     srv = PanelServer(fd, static_dir or default_static(), labels, refresh)
     port = await srv.start(host, port)
     print("panel server on http://%s:%d/  (WebSocket /ws, JSON /api/state)" % (host, port), flush=True)
+    if host in ("127.0.0.1", "localhost", "::1"):
+        import socket
+        print("reachable from this machine only; from another machine use an ssh tunnel:\n"
+              "  ssh -L %d:localhost:%d %s\nand open http://localhost:%d/" % (port, port, socket.gethostname(), port), flush=True)
+    else:
+        print("WARNING: listening on %s, there is no authentication: anyone who can reach this address can press the keys "
+              "(and the reset buttons) of the board" % host, flush=True)
     try:
         await asyncio.Event().wait()
     finally:

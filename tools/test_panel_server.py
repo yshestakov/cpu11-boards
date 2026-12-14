@@ -115,6 +115,54 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(st["keys"][2], 1)
         await ws.close()
 
+    async def test_momentary_press_is_released_when_the_client_leaves(self):
+        ws1, _ = await self.connect()
+        ws2, _ = await self.connect()
+        await ws1.send_str(json.dumps({"cmd": "press", "key": 0, "momentary": True}))     # a push button
+        await ws1.send_str(json.dumps({"cmd": "press", "key": 3}))                        # a switch: stays
+        await until(ws2, lambda m: m["type"] == "state" and m["keys"] == [1, 0, 0, 1, 0])
+        await ws1.close()
+        st = await until(ws2, lambda m: m["type"] == "state" and m["keys"][0] == 0)
+        self.assertEqual(st["keys"], [0, 0, 0, 1, 0])
+        self.assertEqual(self.panel.effective(), 8)
+        await ws2.close()
+
+    async def test_a_key_two_clients_hold_is_released_when_the_last_one_leaves(self):
+        ws1, _ = await self.connect()
+        ws2, _ = await self.connect()
+        await ws1.send_str(json.dumps({"cmd": "press", "key": 1, "momentary": True}))
+        await ws2.send_str(json.dumps({"cmd": "press", "key": 1, "momentary": True}))
+        await until(ws2, lambda m: m["type"] == "state" and m["keys"][1] == 1)
+        await asyncio.sleep(0.2)
+        await ws1.close()
+        await asyncio.sleep(0.5)
+        self.assertEqual(self.panel.effective(), 2, "client 2 still holds it")
+        await ws2.close()
+        deadline = time.time() + 3
+        while self.panel.effective() and time.time() < deadline:
+            await asyncio.sleep(0.1)
+        self.assertEqual(self.panel.effective(), 0)
+
+    async def test_release_by_the_client_ends_the_ownership(self):
+        ws, _ = await self.connect()
+        await ws.send_str(json.dumps({"cmd": "press", "key": 2, "momentary": True}))
+        await until(ws, lambda m: m["type"] == "state" and m["keys"][2] == 1)
+        await ws.send_str(json.dumps({"cmd": "release", "key": 2}))
+        await until(ws, lambda m: m["type"] == "state" and m["keys"][2] == 0)
+        await ws.send_str(json.dumps({"cmd": "press", "key": 2}))                         # now a switch press
+        await until(ws, lambda m: m["type"] == "state" and m["keys"][2] == 1)
+        await ws.close()
+        await asyncio.sleep(0.5)
+        self.assertEqual(self.panel.effective(), 4, "the release removed the momentary mark, the later press stays")
+
+    async def test_momentary_must_be_a_boolean(self):
+        ws, _ = await self.connect()
+        await ws.send_str(json.dumps({"cmd": "press", "key": 1, "momentary": "yes"}))
+        err = await until(ws, lambda m: m["type"] == "error")
+        self.assertIn("momentary", err["message"])
+        self.assertEqual(self.panel.effective(), 0)
+        await ws.close()
+
     async def test_keys_mask(self):
         ws, _ = await self.connect()
         await ws.send_str(json.dumps({"cmd": "keys", "mask": 0b10110}))
@@ -163,6 +211,17 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
         self.panel.thread.join(1)
         await until(ws, lambda m: m["type"] == "state" and m["link"] is False, timeout=4)
         await ws.close()
+
+    async def test_loopback_is_served_on_ipv4_and_ipv6(self):
+        try:
+            probe = socket.socket(socket.AF_INET6)
+            probe.bind(("::1", 0))
+            probe.close()
+        except OSError:
+            self.skipTest("no IPv6 loopback on this machine")
+        for base in ("http://127.0.0.1:%d" % self.port, "http://[::1]:%d" % self.port):
+            async with self.session.get(base + "/api/state") as r:
+                self.assertEqual(r.status, 200, base)
 
     async def test_a_client_that_leaves_does_not_hurt(self):
         ws1, _ = await self.connect()
@@ -224,6 +283,24 @@ class CommandLineTest(unittest.IsolatedAsyncioTestCase):
             panel.thread.join(1)
             os.close(master)
             os.close(slave)
+
+
+@unittest.skipUnless(HAVE_AIOHTTP, "aiohttp is not installed")
+class BusyPortTest(unittest.TestCase):
+    def test_a_busy_port_gives_a_message_not_a_traceback(self):
+        import subprocess
+        busy = socket.socket()
+        busy.bind(("127.0.0.1", 0))
+        busy.listen(1)
+        port = busy.getsockname()[1]
+        try:
+            r = subprocess.run([sys.executable, os.path.join(HERE, "cpu11_panel.py"), "serve", "--demo", "qa7",
+                                "--port", str(port)], capture_output=True, text=True, timeout=30)
+        finally:
+            busy.close()
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("cannot listen on 127.0.0.1:%d" % port, r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
 
 
 if __name__ == "__main__":

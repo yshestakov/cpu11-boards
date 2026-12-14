@@ -69,6 +69,10 @@ filesets:
     files: [tb/wb_soc_mux_tb.v]
     file_type: verilogSource
 
+  tb_echo:
+    files: [tb/wb_soc_echo_tb.v]
+    file_type: verilogSource
+
   testmem_vm2:
     files:
       - tst/vm2.mem: {file_type: user, copyto: test.mem}
@@ -322,6 +326,28 @@ targets:
     flags: {cpu_vm2: true}
     toplevel: wb_soc_mux_tb
     parameters: [WB_SOC_CPU=cpu_adapt_vm2]
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  sim_echo_t11:
+    description: Simulate the t11 SoC with the console on wb_uart_mux and type bursts of characters, report a stall of the echo
+    default_tool: icarus
+    filesets: [rtl, tb_echo, testmem_t11]
+    flags: {cpu_t11: true}
+    toplevel: wb_soc_echo_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_t11, WB_SOC_T11=true, WB_SOC_START=5]
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  sim_echo_t11_tick:
+    description: sim_echo_t11 with the system timer tick of 200 us (many more timer interrupts)
+    default_tool: icarus
+    filesets: [rtl, tb_echo, testmem_t11]
+    flags: {cpu_t11: true}
+    toplevel: wb_soc_echo_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_t11, WB_SOC_T11=true, WB_SOC_TICK200=true, WB_SOC_START=5]
     tools:
       icarus:
         iverilog_options: [-g2005]

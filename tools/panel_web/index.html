@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en" data-bs-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>cpu11 panel</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
+        integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
+  <style>
+    .led { width: 1.9rem; height: 1.9rem; border-radius: 50%; margin: 0 auto .15rem;
+           background: var(--bs-tertiary-bg); border: 2px solid var(--bs-border-color); }
+    .led.unknown { border-style: dashed; }
+    .led-green.on  { background: #2ecc71; box-shadow: 0 0 .6rem #2ecc71; border-color: #1e9e56; }
+    .led-red.on    { background: #ff4d4d; box-shadow: 0 0 .6rem #ff4d4d; border-color: #c0392b; }
+    .led-yellow.on { background: #ffd93b; box-shadow: 0 0 .6rem #ffd93b; border-color: #c9a400; }
+    .led-blue.on   { background: #4da3ff; box-shadow: 0 0 .6rem #4da3ff; border-color: #1f6fd1; }
+    .led-orange.on { background: #ff9f43; box-shadow: 0 0 .6rem #ff9f43; border-color: #d1741f; }
+    .led-white.on  { background: #ffffff; box-shadow: 0 0 .6rem #ffffff; border-color: #bbbbbb; }
+    .led-cell, .key-cell { min-width: 3.6rem; }
+    .key-button { min-width: 3.4rem; touch-action: none; user-select: none; }
+    .key-switch { width: 3rem; height: 1.5rem; cursor: pointer; }
+    .key-button.forced, .key-switch.forced { outline: 2px dashed var(--bs-warning); outline-offset: 2px; }
+    .key-forced::after { content: attr(data-note); display: block; font-size: .65rem; color: var(--bs-warning-text-emphasis); }
+  </style>
+</head>
+<body>
+<nav class="navbar bg-body-tertiary border-bottom">
+  <div class="container-fluid gap-2">
+    <span class="navbar-brand mb-0 h1">cpu11 panel <small class="text-body-secondary fs-6" id="board-name"></small></span>
+    <span id="info-badges"></span>
+    <span class="ms-auto d-flex align-items-center gap-2">
+      <span id="link-badge" class="badge text-bg-secondary">connecting</span>
+      <button class="btn btn-sm btn-outline-secondary" id="theme-btn" type="button">theme</button>
+    </span>
+  </div>
+</nav>
+<main class="container py-3">
+  <div id="alert" class="alert alert-danger d-none" role="alert"></div>
+  <div class="card mb-3">
+    <div class="card-header">LEDs</div>
+    <div class="card-body"><div id="leds" class="d-flex flex-wrap gap-2 justify-content-center"></div></div>
+  </div>
+  <div class="card mb-3">
+    <div class="card-header d-flex align-items-center">
+      <span>Keys and switches</span>
+      <button class="btn btn-sm btn-outline-danger ms-auto" id="release-all" type="button">release all</button>
+    </div>
+    <div class="card-body"><div id="keys" class="d-flex flex-wrap gap-3 justify-content-center align-items-start"></div></div>
+  </div>
+  <p class="small text-body-secondary">
+    A push button is held while the mouse button, the finger or the space key is down; a switch stays where you put it.
+    A dashed outline marks a key that is pressed on the board itself: it cannot be released from here.
+  </p>
+</main>
+<script src="panel.js"></script>
+</body>
+</html>

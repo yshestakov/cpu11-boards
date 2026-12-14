@@ -1,0 +1,21 @@
+{
+  "name": "QMTech Artix-7 core board with the QA7 daughter board",
+  "leds": [
+    {"name": "TMR",  "color": "green",  "title": "LED0: system timer enabled"},
+    {"name": "SLOW", "color": "green",  "title": "LED1: slow clock enabled"},
+    {"name": "HALT", "color": "red",    "title": "LED2: external halt"},
+    {"name": "ACLO", "color": "yellow", "title": "LED3: AC low (power sequence)"},
+    {"name": "DCLO", "color": "yellow", "title": "LED4: DC low (power sequence)"},
+    {"name": "RST",  "color": "red",    "title": "LED5: system reset"},
+    {"name": "PWR",  "color": "red",    "title": "LED6: power reset"},
+    {"name": "INT7", "color": "blue",   "title": "LED7: console interrupt request"}
+  ],
+  "keys": [
+    {"name": "SW1", "kind": "push", "title": "daughter board SW1", "warn": "reset"},
+    {"name": "SW2", "kind": "push", "title": "daughter board SW2"},
+    {"name": "SW3", "kind": "push", "title": "daughter board SW3"},
+    {"name": "SW4", "kind": "push", "title": "daughter board SW4"},
+    {"name": "SW5", "kind": "push", "title": "daughter board SW5"},
+    {"name": "RESET", "kind": "push", "title": "core board SW2", "warn": "reset"}
+  ]
+}

@@ -1,0 +1,122 @@
+{
+  "name": "Terasic DE0",
+  "leds": [
+    {
+      "name": "G0",
+      "color": "green",
+      "title": "LEDG0"
+    },
+    {
+      "name": "G1",
+      "color": "green",
+      "title": "LEDG1"
+    },
+    {
+      "name": "G2",
+      "color": "green",
+      "title": "LEDG2"
+    },
+    {
+      "name": "G3",
+      "color": "green",
+      "title": "LEDG3"
+    },
+    {
+      "name": "G4",
+      "color": "green",
+      "title": "LEDG4"
+    },
+    {
+      "name": "G5",
+      "color": "green",
+      "title": "LEDG5"
+    },
+    {
+      "name": "G6",
+      "color": "green",
+      "title": "LEDG6"
+    },
+    {
+      "name": "G7",
+      "color": "green",
+      "title": "LEDG7"
+    },
+    {
+      "name": "G8",
+      "color": "green",
+      "title": "LEDG8"
+    },
+    {
+      "name": "G9",
+      "color": "green",
+      "title": "LEDG9"
+    }
+  ],
+  "keys": [
+    {
+      "name": "SW0",
+      "kind": "slide",
+      "title": "slide switch SW0"
+    },
+    {
+      "name": "SW1",
+      "kind": "slide",
+      "title": "slide switch SW1"
+    },
+    {
+      "name": "SW2",
+      "kind": "slide",
+      "title": "slide switch SW2"
+    },
+    {
+      "name": "SW3",
+      "kind": "slide",
+      "title": "slide switch SW3"
+    },
+    {
+      "name": "SW4",
+      "kind": "slide",
+      "title": "slide switch SW4"
+    },
+    {
+      "name": "SW5",
+      "kind": "slide",
+      "title": "slide switch SW5"
+    },
+    {
+      "name": "SW6",
+      "kind": "slide",
+      "title": "slide switch SW6"
+    },
+    {
+      "name": "SW7",
+      "kind": "slide",
+      "title": "slide switch SW7"
+    },
+    {
+      "name": "SW8",
+      "kind": "slide",
+      "title": "slide switch SW8"
+    },
+    {
+      "name": "SW9",
+      "kind": "slide",
+      "title": "slide switch SW9"
+    },
+    {
+      "name": "BTN0",
+      "kind": "push",
+      "title": "push button BUTTON0"
+    },
+    {
+      "name": "BTN1",
+      "kind": "push",
+      "title": "push button BUTTON1"
+    },
+    {
+      "name": "BTN2",
+      "kind": "push",
+      "title": "push button BUTTON2"
+    }
+  ]
+}

@@ -27,7 +27,7 @@ been run on the real board (link, resets, console, the PDP-11 test program). Oth
 | `wb_timer` | **skeleton** | the old SoCs have no separate timer, the tick comes from `wb_rst` |
 | `wb_soc` | written, vm2 only | `MUX = 0` serial console, `MUX = 1` console over the link (simulated: banner, typed `0`, warm reset over the link) |
 | `tools/cpu11_mux.py` | written | host side, tested against a model and the Verilog bench |
-| `boards/qa7` | `vm2_mux`, `vm3_mux` and `am4_mux` built and **tested on the board**; `vm2_boot`, `vm3_boot` and `am4_boot` (bootstrap loader + reader) **tested on the board**, `vm2_mux_100` (100 MHz, 31 ps of slack) **tested on the board** (link test, 1 MB echo, 100 digits of PI) | `vm2_mux`: timing met at 95 MHz (the core board SW2 reset button confirmed by a press, the daughter board SW1 not tried); link, resets, console and PI program checked on hardware, see [board-qa7.md](board-qa7.md) |
+| `boards/qa7` | `vm2_mux`, `vm3_mux` and `am4_mux` built and **tested on the board**; `f11_mux`, `f11_boot`, `t11_mux`, `t11_boot` built and **tested on the board** (the t11 does not restart reliably after a reset, see [bootloader.md](bootloader.md)); `vm2_boot`, `vm3_boot` and `am4_boot` (bootstrap loader + reader) **tested on the board**, `vm2_mux_100` (100 MHz, 31 ps of slack) **tested on the board** (link test, 1 MB echo, 100 digits of PI) | `vm2_mux`: timing met at 95 MHz (the core board SW2 reset button confirmed by a press, the daughter board SW1 not tried); link, resets, console and PI program checked on hardware, see [board-qa7.md](board-qa7.md) |
 
 ## Plan
 
@@ -41,7 +41,7 @@ multiplexer with the reset commands, the console channel, the host script.
 Open, in rough order:
 
 1. A DEC absolute loader (or a small one of our own) for `.lda` files; the reader interrupt; the supervisor channel logic.
-2. A QA7 board target for the f11 and the t11 (the old `soc_qa7` of cpu11 has both); the bootstrap loader on the f11 and t11 hardware.
+2. Make the T-11 restart reliable: apply DCLO only when its bus is idle (needs a busy output on `t11_wb` in the cpu11 repository).
 3. More boards (Gowin, Altera); other CPUs on the QA7.
 4. Bus registers for the reset requests and for the start options, run-time configurable reset timing.
 5. Block device emulation: a packet channel with a length and a CRC, a storage backend in the host script (floppy, RL02).

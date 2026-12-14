@@ -124,7 +124,7 @@ to interpret. That loader is not part of this repository: the bootstrap loader r
 reads it), then the absolute loader reads the `.lda` file from the same reader. Writing a small absolute loader is
 a possible next step.
 
-## T-11: restart after a reset can deadlock
+## T-11: restart after a reset can deadlock (also seen on the board)
 
 The pin-level T-11 model can **deadlock in its start sequence when a DCLO catches the CPU in a spinning loop**: the chip
 issues no CAS (data strobe) while its BCLR output is asserted, and after such a restart BCLR is never cleared. It depends
@@ -132,8 +132,15 @@ on the phase in which DCLO arrives: in the pin-level test bench a `BR .` loop de
 fine (the original T-11 test program restarts too). The bootstrap test therefore uses a variant of the test program that ends
 in `WAIT`, which has no bus activity when the reset comes (`boot_test_wait.s`, tape `boot_test_wait.tape`); with the
 `BR .` ending the second load of the t11 never starts. This is a property of the model, the adapter and the SoC are not
-involved (the same happens without them); nothing was done to the CPU. The effect for a user: when a t11 board is reset
-while it runs a tight loop, a second reset may be needed.
+involved (the same happens without them); nothing was done to the CPU.
+
+The cause, from the pin-level test bench: a DCLO that arrives **while the T-11 is in a bus cycle** deadlocks its start sequence (the
+microcode issues a bus cycle before it clears BCLR, and the core issues no CAS while BCLR is asserted); one that arrives while the CPU
+executes internally restarts it. Scanning the DCLO arrival time against a `BR .` loop (a bus cycle every 12 clocks) gave 6 stuck
+phases out of every 12. On the QA7 board: 7 of 12 resets failed with the `BR .`-ending boot test program, none with the
+`WAIT`-ending one (a CPU that waits makes no bus cycles), and about one reset in ten with the t11 test program (`tools/board_link_test.py
+--program t11` repeats a reset and reports the attempts). A user of the t11 board sees a dead CPU after a reset that is cured by another
+reset. A fix would apply DCLO only while the CPU's bus is idle (the wrapper `t11_wb` has no output for that yet); it is not done.
 
 ## Verification
 

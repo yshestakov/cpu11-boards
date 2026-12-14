@@ -42,6 +42,39 @@ board, that is no restriction. The WebUI should show the **effective** state (`k
 hardware" when `keys` is 1 and `virtual` is false. If forcing a switch off is ever needed, it takes a protocol
 extension (an override mask: a key whose virtual value replaces the physical one), not a change of the host.
 
+## WebUI (`tools/panel_web`)
+
+A single static page served by `cpu11_panel.py serve`: `index.html`, `panel.js` (plain JavaScript, no build step) and
+Bootstrap 5.3 CSS from the jsDelivr CDN with an integrity hash (the page needs internet access for the styling only; the
+LEDs and keys work without it, unstyled). The page connects to `/ws` and reconnects with backoff.
+
+- The badges at the top show the board, CPU and clock from INFO and the state of the connection (server, board).
+- **LEDs** are round indicators, highest number first, with names and colours from the board file.
+- A **push button** is held while the mouse button, the finger or the space/enter key is down (sent as a momentary
+  press); a **slide switch** is a Bootstrap switch that stays where it is put. A key that is pressed on the board itself
+  (the key is 1 but the server does not hold it) gets a dashed outline and the note "pressed on the board": it cannot be
+  released from the page. "release all" releases every virtual key; the page also releases its held buttons when the
+  window loses focus, is hidden or closed.
+- **Board files** `boards/<board>.json` (chosen by the board ID of INFO: `qa7`, `de0`) give the names, colours, titles,
+  the `kind` of every key (`push` or `slide`) and a `warn` text for the reset keys; a labels file of the server can
+  override names and kinds. Without a file every LED and key gets a generic name and the keys are push buttons. The
+  number of LEDs and keys always comes from the board, never from the file.
+- Light/dark/auto theme (kept in the browser).
+
+**`ERR_CONNECTION_REFUSED` in the browser** almost always means that the browser runs on another machine than the
+server: the server listens on 127.0.0.1 only (no authentication), and 127.0.0.1 of the browser's machine is not the server.
+Use an ssh tunnel (`ssh -L 8080:localhost:8080 <server host>`, then open `http://localhost:8080/`), or `--host <address>`
+knowing that anybody who can reach that address can press the keys, the reset buttons included. The server prints the
+tunnel command at start; a busy port gives a message and the exit code 1 (`--port` chooses another).
+
+To try it without a board: `cpu11_panel.py serve --demo qa7` (or `de0`) simulates the board (a walking LED, the reset
+keys of the QA7 light the reset LEDs) and serves the page at `http://127.0.0.1:8080/`.
+
+Tested: the page logic in an embedded JavaScript engine (`tools/test_panel_web.py`), the page against the script (every
+element the script looks up exists, pinned CDN link with integrity hash), the board files, the server (static files, no
+path traversal). **The DOM part of `panel.js` (building the elements, the pointer events) has not been run in a browser
+by me**: look at it with `--demo` first.
+
 ## In the SoC and on the QA7
 
 `wb_soc` with `MUX = 1` and `PANEL = 1` puts `wb_panel` on channel 3 (`N_CH = 4`). The LEDs are the 8 `leds` of the
@@ -154,7 +187,8 @@ not answer the periodic request. Errors: `{"type": "error", "message": "..."}`. 
 
 | Message | Effect |
 |---------|--------|
-| `{"cmd": "press", "key": 3}` | hold key 3 |
+| `{"cmd": "press", "key": 3}` | hold key 3 (a switch: it stays pressed after the client leaves) |
+| `{"cmd": "press", "key": 3, "momentary": true}` | hold key 3 as a push button: the server releases it when this client disconnects or releases it (a closed browser tab must not hold the reset) |
 | `{"cmd": "release", "key": 3}` / `{"cmd": "release"}` | release key 3 / all virtual keys |
 | `{"cmd": "tap", "key": 3, "ms": 200}` | press and release after `ms` (1..5000), other held keys stay |
 | `{"cmd": "keys", "mask": 5}` | set all virtual keys |
@@ -169,6 +203,7 @@ shows as released in a report) it sends them again.
 |-------|---------|--------|
 | QA7 board, `vm2_mux` at 95 MHz, bridge with 4 channels | `cpu11_panel.py info/show/tap/hold/keys/release`, `serve` with a WebSocket client, `board_link_test.py` | INFO correct (qa7, vm2, 95 MHz, 8 LEDs, 6 keys); a tap of key 0 (SW1) and of key 5 (SW2) resets the PDP-11 (reset LEDs lit, banner again); virtual keys held and released; out-of-range key refused; the link test passes with the panel active (console, ESC, resets, echo) |
 | SoC with the panel (vm2, `sim_vm2_panel`): INFO, LED nibbles equal the SoC LEDs, virtual key 0 resets the PDP-11 and is reported | `fusesoc run --target=sim_vm2_panel yshestakov:wb:wb_soc` | 16 checks OK |
+| WebUI: page logic (quickjs), board files, page against script, served files; momentary release in the server | `.venv/bin/python -m unittest tools/test_panel_web.py tools/test_panel_server.py` | 47 tests OK; 7 of 7 mutations of the page logic and 4 of 4 of the momentary release caught; DOM glue not run in a browser |
 | controller, two sizes (8/5 and 15/10) against a host model | `fusesoc run --target=sim yshestakov:wb:wb_panel` | PASS; 10 of 12 mutations caught, the other two have no observable effect |
 | web server: real aiohttp server and WebSocket clients against the model of the panel, the `serve` command | `.venv/bin/python -m unittest tools/test_panel_server.py` | 21 tests OK; 9 of 9 mutations caught |
 | host software: codec, client and CLI against a model of the panel (PTY), cross check with the RTL bytes | `CPU11_PANEL_SIM_DIR=<sim_dump-icarus dir> .venv/bin/python -m unittest tools/test_panel_proto.py` | 29 tests OK; 10 of 10 mutations of the Python caught |

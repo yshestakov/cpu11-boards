@@ -30,6 +30,18 @@ been run on the real board (link, resets, console, the PDP-11 test program). Oth
 | `tools/cpu11_mux.py` | written | host side, tested against a model and the Verilog bench |
 | `boards/qa7` | `vm2_mux`, `vm3_mux` and `am4_mux` built and **tested on the board**; `f11_mux`, `f11_boot`, `t11_mux`, `t11_boot` built and **tested on the board** (the t11 does not restart reliably after a reset, see [bootloader.md](bootloader.md)); `vm2_boot`, `vm3_boot` and `am4_boot` (bootstrap loader + reader) **tested on the board**, `vm2_mux_100` (100 MHz, 31 ps of slack) **tested on the board** (link test, 1 MB echo, 100 digits of PI) | `vm2_mux`: timing met at 95 MHz (the core board SW2 reset button confirmed by a press, the daughter board SW1 not tried); link, resets, console and PI program checked on hardware, see [board-qa7.md](board-qa7.md) |
 
+## T-11 console stall (found with the 200 us timer tick, fixed in `t11_wb`)
+
+With a timer tick of 200 us the T-11 test program stopped printing after 28 characters (the board did the same about once
+in a thousand characters with the normal 20 ms tick). Cause: the T-11 runs the interrupt acknowledge cycle (SEL = 10) for
+every interrupt, also for a request with the internal vector (the timer), and `t11_wb` gave the vector strobe to the VIC
+every time. If the UART transmitter requested an interrupt while the CPU had already latched the timer request, the VIC
+acknowledged (and cleared) the UART request in a cycle that was not for it; the UART request is edge triggered, so nothing
+raised it again. Fix in `t11/hdl/wbc/rtl/t11_wb.v`: `wbi_stb_o` is given only if the core latched an external vector
+request (`t11_virq` sampled while the core's PI output is high, which matched the core's own latch registers in all
+10412 latches of a run). Checked in simulation: the 200 us configuration runs (40 rounds of the echo test), `sim_t11` is
+identical to the old SoC, `sim_boot_t11` passes. Not yet rebuilt and tried on the board.
+
 ## Plan
 
 The owner's goal is a **supervisor CPU** next to the PDP-11 SoC: it controls the reset and the PLL

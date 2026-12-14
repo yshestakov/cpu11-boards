@@ -17,7 +17,8 @@ module wb_panel_unit #(
    parameter N_OUT = 8,
    parameter N_IN  = 5,
    parameter CPU   = 0,
-   parameter PLL   = 0
+   parameter PLL   = 0,
+   parameter BOARD = 0
 )(
    input        clk,
    output reg   done,
@@ -30,6 +31,7 @@ localparam NNI     = (N_IN + 3) / 4;
 localparam [3:0] NIN4  = N_IN;
 localparam [3:0] CPU4  = CPU;
 localparam [3:0] PLLA  = (PLL >= 50) ? ((PLL - 50) / 5) : 0;
+localparam [3:0] BRD4  = BOARD;
 
 reg              rst = 1;
 reg  [N_OUT-1:0] out_i;
@@ -44,7 +46,7 @@ reg              stall = 0;
 reg  [3:0]       div = 0;
 wire             tx_ready = stall ? div[1] : 1'b1;
 
-wb_panel #(.N_OUT(N_OUT), .N_IN(N_IN), .CPU_ID(CPU), .PLL_MHZ(PLL), .GAP_CLKS(GAP), .REFRESH_CLKS(REFRESH)) dut
+wb_panel #(.N_OUT(N_OUT), .N_IN(N_IN), .CPU_ID(CPU), .PLL_MHZ(PLL), .BOARD_ID(BOARD), .GAP_CLKS(GAP), .REFRESH_CLKS(REFRESH)) dut
 (
    .clk(clk), .rst(rst), .out_i(out_i), .in_i(in_i), .in_o(in_o),
    .rx_data_i(rx_data), .rx_valid_i(rx_valid), .rx_ready_o(rx_ready),
@@ -219,14 +221,16 @@ begin
    // 6. INFO, report on request, refresh
    host(8'h81);
    repeat (100) @(posedge clk);
-   expect_n(2 + ((CPU != 0) ? 1 : 0) + ((PLL >= 50) ? 1 : 0), "INFO bytes");
+   expect_n(2 + ((CPU != 0) ? 1 : 0) + ((PLL >= 50) ? 1 : 0) + ((BOARD != 0) ? 1 : 0), "INFO bytes");
    if (!info_seen[1] || info_val[1] !== N_OUT) fail("LED count");
    if (!info_seen[2] || info_val[2] !== N_IN)  fail("KEY count");
    if (CPU != 0 && (!info_seen[4] || info_val[4] !== CPU)) fail("CPU id");
    if (CPU == 0 && info_seen[4]) fail("CPU id sent although unknown");
    if (PLL >= 50 && (!info_seen[5] || info_val[5] !== PLLA)) fail("PLL id");
    if (PLL < 50 && info_seen[5]) fail("PLL id sent although unknown");
-   last_info = (PLL >= 50) ? {1'b1, 3'd5, PLLA} : ((CPU != 0) ? {1'b1, 3'd4, CPU4} : {1'b1, 3'd2, NIN4});
+   if (BOARD != 0 && (!info_seen[6] || info_val[6] !== BOARD)) fail("board id");
+   if (BOARD == 0 && info_seen[6]) fail("board id sent although unknown");
+   last_info = (BOARD != 0) ? {1'b1, 3'd6, BRD4} : (PLL >= 50) ? {1'b1, 3'd5, PLLA} : ((CPU != 0) ? {1'b1, 3'd4, CPU4} : {1'b1, 3'd2, NIN4});
    expect_last(last_info, "INFO ends with the last item");
 
    for (j = 0; j < 8; j = j + 1) slot_n[j] = 0;
@@ -255,8 +259,8 @@ reg clk = 0;
 initial forever #5 clk = ~clk;
 wire d0, d1;
 wire [31:0] e0, e1;
-wb_panel_unit #(.N_OUT(8),  .N_IN(5),  .CPU(2), .PLL(95)) u0 (.clk(clk), .done(d0), .errors(e0));
-wb_panel_unit #(.N_OUT(15), .N_IN(10), .CPU(0), .PLL(0))  u1 (.clk(clk), .done(d1), .errors(e1));
+wb_panel_unit #(.N_OUT(8),  .N_IN(5),  .CPU(2), .PLL(95), .BOARD(1)) u0 (.clk(clk), .done(d0), .errors(e0));
+wb_panel_unit #(.N_OUT(15), .N_IN(10), .CPU(0), .PLL(0), .BOARD(0))  u1 (.clk(clk), .done(d1), .errors(e1));
 initial
 begin
    #50000000;

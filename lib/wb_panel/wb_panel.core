@@ -13,6 +13,11 @@ filesets:
       - tb/wb_panel_tb.v
     file_type: verilogSource
 
+  tb_dump:
+    files:
+      - tb/wb_panel_dump_tb.v
+    file_type: verilogSource
+
 targets:
   default: &default
     filesets: [rtl]
@@ -31,6 +36,15 @@ targets:
     default_tool: icarus
     filesets: [rtl, tb]
     toplevel: wb_panel_tb
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  sim_dump:
+    description: Scripted run that writes the bytes of both directions (tools/test_panel_proto.py checks the host software against them)
+    default_tool: icarus
+    filesets: [rtl, tb_dump]
+    toplevel: wb_panel_dump_tb
     tools:
       icarus:
         iverilog_options: [-g2005]

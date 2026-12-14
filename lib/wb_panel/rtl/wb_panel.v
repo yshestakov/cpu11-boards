@@ -24,6 +24,7 @@
 //                                3  reserved (display)
 //                                4  CPU ID: 1 vm1, 2 vm2, 3 vm3, 4 lsi, 5 t11, 6 f11, 7 am4 (not sent if 0)
 //                                5  PLL: (frequency in MHz - 50) / 5, 50..125 MHz (not sent below 50 MHz)
+//                                6  board ID: 1 qa7 (not sent if 0)
 //                 reserved opcodes and arguments are ignored
 //   All nibbles are also reported after the reset and every REFRESH_CLKS clocks (0 = never).
 //
@@ -35,6 +36,7 @@ module wb_panel #(
    parameter N_IN         = 5,          // keys, 1..15
    parameter CPU_ID       = 0,          // see above, 0 - unknown
    parameter PLL_MHZ      = 0,          // system clock, MHz, 0 - unknown
+   parameter BOARD_ID     = 0,          // see above, 0 - unknown
    parameter GAP_CLKS     = 100000,     // minimum time between two change bytes
    parameter REFRESH_CLKS = 0           // periodic report of everything, 0 - off
 )(
@@ -62,6 +64,7 @@ end
 localparam [3:0] NOUT4 = N_OUT;
 localparam [3:0] NIN4  = N_IN;
 localparam [3:0] CPU4  = CPU_ID;
+localparam [3:0] BOARD4 = BOARD_ID;
 localparam [3:0] PLL_ARG = (PLL_MHZ >= 50) ? ((PLL_MHZ - 50) / 5) : 4'd0;
 
 wire [15:0] out_w = out_i;
@@ -117,7 +120,7 @@ end
 // Transmitter: one byte at a time. INFO bytes first, then the nibbles: a round robin scan over the 8 slots
 // {class, nibble}, a slot is sent when it was asked for (force) or when it changed (rate limited).
 //
-reg  [3:0]   info_pend;                  // LEDs, KEYs, CPU, PLL still to be sent
+reg  [4:0]   info_pend;                  // LEDs, KEYs, CPU, PLL, board still to be sent
 reg  [7:0]   force_s;                    // slots to send in any case
 reg  [3:0]   sent [0:7];                 // what the host knows
 reg  [2:0]   ptr;                        // scanned slot
@@ -134,8 +137,8 @@ wire         gap_ok = (gap_cnt == 32'd0);
 wire         s_go  = s_ex & (force_s[ptr] | (s_chg & gap_ok));
 wire         ref_hit = (REFRESH_CLKS != 0) & (ref_cnt == 32'd0);
 
-wire         info_go = ~busy & (info_pend != 4'd0);
-wire         scan_go = ~busy & (info_pend == 4'd0) & s_go & ~req_all & ~ref_hit;   // not in the cycle that sets force_s
+wire         info_go = ~busy & (info_pend != 5'd0);
+wire         scan_go = ~busy & (info_pend == 5'd0) & s_go & ~req_all & ~ref_hit;   // not in the cycle that sets force_s
 
 wire         all_taken  = req_all;
 wire         info_taken = req_info;
@@ -145,7 +148,7 @@ always @(posedge clk or posedge rst)
 begin
    if (rst)
    begin
-      info_pend <= 4'd0;
+      info_pend <= 5'd0;
       force_s   <= 8'hFF;
       for (i = 0; i < 8; i = i + 1) sent[i] <= 4'd0;
       ptr       <= 3'd0;
@@ -164,7 +167,7 @@ begin
       if (all_taken | ref_hit)
          force_s <= 8'hFF;
       if (info_taken)
-         info_pend <= {PLL_MHZ >= 50, CPU_ID != 0, N_IN > 0, N_OUT > 0};
+         info_pend <= {BOARD_ID != 0, PLL_MHZ >= 50, CPU_ID != 0, N_IN > 0, N_OUT > 0};
 
       if (busy)
       begin
@@ -190,10 +193,15 @@ begin
                tx_byte <= {1'b1, 3'd4, CPU4};
                info_pend[2] <= 1'b0;
             end
-            else
+            else if (info_pend[3])
             begin
                tx_byte <= {1'b1, 3'd5, PLL_ARG};
                info_pend[3] <= 1'b0;
+            end
+            else
+            begin
+               tx_byte <= {1'b1, 3'd6, BOARD4};
+               info_pend[4] <= 1'b0;
             end
          end
          else
@@ -208,7 +216,7 @@ begin
                ptr          <= ptr + 1'b1;
             end
             else
-               if (info_pend == 4'd0)
+               if (info_pend == 5'd0)
                   ptr <= ptr + 1'b1;
    end
 end

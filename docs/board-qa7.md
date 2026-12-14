@@ -88,6 +88,25 @@ Tested on the board on 2026-12-14: each bitstream was loaded in turn and the lin
 reset button, the bootstrap loader on these two (simulation only), the old vm3 debug register at 177710 (not implemented),
 temperature or hours of running.
 
+## Targets `vm3_boot` and `am4_boot` (bootstrap loader on the other CPUs)
+
+The bootstrap loader and the PC11 reader on channel 1 for the vm3 and the am4, as `vm2_boot` for the vm2 (see below): the
+RAM image `boot_vm3.mem` / `boot_am4.mem`, `QA7_READER = 1`. The vm3 uses the 32 KB layout (loader at 077744, tape
+`lib/soc/tst/boot_test32.tape`), the am4 the 16 KB one (`boot_test.tape`); both start through the vector 24.
+
+| | `vm3_boot` | `am4_boot` |
+|---|---|---|
+| Clock, link | 75 MHz, divisor 81 | 85 MHz, divisor 92 |
+| Timing (Vivado 2023.2) | met: setup **+0.612 ns**, hold **+0.012 ns**, 0 failing of 4548 | met: setup **+0.288 ns**, hold **+0.049 ns**, 0 failing of 2232 |
+| Resources | 2818 LUTs | 906 LUTs |
+| Image | `test.mem` starts with `7FE4 00E0` (PC 077744) | `mc.rom`, `test.mem` starts with `3FE4 00E0` (PC 037744) |
+| `tools/board_boot_test.py` | **passed** | **passed** |
+| 10 loads in a row | all passed | all passed |
+| two different tapes loaded alternately by resets | passed (second, first, second) | passed (second, first, second) |
+
+Tested on the board on 2026-12-14. The channel 2 echo still worked with the am4 image (256 byte values). Not tested: the
+display registers and LEDs, SW2, long runs. The hold slack of `vm3_boot` is small (12 ps), it is met.
+
 ## Target `vm2_boot` (bootstrap loader and paper tape reader)
 
 The same 95 MHz SoC with `READER = 1` and the RAM image `lib/soc/tst/boot_vm2.mem` instead of the PI program: the

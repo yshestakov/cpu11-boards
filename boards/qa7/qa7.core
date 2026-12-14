@@ -69,6 +69,20 @@ targets:
     flags: {cpu_am4: true, image_am4: true}
     parameters: [WB_SOC_CPU=cpu_adapt_am4, QA7_PLL=qa7_pll85, CONFIG_PLL_85=true, QA7_SYS_CLOCK=85000000, QA7_LINK_BAUD=921600, 'M4_FILE_MICROM="mc.rom"']
 
+  # vm3 and am4 with the bootstrap loader image and the PC11 reader on channel 1 (see vm2_boot);
+  # the vm3 loader is at the top of 32 KB: serve lib/soc/tst/boot_test32.tape, the am4 one boot_test.tape
+  vm3_boot:
+    <<: *default
+    description: VM3 SoC at 75 MHz, bootstrap loader image (32 KB layout), PC11 reader on channel 1
+    flags: {cpu_vm3: true, image_boot_vm3: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm3, QA7_PLL=qa7_pll75, CONFIG_PLL_75=true, QA7_SYS_CLOCK=75000000, QA7_LINK_BAUD=925000, QA7_MEM_AW=14, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=1, QA7_READER=1]
+
+  am4_boot:
+    <<: *default
+    description: AM4 SoC at 85 MHz, bootstrap loader image, PC11 reader on channel 1
+    flags: {cpu_am4: true, image_boot_am4: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_am4, QA7_PLL=qa7_pll85, CONFIG_PLL_85=true, QA7_SYS_CLOCK=85000000, QA7_LINK_BAUD=921600, QA7_READER=1, 'M4_FILE_MICROM="mc.rom"']
+
   # the same at 100 MHz; QA7_LINK_BAUD 925000: 100 MHz / 925000 = 108.1, floor 108, the real rate is 925926 baud, 0.47 % fast
   vm2_mux_100:
     <<: *default

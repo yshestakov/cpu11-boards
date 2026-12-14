@@ -92,6 +92,15 @@ filesets:
     files:
       - tst/boot_vm2.mem: {file_type: mem, copyto: test.mem}
 
+  # PI test images for board builds of the other CPUs (flags image_vm3, image_am4)
+  image_vm3:
+    files:
+      - tst/vm3.mem: {file_type: mem, copyto: test.mem}
+
+  image_am4:
+    files:
+      - tst/am4.mem: {file_type: mem, copyto: test.mem}
+
   # the same image for a board build (flag image_vm2): Vivado reads it with $readmemh as a memory file
   image_vm2:
     files:
@@ -100,7 +109,7 @@ filesets:
 targets:
   default:
     filesets: [rtl]
-    filesets_append: ["image_vm2? (image_vm2)", "image_boot_vm2? (image_boot_vm2)"]
+    filesets_append: ["image_vm2? (image_vm2)", "image_boot_vm2? (image_boot_vm2)", "image_vm3? (image_vm3)", "image_am4? (image_am4)"]
     toplevel: wb_soc
     parameters: [WB_SOC_CPU]
 

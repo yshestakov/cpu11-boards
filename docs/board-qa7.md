@@ -65,6 +65,29 @@ flowchart LR
 - **Timer:** `ena_timer = 1` as in the simulation. The original qa7 top had it at 0.
 - **Not connected:** DDR3 and SDRAM, SPI flash, SD card, VGA, I2C, the other GPIO. The RAM is 16 KB of block RAM.
 
+## Targets `vm3_mux` and `am4_mux` (other CPUs)
+
+The same SoC and link with the PI test program, for two more CPUs. The board top takes the RAM size and the position of
+the display registers per CPU (macros `QA7_MEM_AW`, `QA7_GPIO_ADDR`, `QA7_GPIO_AMASK`, `QA7_GPIO_SEL`), the board images
+come from the flags `image_vm3` and `image_am4`.
+
+| | `vm3_mux` | `am4_mux` |
+|---|---|---|
+| Clock | 75 MHz (`qa7_pll75`), as the old `soc_qa7` | 85 MHz (`qa7_pll85`), as the old `soc_qa7` |
+| RAM | 32 KB (`MEM_AW = 14`), display registers at 177714, select bit 1 | 16 KB, display registers at 177700 |
+| Link | divisor 81 (`QA7_LINK_BAUD` 925000), 925926 baud, +0.47 % | divisor 92 (921600), 923913 baud, +0.25 % |
+| Timing (Vivado 2023.2) | met: setup **+0.679 ns**, hold **+0.047 ns**, 0 failing of 4334 | met: setup **+0.465 ns**, hold **+0.072 ns**, 0 failing of 2004 |
+| Resources | 2765 LUTs (13.3 %), 1785 registers | 839 LUTs (4.0 %), 548 registers |
+| Image / ROM | `test.mem` read in synthesis | `mc.rom` (microcode) and `test.mem` read in synthesis |
+| `tools/board_link_test.py` | **all nine checks passed** | **all nine checks passed** |
+| 1,000,000 random bytes through the channel 2 echo | no bad chunk (21.1 s) | no bad chunk (21.3 s) |
+| 100 digits of PI calculated by the CPU | correct (1.2 s) | correct (1.2 s) |
+
+Tested on the board on 2026-12-14: each bitstream was loaded in turn and the link test run. The am4 console shows its own banner
+(`AM4 cpu, 16K`), the vm3 one has none. The 50 Hz timer counted in both. Not tested: the display registers and LEDs, the SW2
+reset button, the bootstrap loader on these two (simulation only), the old vm3 debug register at 177710 (not implemented),
+temperature or hours of running.
+
 ## Target `vm2_boot` (bootstrap loader and paper tape reader)
 
 The same 95 MHz SoC with `READER = 1` and the RAM image `lib/soc/tst/boot_vm2.mem` instead of the PI program: the

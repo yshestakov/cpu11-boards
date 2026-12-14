@@ -11,7 +11,8 @@
 //                                                 ch1  paper tape reader (QA7_READER = 1) or discarded
 //                                                 ch2  supervisor console, echo (bring-up test)
 //
-// Macros (set by qa7.core): QA7_PLL (module name of the PLL from xpll.v),
+// Macros (set by qa7.core): QA7_MEM_AW, QA7_GPIO_ADDR, QA7_GPIO_AMASK, QA7_GPIO_SEL (RAM size and the
+// position of the display registers, per CPU), QA7_PLL (module name of the PLL from xpll.v),
 // QA7_SYS_CLOCK (its frequency, Hz), QA7_LINK_BAUD (see below), QA7_READER (1 - channel 1 is the
 // PC11 paper tape reader at 177550, for the bootstrap loader; 0 or not defined - channel 1 discards).
 //
@@ -23,6 +24,18 @@
 //
 `ifndef QA7_READER
 `define QA7_READER 0
+`endif
+`ifndef QA7_MEM_AW
+`define QA7_MEM_AW 13               // RAM size, address width in words: 13 - 16 KB, 14 - 32 KB (vm3, f11)
+`endif
+`ifndef QA7_GPIO_ADDR
+`define QA7_GPIO_ADDR 4194240       // display registers: 22'o17777700 (decimal, for a Vivado define)
+`endif
+`ifndef QA7_GPIO_AMASK
+`define QA7_GPIO_AMASK 4194288      // 22'o17777760
+`endif
+`ifndef QA7_GPIO_SEL
+`define QA7_GPIO_SEL 0              // address bit that selects display register 1
 `endif
 
 module qa7_top
@@ -95,6 +108,10 @@ wb_soc #(
    .BAUD_RATE(115200),
    .MUX(1),
    .READER(`QA7_READER),
+   .MEM_AW(`QA7_MEM_AW),
+   .GPIO_ADDR(`QA7_GPIO_ADDR),
+   .GPIO_AMASK(`QA7_GPIO_AMASK),
+   .GPIO_SEL(`QA7_GPIO_SEL),
    .LINK_BAUD(`QA7_LINK_BAUD)
 ) soc
 (

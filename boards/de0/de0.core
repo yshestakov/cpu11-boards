@@ -1,0 +1,113 @@
+CAPI=2:
+name: yshestakov:boards:de0:0.1.0
+description: Terasic DE0 board (Cyclone III EP3C16) with the wb_soc PDP-11 SoC, the console and the panel over wb_uart_mux on the RS-232 port
+
+# Top: rtl/de0_top.v (the port names of xen/de0 of cpu11, only the ports it uses), PLLs: rtl/de0_pll.v (the PLL modules of
+# xen/de0/rtl/de0_alib.v of cpu11, unchanged), pins and fitter options: syn/de0_pins.tcl (the lines of xen/de0/syn/de0.qsf
+# for these ports). Quartus is required for the synthesis targets:
+#
+#   fusesoc --config fusesoc.conf run --build-root <dir> --target=vm2_mux yshestakov:boards:de0
+#
+# Quartus is NOT installed on the development machine yet: the targets were checked with --setup (project files),
+# and the top was simulated with a stand-in PLL (target sim_vm2), never compiled by Quartus and never on the board.
+#
+# The link to the host is the RS-232 connector of the board at 460800 baud (the level shifter of the board is specified to
+# 460 kbit/s), the host needs a USB-RS232 adapter. See docs/board-de0.md. The memory image is read with $readmemh from the
+# project directory (the file is copied there, FuseSoC reports it as a file of an unknown type for Quartus).
+
+filesets:
+  rtl:
+    files:
+      - rtl/de0_top.v
+    file_type: verilogSource
+    depend: ["yshestakov:wb:wb_soc"]
+
+  pll:
+    files:
+      - rtl/de0_pll.v
+    file_type: verilogSource
+
+  constraints:
+    files:
+      - syn/de0_pins.tcl: {file_type: tclSource}
+      - syn/de0.sdc: {file_type: SDC}
+
+  # simulation only: stand-in PLLs and the test bench of the whole top
+  pll_model:
+    files:
+      - tb/de0_pll_model.v
+    file_type: verilogSource
+
+  tb:
+    files:
+      - tb/de0_tb.v
+    file_type: verilogSource
+
+targets:
+  default: &default
+    filesets: [rtl, pll, constraints]
+    default_tool: quartus
+    toplevel: de0
+    tools:
+      quartus:
+        family: Cyclone III
+        device: EP3C16F484C6
+
+  # vm2 at 100 MHz (the clock of the original DE0 target, not verified by a Quartus run)
+  vm2_mux:
+    <<: *default
+    description: VM2 SoC at 100 MHz, console and panel over the RS-232 link
+    flags: {cpu_vm2: true, image_vm2: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, DE0_CPU_ID=2, DE0_PLL=de0_pll100, DE0_SYS_CLOCK=100000000, DE0_LINK_BAUD=460800]
+
+  # the same at 50 MHz, in case 100 MHz does not close timing on the speed grade 6 device
+  # DE0_LINK_BAUD 458000: 50 MHz / 458000 = 109.2, floor 109, the real rate is 458716 baud, 0.45 % from 460800
+  vm2_mux_50:
+    <<: *default
+    description: VM2 SoC at 50 MHz, console and panel over the RS-232 link
+    flags: {cpu_vm2: true, image_vm2: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, DE0_CPU_ID=2, DE0_PLL=de0_pll50, DE0_SYS_CLOCK=50000000, DE0_LINK_BAUD=458000]
+
+  # Simulation of the whole top with the stand-in PLL, the pins as a user sees them
+  sim_vm2:
+    description: 'Simulate the DE0 top (vm2, 100 MHz): banner, panel INFO, switches and buttons, reset by BUTTON0 and by a virtual key'
+    default_tool: icarus
+    filesets: [rtl, pll_model, tb]
+    flags: {cpu_vm2: true, image_vm2: true}
+    toplevel: de0_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, DE0_CPU_ID=2, DE0_PLL=de0_pll100, DE0_SYS_CLOCK=100000000, DE0_LINK_BAUD=460800]
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+parameters:
+  DE0_PLL:
+    datatype: str
+    description: Module name of the PLL of de0_pll.v
+    paramtype: vlogdefine
+  DE0_SYS_CLOCK:
+    datatype: int
+    description: System clock frequency, Hz (the PLL output)
+    paramtype: vlogdefine
+  DE0_LINK_BAUD:
+    datatype: int
+    description: Serial link baud rate passed to wb_soc (chosen so that SYSCLK / baud is an integer)
+    paramtype: vlogdefine
+  DE0_CPU_ID:
+    datatype: int
+    description: CPU ID reported by the panel (1 vm1, 2 vm2, 3 vm3, 4 lsi, 5 t11, 6 f11, 7 am4)
+    paramtype: vlogdefine
+  DE0_PANEL:
+    datatype: int
+    description: 1 - virtual GPIO panel on channel 3 of the link, 0 - none
+    paramtype: vlogdefine
+  DE0_READER:
+    datatype: int
+    description: 1 - PC11 paper tape reader on channel 1
+    paramtype: vlogdefine
+  DE0_START:
+    datatype: int
+    description: Start word of the CPU (ext_una)
+    paramtype: vlogdefine
+
+# vim: set ts=2 sw=2 et:

@@ -69,7 +69,10 @@ testbench output is identical to the committed version.
 
 **On the board** (`t11_mux_dbg` rebuilt with the fix, WNS +0.533 ns): the echo soak ran **7680000 characters in 19 minutes without a
 stall**, against a stall after 48520 characters with the first fix and one per at most 280000 before; at that rate about 27 stalls
-would be expected. `t11_mux` and `t11_boot` have not been rebuilt with the final core yet (their results above are from the first fix).
+would be expected. `t11_mux` and `t11_boot` rebuilt with the final core (`pin_vlat`, from the files of cpu11 commit d5bdd09; WNS +0.935 and
++0.212 ns) and tested on the board: `t11_boot` loads the `BR .` tape in 52 of 52 resets; `t11_mux` passes the link test 20 of 20
+(`--attempts 1`), a virtual reset (key 0) prints both T-11 messages, and the no-reset echo soak ran **7680000 characters in 19
+minutes without a stall**. The results quoted above for these two targets, from the first fix, are superseded by this.
 
 ## Plan
 

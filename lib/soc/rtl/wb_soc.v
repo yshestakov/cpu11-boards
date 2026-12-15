@@ -59,7 +59,8 @@ module wb_soc #(
    parameter PANEL_KEYS   = 5,           // PANEL: number of keys, 1..15
    parameter PANEL_CPU_ID = 0,           // PANEL: CPU ID reported to the host (see wb_panel), 0 - unknown
    parameter PANEL_BOARD_ID = 0,         // PANEL: board ID reported to the host, 0 - unknown
-   parameter PANEL_XLEDS  = 0            // PANEL: extra LEDs of the board after the 8 of the SoC, 0..4 (panel_xleds_i)
+   parameter PANEL_XLEDS  = 0,           // PANEL: extra LEDs of the board after the 8 of the SoC, 0..4 (panel_xleds_i)
+   parameter PANEL_DEBUG  = 0            // PANEL: 1 - 7 more LEDs after the others show the state of the console UART (needs 8 + PANEL_XLEDS + 7 <= 15)
 )(
    input          osc_clk,             // external oscillator clock
    input          sys_clk_p,           // system clock positive phase
@@ -355,14 +356,18 @@ begin : g_mux
       // channel 3 is the virtual GPIO panel: the LEDs of the SoC and the keys. It survives the resets
       // like the multiplexer, so the virtual key presses of the host stay.
       //
-      wire [11:0] panel_leds = {panel_xleds_i, leds};
+      // the LEDs of the panel: the 8 of the SoC, then the PANEL_XLEDS of the board, then (PANEL_DEBUG) 7 of the console UART
+      localparam  PANEL_LEDS = 8 + PANEL_XLEDS + (PANEL_DEBUG ? 7 : 0);
+      wire [18:0] led_base   = {7'b0000000, panel_xleds_i, leds} & ((19'd1 << (8 + PANEL_XLEDS)) - 1'b1);
+      wire [18:0] led_dbg    = PANEL_DEBUG ? ({12'b0, uart_dbg} << (8 + PANEL_XLEDS)) : 19'd0;
+      wire [18:0] panel_dbg_leds = led_base | led_dbg;
 
       wb_panel #(
-         .N_OUT(8 + PANEL_XLEDS), .N_IN(PANEL_KEYS), .CPU_ID(PANEL_CPU_ID), .PLL_MHZ(SYSCLK / 1000000),
+         .N_OUT(PANEL_LEDS), .N_IN(PANEL_KEYS), .CPU_ID(PANEL_CPU_ID), .PLL_MHZ(SYSCLK / 1000000),
          .BOARD_ID(PANEL_BOARD_ID), .GAP_CLKS(SYSCLK / 1000), .REFRESH_CLKS(SYSCLK * 2)
       ) panel (
          .clk(wb_clk), .rst(mux_rst),
-         .out_i(panel_leds[8 + PANEL_XLEDS - 1:0]), .in_i(panel_keys_i), .in_o(panel_keys_o),
+         .out_i(panel_dbg_leds[PANEL_LEDS-1:0]), .in_i(panel_keys_i), .in_o(panel_keys_o),
          .rx_data_i(mx_rx_data[31:24]), .rx_valid_i(mx_rx_valid[3]), .rx_ready_o(mx_rx_ready[3]),
          .tx_data_o(mx_tx_data[31:24]), .tx_valid_o(mx_tx_valid[3]), .tx_ready_i(mx_tx_ready[3])
       );
@@ -371,6 +376,8 @@ begin : g_mux
    begin : g_nopanel
       assign panel_keys_o = panel_keys_i;
    end
+
+   wire [6:0]  uart_dbg;
 
    wb_uart_vc #(.REFCLK(SYSCLK), .BAUD(BAUD_RATE)) uart
    (
@@ -390,7 +397,9 @@ begin : g_mux
       .tx_irq_o(tx_irq),
       .tx_ack_i(tx_ack),
       .rx_irq_o(rx_irq),
-      .rx_ack_i(rx_ack)
+      .rx_ack_i(rx_ack),
+
+      .dbg_o(uart_dbg)
    );
    assign uart_rts = 1'b0;
 

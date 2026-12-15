@@ -47,6 +47,9 @@
 `ifndef QA7_PANEL
 `define QA7_PANEL 1                  // 1 - virtual GPIO panel on channel 3 (6 keys: SW1..SW5 of the daughter board, SW2 of the core board)
 `endif
+`ifndef QA7_PANEL_DEBUG
+`define QA7_PANEL_DEBUG 0           // 1 - 7 more LEDs on the panel show the state of the console UART (debugging)
+`endif
 `ifndef QA7_CPU_ID
 `define QA7_CPU_ID 0                // CPU ID reported by the panel: 1 vm1, 2 vm2, 3 vm3, 4 lsi, 5 t11, 6 f11, 7 am4
 `endif
@@ -132,6 +135,7 @@ wb_soc #(
    .BAUD_RATE(115200),
    .MUX(1),
    .PANEL(`QA7_PANEL),
+   .PANEL_DEBUG(`QA7_PANEL_DEBUG),
    .PANEL_KEYS(6),
    .PANEL_CPU_ID(`QA7_CPU_ID),
    .PANEL_BOARD_ID(1),

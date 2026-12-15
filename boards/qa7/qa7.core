@@ -105,6 +105,13 @@ targets:
     flags: {cpu_t11: true, image_t11: true}
     parameters: [WB_SOC_CPU=cpu_adapt_t11, QA7_CPU_ID=5, QA7_PLL=qa7_pll75, CONFIG_PLL_75=true, QA7_SYS_CLOCK=75000000, QA7_LINK_BAUD=925000, QA7_CPU_REGS=2, QA7_ACK_UNMAPPED=1, QA7_START=5]
 
+  # t11_mux with 7 more LEDs on the panel that show the state of the console UART (to catch a console stall, see docs/status.md)
+  t11_mux_dbg:
+    <<: *default
+    description: T-11 SoC at 75 MHz, console over the multiplexed link, UART state on the panel LEDs 8..14 (debugging)
+    flags: {cpu_t11: true, image_t11: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_t11, QA7_CPU_ID=5, QA7_PLL=qa7_pll75, CONFIG_PLL_75=true, QA7_SYS_CLOCK=75000000, QA7_LINK_BAUD=925000, QA7_CPU_REGS=2, QA7_ACK_UNMAPPED=1, QA7_START=5, QA7_PANEL_DEBUG=1]
+
   # the t11 boot test program ends in WAIT: serve lib/soc/tst/boot_test_wait.tape (see docs/bootloader.md)
   t11_boot:
     <<: *default
@@ -134,6 +141,10 @@ targets:
     parameters: [WB_SOC_CPU=cpu_adapt_vm2, QA7_CPU_ID=2, QA7_PLL=qa7_pll105, CONFIG_PLL_105=true, QA7_SYS_CLOCK=105000000, QA7_LINK_BAUD=922000, QA7_NO_SW2=true]
 
 parameters:
+  QA7_PANEL_DEBUG:
+    datatype: int
+    description: 1 - 7 more LEDs on the panel show the state of the console UART (debugging)
+    paramtype: vlogdefine
   QA7_PANEL:
     datatype: int
     description: 1 - virtual GPIO panel (wb_panel) on channel 3 of the link, 0 - none

@@ -50,8 +50,13 @@ module wb_uart_vc #(
    output reg           tx_irq_o,   // tx interrupt request
    input                tx_ack_i,   //
    output reg           rx_irq_o,   // rx interrupt request
-   input                rx_ack_i    //
+   input                rx_ack_i,   //
+                                    //
+                                    // debug, read only: {tx request memory, rx_irq, tx_irq, rx flag, rx IE, tx flag, tx IE}
+   output [6:0]         dbg_o
 );
+assign dbg_o = {tx_irq_edge[1], rx_irq_o, tx_irq_o, rx_csr_flg, rx_csr_ie, tx_csr_flg, tx_csr_ie};
+
 localparam BIT_CLKS  = (REFCLK/BAUD) < 1 ? 1 : (REFCLK/BAUD);
 localparam CHAR_CLKS = PACE ? BIT_CLKS*CHAR_BITS : 1;
 localparam CW        = log2(CHAR_CLKS+1);

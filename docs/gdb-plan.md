@@ -18,7 +18,7 @@ reachable over TCP (`target remote :3333`):
 | `c [addr]` | continue | stop reply when the program stops |
 | `s [addr]` | step one instruction | stop reply |
 | `?` | why did the target stop | `S05` (**not in the task's list, but GDB will not attach without it**) |
-| `Z1`/`z1`, `Z2`..`Z4`/`z2`..`z4` | hardware breakpoint, write / read / access watchpoint | `OK`, or empty if no comparator is free (**new with the hardware module**) |
+| `Z1`/`z1`, `Z2`..`Z4`/`z2`..`z4` | hardware breakpoint, write / read / access watchpoint | `OK`; **`E01` when no comparator is free** (an empty reply would mean "packet not supported" and GDB would stop using it for the session); empty only when the module has no comparators |
 | `Z0`/`z0` | software breakpoint | empty: GDB then writes `BPT` (000003) with `M` itself, which the module also supports |
 | everything else | optional | empty packet `$#00` |
 
@@ -52,10 +52,10 @@ and C2 as the interim tool, and use C4 only for framing tests.
 
 | | A. Monitor resident in the PDP-11 RAM (revision 1) | **B. Debug module in the fabric (chosen by the review)** | C. Debug ports in every core |
 |--|--|--|--|
-| Idea | a stub in PDP-11 code entered through vector 14 | a module between the adapter and the interconnect: it serves the CPU's own bus cycles (vector, instructions, stack) and owns the bus when the CPU is parked | the core exports its register file |
+| Idea | a stub in PDP-11 code entered through vector 14 | a module between the adapter and the interconnect: it serves the CPU's own bus cycles (vector, instructions) and owns the bus when the CPU is parked | the core exports its register file |
 | Registers | the stub saves them with ordinary instructions | the module makes the CPU execute injected `MOV` instructions (like the program buffer of a RISC-V debug module) | direct, 7 invasive edits of exact replicas |
 | Same on all 7 CPUs | yes (instruction set) | yes (instruction set and bus), no core edits | no |
-| Target RAM used | about 0.5 KB, the vectors, the stack | **none**: vectors, instructions and the stack frame are served by the module | none |
+| Target RAM used | about 0.5 KB, the vectors, the stack | **only the trap frame**: two words below the program's SP, as with any trap; vectors and instructions are served by the module | none |
 | Breakpoints on accesses | only `BPT` written into RAM | **comparators on the bus**: hardware breakpoints, watchpoints, in ROM too | with C: yes |
 | Stops a running program (Ctrl-C) | no | yes (section 4.5) | yes |
 | Cost | stub + UART + channel | **new RTL block**, a UART channel, simulation per CPU | 7 core changes |
@@ -78,7 +78,7 @@ flowchart LR
     CH["wb_uart_mux<br/>channel 4 (new)"]
     HOST["cpu11_gdb.py<br/>RSP translator"]
     CORE <--> AD
-    AD -- "CPU master port" --> DBG
+    AD -- "CPU master port + dbg port (per CPU parameters)" --> DBG
     DBG -- "master port to the bus" --> IC
     IC --> RAM
     IC --> IO
@@ -88,19 +88,19 @@ flowchart LR
     CH <-- "921600 / 460800 baud link" --> HOST
 ```
 
-**"Extending `cpu_adapt_*`"** can mean two things: (a) one `wb_dbg` instance in `wb_soc`, on the master path after the adapter
-(**recommended**: one implementation for all seven CPUs, the adapters stay as they are); (b) a copy of the glue inside every
-adapter. The CPU specific facts the module needs are few (section 7) and are parameters of the module, set by `wb_soc` from the
-`WB_SOC_CPU` choice. See decision 2.
+**Extending `cpu_adapt_*`, as the review asks:** there is **one generic engine**, `lib/wb_dbg`, and **each `cpu_adapt_*` gets a small
+debug port** (`dbg_*`) that carries what differs between the CPUs: the order of the trap's bus cycles, the prefetch depth, whether
+`RTT` exists, the wiring of the CPU's `halt` input for a later fallback, and the window address. `wb_soc` instantiates the engine on the master
+path after the adapter and connects the port. Nothing in a core is edited. See decision 2.
 
 ### 4.2 Blocks
 
 | Block | Job |
 |-------|-----|
-| bus snooper and overlay | watches every CPU bus cycle; while debugging is armed it **overlays** reads of vector 14/16 (the `BPT` / trace trap vector) with its own entry address and PSW, and it serves fetches and reads in its window (17773000 .. 17773777, free in the I/O page) |
+| bus snooper and overlay | watches every CPU bus cycle; while debugging is armed it **overlays** reads of vector 14/16 (the `BPT` / trace trap vector) with its own entry address and PSW, and it serves fetches and reads in its window (17774000 .. 17774777, free in the I/O page, see section 6) |
 | injection engine | a small ROM and capture registers in the window: the instructions that read and write R0..R5, SP, and the parked loop `BR .` |
-| trap frame capture | after an entry it **absorbs** the two stack writes of the trap (PSW, PC) into capture registers instead of writing them to RAM, and answers the two pops of the later `RTT` from its registers: the target's memory is never touched |
-| master port | when the CPU is parked inside the window the module drives the interconnect master port itself: **memory read and write are physical, at bus speed, no arbiter** (the CPU's own cycles go to the window and never reach the bus) |
+| trap frame capture | it **snoops** the CPU's writes and keeps a history of the last two (address and data); the writes **pass through to RAM**, so it works whether the CPU pushes before or after it reads the vector. On the read of vector 14/16 it takes the frame (PSW, PC) from the history. The two pops of the later `RTT` are served from capture registers (the pop addresses equal the recorded write addresses), which is where the T bit is set for a step. This also avoids a hazard of absorbing the writes: a program's own read of location 14 would silently drop its next two writes |
+| master port | when the CPU is parked inside the window the module drives the interconnect master port itself: **memory read and write are physical, at bus speed, no arbiter** (the CPU's own cycles go to the window and never reach the bus). **It has its own access timeout** (a parameter, about 1000 clocks) and answers the host with an error: `wb_intercon` does not acknowledge unmapped addresses (except on the t11), the CPU's own bus timeout does not apply to a module that is the master, and without a timeout an `m` or `M` to a hole would hang the module forever |
 | comparators | N address comparators (parameter), each: address, range, read/write/access, data value (optional); used for hardware breakpoints and watchpoints (section 4.4) |
 | control FSM and registers | halt, resume, step, run; status; a simple register interface for the host (section 5.1) |
 
@@ -114,7 +114,7 @@ sequenceDiagram
     participant R as RAM
     Note over C,R: the program runs; a trace trap, a BPT or a debug interrupt enters the module
     C->>D: reads vector 14 and 16 (overlay: entry in the window, PSW 340)
-    C->>D: writes PSW, PC onto the stack (absorbed, RAM untouched)
+    C->>R: writes PSW, PC onto the stack (the module snoops and keeps them; either order)
     D-->>C: fetch from the window: BR . (parked)
     H->>D: command: read R0 (register interface)
     D-->>C: injected MOV R0, @#capture
@@ -122,12 +122,22 @@ sequenceDiagram
     D-->>H: R0
     H->>D: command: write R3 = value
     D-->>C: injected MOV #value, R3
-    Note over H,D: PC and PSW come from the captured frame, SP is corrected by 4
+    Note over H,D: PC and PSW come from the captured frame, SP is corrected by 4 (the trap's push)
     H->>D: command: resume
     D-->>C: injected RTT
     C->>D: pops PC, PSW (served from the capture registers)
-    C->>R: the program runs again
+    C->>R: the program runs again (the frame stays below SP, as after any trap)
 ```
+
+**How an injected instruction is fetched, with prefetch.** The seven wrappers have no fetch indicator (section 7), and vm1, vm2 and vm3
+read ahead, so replacing the word at one fixed address (`BR .`) can be lost to a prefetch that already happened. Therefore every injected
+instruction gets **its own window address, followed by a branch back to the parked loop**: a prefetched word that is never executed does no
+harm. **Completion is detected by something only an executed instruction does**: the write to the capture register (for a register read),
+or the fetch of the branch-back (for a register write). This is on the verify-per-CPU list (section 7).
+
+**Which stop is it.** A `BPT` and the trace trap both enter through vector 14. After an entry the module decides: if it did not set T
+for a step and the word at PC - 2 is `000003` (read through the master port), the stop is a **breakpoint stop at PC - 2** (the module
+reports PC - 2, so GDB sees the breakpoint address as it expects); otherwise it is a step or trace stop at PC.
 
 Why this works on all seven CPUs without editing a core: a trap, `MOV`, `RTT` and the T bit are architecture, and the module only
 **serves bus cycles**. It does not stall the bus to park the CPU (a stalled cycle ends in the core's own bus timeout and a trap to
@@ -150,8 +160,9 @@ behave as the manuals say, that the CPU does not prefetch across the entry in a 
 - **Free run** with no hardware breakpoint set: the module is idle, the program runs at full speed, and it stops only by `BPT`
   (software breakpoints through `M`), a watchpoint, or Ctrl-C.
 - **Watchpoints** (`Z2` write, `Z3` read, `Z4` access): a comparator on the data address of the CPU's bus cycles (`we` tells read from
-  write). A hit arms a stop at the next instruction boundary through the debug interrupt, so the stop is **one instruction late**
-  (it reports the instruction after the accessing one); in step-and-compare mode it is exact. Opcode fetches also look like reads, so
+  write). A hit arms a stop through the debug interrupt, which is priority 7 (the same as `UART_PRIO`): the stop happens **at the next instruction
+  boundary where the PSW priority is below 7**, so code at priority 7 (for example the console service routines) defers it, and the
+  reported PC is the instruction after the accessing one or later. In step-and-compare mode it is exact. Opcode fetches also look like reads, so
   do not put a read watchpoint on code.
 - **Optional later**: a `BPT` substitution on a chosen fetch (zero cost, full speed) needs the fetch indicator, which means one
   internal signal brought out of a core (the `pin_vlat` kind of edit), per CPU; the vm2 and vm3 HALT mode (section 7) is another
@@ -160,8 +171,8 @@ behave as the manuals say, that the CPU does not prefetch across the entry in a 
 ### 4.5 Ctrl-C
 
 The module raises a **debug interrupt** (a third request of `wb_vic`, priority 7, its own vector whose two words the module
-overlays like vector 14). It is taken at the next instruction boundary when the program runs below priority 7, which is the usual
-case. A program that runs at priority 7 cannot be interrupted: documented, with the CPU specific HALT inputs (section 7) as a later
+overlays like vector 14). It is taken at the next instruction boundary where the PSW priority is below 7, which is the usual
+case for a program but not for the console service routines. A program that runs at priority 7 cannot be interrupted: documented, with the CPU specific HALT inputs (section 7) as a later
 fallback.
 
 ## 5. The host side
@@ -183,7 +194,7 @@ that does not know a channel puts its bytes into the previous one).
 | `m` / `M` | block read / write through the master port (physical); the host chunks big requests |
 | `s` | resume with T set, wait for the stop |
 | `c` | arm the comparators, resume (T = 1 when a breakpoint is set, T = 0 otherwise), wait |
-| `Z1`..`Z4` / `z..` | program or free a comparator, `OK` or empty when all are used |
+| `Z1`..`Z4` / `z..` | program or free a comparator: `OK`; `E01` when all are used (never an empty reply for a supported packet) |
 | Ctrl-C | halt request (debug interrupt) |
 
 Framing (`$...#cs`, `+`/`-`, retransmission) is pure code, unit tested without hardware.
@@ -206,10 +217,13 @@ also serve a `target.xml` (`qXfer:features:read`) with these names for a tdesc a
 
 | Address (octal) | What |
 |-----------------|------|
-| 17773000 .. 17773777 | the module's window: injected instructions, the parked loop, the capture registers (served by `wb_dbg`, not by a slave) |
+| 17774000 .. 17774777 | the module's window (a parameter): injected instructions with their branch-backs, the parked loop, the capture registers (served by `wb_dbg`, not by a slave) |
 | vectors 14, 16 and the debug interrupt vector | overlaid by the module while debugging is armed; **a program that uses `BPT` or the T bit itself cannot run under the debugger** |
 
 The module is a parameter of `wb_soc` (`DEBUG = 1`), off by default; the address of the window and the vectors are parameters.
+**Why not 17773000:** 173000 (16 bit) is a **start address** of three of the CPUs (t11 boot select 110, f11 option E8, vm3 `bsel` in
+`vm3_qbus.v`), a CPU booting in that mode would run into the window. Nothing in the cores uses 17774000 (searched: lsi, am4, vm1, vm2,
+vm3, f11, t11).
 
 ## 7. The per-CPU facts
 
@@ -228,7 +242,8 @@ Measured in the sources of this repository (cpu11 at `d5bdd09`):
 **What is still to be verified in simulation, per CPU** (these are the exit criteria of stage 4): the order of the vector read and
 the two stack writes of a trap and of the two reads of `RTT`; that `RTT` leaves a pending trace trap for after the next instruction;
 the vm3 and f11 with the MMU on (the CPU's virtual view differs from the physical memory access of the master port); the prefetch
-effect on the captured PC.
+effect on the captured PC and **on the injected instructions** (each one at its own window address, completion by an executed write or
+the branch-back fetch); that a write to the capture register and a fetch in the window behave as ordinary bus cycles on every CPU.
 
 ## 8. Risks
 
@@ -242,6 +257,7 @@ effect on the captured PC.
 | the module overlays vector 14/16 | a program using `BPT` or the T bit itself cannot run under the debugger | armed only while debugging; documented |
 | t11 has no bus timeout | `m` at a bad address reads zero | documented, a warning above the RAM size |
 | memory access is physical | on vm3/f11 with the MMU on it differs from the program's view | documented; the MMU is off in the SoCs |
+| an access of the master port to an unmapped address | without an answer the module hangs (the CPU's bus timeout does not apply) | the module's own access timeout, an error to the host (section 4.2) |
 | a new bus participant in `wb_soc` | timing, area (small), verification effort | parameter `DEBUG`, off by default; simulation per CPU |
 
 ## 9. Test plan and stages
@@ -259,8 +275,8 @@ flowchart LR
 
 | Stage | Content | Done when |
 |-------|---------|-----------|
-| 1 | `rsp.py` (framing), `cpu11_gdb.py` against a Python model of the module (like `FakePanel`), a scripted test client, the optional C4 test against `gdb-multiarch` | unit tests pass, mutation check of the framing and of every packet handler |
-| 2 | `wb_dbg` (window, overlay, capture, injection, master port), a testbench with a host model of the transport on `wb_soc` + vm2: `?`, `g`, `G`, `m`, `M`, `s` over 3 instructions, resume | all checks pass on the vm2, the RAM of the program is untouched by the debugging |
+| 1 | `rsp.py` (framing), `cpu11_gdb.py` against a Python model of the module (like `FakePanel`), a scripted test client, the optional C4 test against `gdb-multiarch` | unit tests pass, mutation check of the framing and of every packet handler (including `E01` for a full comparator set) |
+| 2 | `wb_dbg` (window, overlay, capture, injection, master port), a testbench with a host model of the transport on `wb_soc` + vm2: `?`, `g`, `G`, `m`, `M`, `s` over 3 instructions, resume | all checks pass on the vm2; the only RAM the debugging changes is the trap frame below the program's SP; a read of an unmapped address returns an error, not a hang |
 | 3 | comparators and step-and-compare, watchpoints, the debug interrupt, then `DEBUG` in the QA7 target `vm2_dbg`, channel 4, the bridge default 5, the board | breakpoints, watchpoints and Ctrl-C work on the board with the vm2 |
 | 4 | the per CPU checks of section 7, one simulation per CPU, then a board run where a bitstream exists | every CPU passes the trap / `RTT` / step / memory test |
 | 5 | decision of section 2 (C1 or C2) | separate plan |
@@ -273,6 +289,7 @@ I would ask before programming a board. Tests that need no hardware: framing, ev
 |------|-------|
 | debug module | `lib/wb_dbg/` (new core, RTL, testbench) |
 | instance and the third interrupt request | `lib/soc/rtl/wb_soc.v` (`DEBUG`), `wb_vic` N = 3 |
+| the per-CPU debug port | `lib/cpu_adapt/rtl/cpu_adapt_*.v` (a `dbg_*` port: trap order, prefetch, `RTT`, halt wiring) |
 | channel 4 | `wb_soc` `N_CH` 5, `qa7_top` (`QA7_DEBUG`), the `de0` top; the bridge default |
 | translator, framing, tests | `tools/rsp.py`, `tools/cpu11_gdb.py`, `tools/test_cpu11_gdb.py` |
 | docs | this file, `docs/uart-mux.md` (channel 4), `docs/host-tools.md` |
@@ -281,8 +298,10 @@ I would ask before programming a board. Tests that need no hardware: framing, ev
 
 1. **Resolved by your review:** the debug logic is a hardware module (approach B), not a RAM stub. Confirm the reading: a module on
    the CPU's master path, with an RSP translator on the host.
-2. **Where it is instantiated:** one `wb_dbg` in `wb_soc` after the adapter (recommended, adapters unchanged), or glue inside each
-   `cpu_adapt_*` (7 copies)?
+2. **Where the logic lives.** You wrote "extending `cpu_adapt_*` with a debug module". This plan does that in the following form: one generic
+   engine (`lib/wb_dbg`, instantiated once in `wb_soc` on the master path) **and a small `dbg_*` port in every `cpu_adapt_*`** that carries the
+   per CPU parameters (section 4.1). The alternative is an engine with no adapter change, the parameters set in `wb_soc` (less to touch,
+   but the CPU knowledge then sits in `wb_soc`). I recommend the adapter port, which is what you asked for. Confirm?
 3. **Execution breakpoints:** hardware step-and-compare (exact, no core edit, program runs slower, ISRs not stepped) as the first
    version (recommended)? Or do you want the fetch-tag edit of the cores right away for full speed breakpoints?
 4. **The native HALT mode of the vm2 and vm3:** ignore it in version 1 (recommended, it is CPU specific) or use it as the entry on those two?

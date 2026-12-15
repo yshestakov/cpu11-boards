@@ -14,6 +14,9 @@
 `ifndef WB_TB_END_US
 `define WB_TB_END_US 4000
 `endif
+`ifndef ECHO_SEED
+`define ECHO_SEED 1                  // seed of the random timing (with ECHO_RANDOM)
+`endif
 `ifndef ECHO_ROUNDS
 `define ECHO_ROUNDS 600
 `endif
@@ -57,10 +60,19 @@ reg         h_start = 0;
 wb_ser_tx #(.BIT_CLKS(BIT_CLKS)) host_tx
    (.clk(clk), .rst(host_rst), .data_i(h_data), .start_i(h_start), .busy_o(h_busy), .txd_o(uart_rxd));
 
+// The serial transmitter takes a byte only if it is not busy at the clock edge of the start pulse and ignores the
+// pulse otherwise: wait until it has really begun, and count both, so a dropped byte cannot pass as a stall of the DUT.
+integer n_start = 0, n_began = 0;
+always @(posedge clk) if (h_start) n_start = n_start + 1;
+always @(posedge h_busy) n_began = n_began + 1;
+
 task host_byte(input [7:0] b);
 begin
    @(posedge clk); while (h_busy) @(posedge clk);
-   h_data = b; h_start = 1; @(posedge clk); h_start = 0; @(posedge clk);
+   h_data <= b; h_start <= 1;                 // non-blocking: the transmitter samples the pulse at the next edge, no race
+   @(posedge clk); h_start <= 0;
+   @(posedge clk);
+   while (!h_busy) @(posedge clk);            // the transmitter has begun
 end
 endtask
 
@@ -156,12 +168,16 @@ endtask
 // (the console echoes every received character). A stall of the echo is reported with the state of the
 // interrupt path.
 //
-integer rnd, c, nsent, want, tmo, stalled = 0;
+integer rnd, c, want, tmo;
 reg     seen_at = 0;
 always @(posedge clk) if (r_valid && !h_esc && r_data == "@") seen_at = 1;
 
+integer seed = `ECHO_SEED;
 task send_chr(input [7:0] b);
 begin
+`ifdef ECHO_RANDOM
+   repeat ($random(seed) & 8'hFF) @(posedge clk);           // 0..2.5 us between the bytes, sweeps the phase against the CPU
+`endif
    if (b == ESC) host_byte(ESC);
    host_byte(b);
 end
@@ -177,28 +193,51 @@ begin
 end
 endtask
 
+integer k, n_stall = 0, n_consec = 0, n_ovf = 0, ovf_t = 0;
+always @(posedge clk) if (dut.g_mux.uart.rx_load && dut.g_mux.uart.rx_csr_flg) begin n_ovf = n_ovf + 1; ovf_t = $time; end
+
+// the rings of the T-11 test program (t11/tst/test.mac): $txbeg 0714, $txend 0716, TX ring 0720, $rxbeg 1120, $rxend 1122, RX ring 1124
+task dump_rings;
+begin
+   $display("RINGS txbeg=%o txend=%o rxbeg=%o rxend=%o", dut.mem.ram[230], dut.mem.ram[231], dut.mem.ram[296], dut.mem.ram[297]);
+   $write("RX ring (1124..): "); for (k = 0; k < 8; k = k + 1) $write("%02x %02x ", dut.mem.ram[298+k][7:0], dut.mem.ram[298+k][15:8]); $write("\n");
+   $write("echoed so far:   "); for (k = con_n - 24; k < con_n; k = k + 1) $write("%02x ", con[k]); $write("\n");
+end
+endtask
+
 initial
 begin
    while (!seen_at) @(posedge clk);
    repeat (20000) @(posedge clk);
    $display("banner on the link at %0t", $time);
-   nsent = 0;
-   for (rnd = 0; rnd < `ECHO_ROUNDS && !stalled; rnd = rnd + 1)
+   for (rnd = 0; rnd < `ECHO_ROUNDS && n_consec < 3; rnd = rnd + 1)
    begin
+`ifdef ECHO_RANDOM
+      repeat ($random(seed) & 12'hFFF) @(posedge clk);       // the chunk starts at a random phase
+`endif
       want = con_n + 16;
       for (c = 0; c < 16; c = c + 1) send_chr(8'h30 + c);
       tmo = 0;
-      while (con_n < want && tmo < 3000000) begin @(posedge clk); tmo = tmo + 1; end
+      while (con_n < want && tmo < 300000) begin @(posedge clk); tmo = tmo + 1; end
       if (con_n < want)
       begin
-         stalled = 1;
-         $display("STALL in round %0d: echoed %0d of 16 at %0t", rnd, 16 - (want - con_n), $time);
+         n_stall = n_stall + 1; n_consec = n_consec + 1;
+         $display("STALL %0d in round %0d: echoed %0d of 16 at %0t (UART overruns so far %0d, last at %0t)", n_stall, rnd, 16 - (want - con_n), $time, n_ovf, ovf_t);
+         $display("   the host transmitter began %0d of %0d send requests", n_began, n_start);
          dump_state;
-         #100000; dump_state;
+         dump_rings;
       end
-      else if (rnd % 20 == 0) $display("round %0d ok at %0t", rnd, $time);
+      else
+      begin
+         if (n_consec) $display("   recovered: the next round echoed all 16");
+         n_consec = 0;
+         if (rnd % 100 == 0) $display("round %0d ok at %0t (stalls %0d)", rnd, $time, n_stall);
+      end
    end
-   if (!stalled) $display("NO STALL in %0d rounds", rnd);
+   if (n_consec >= 3) $display("PERMANENT STALL after round %0d", rnd);
+   if (n_start != n_began) $display("FAIL: the host model dropped %0d bytes (%0d requests, %0d begun): the result is not valid", n_start - n_began, n_start, n_began);
+   $display("DONE: %0d rounds, %0d stalls, %0d UART overruns, %0d bytes sent", rnd, n_stall, n_ovf, n_began);
+   if (n_stall == 0 && n_start == n_began) $display("NO STALL in %0d rounds", rnd);
    $finish;
 end
 

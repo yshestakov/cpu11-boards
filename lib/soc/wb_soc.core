@@ -352,7 +352,7 @@ targets:
     filesets: [rtl, tb_echo, testmem_t11]
     flags: {cpu_t11: true}
     toplevel: wb_soc_echo_tb
-    parameters: [WB_SOC_CPU=cpu_adapt_t11, WB_SOC_T11=true, WB_SOC_START=5]
+    parameters: [WB_SOC_CPU=cpu_adapt_t11, WB_SOC_T11=true, WB_SOC_START=5, ECHO_ROUNDS, ECHO_RANDOM, ECHO_SEED]
     tools:
       icarus:
         iverilog_options: [-g2005]
@@ -363,12 +363,27 @@ targets:
     filesets: [rtl, tb_echo, testmem_t11]
     flags: {cpu_t11: true}
     toplevel: wb_soc_echo_tb
-    parameters: [WB_SOC_CPU=cpu_adapt_t11, WB_SOC_T11=true, WB_SOC_TICK200=true, WB_SOC_START=5]
+    parameters: [WB_SOC_CPU=cpu_adapt_t11, WB_SOC_T11=true, WB_SOC_TICK200=true, WB_SOC_START=5, ECHO_ROUNDS, ECHO_RANDOM, ECHO_SEED]
     tools:
       icarus:
         iverilog_options: [-g2005]
 
 parameters:
+  ECHO_ROUNDS:
+    datatype: int
+    description: Test bench only (sim_echo_t11) - rounds of 16 characters
+    default: 600
+    paramtype: vlogdefine
+  ECHO_RANDOM:
+    datatype: bool
+    description: Test bench only (sim_echo_t11) - random timing between the host bytes and chunks
+    default: false
+    paramtype: vlogdefine
+  ECHO_SEED:
+    datatype: int
+    description: Test bench only (sim_echo_t11) - seed of the random timing
+    default: 1
+    paramtype: vlogdefine
   WB_SOC_MEM32:
     datatype: bool
     description: Test bench only - 32 KB of RAM in wb_soc (MEM_AW = 14), vm3 and f11

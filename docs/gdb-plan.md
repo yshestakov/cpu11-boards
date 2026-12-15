@@ -1,268 +1,257 @@
-# GDB remote stub for the PDP-11 SoCs: plan for review
+# GDB remote debugging of the PDP-11 SoCs: plan for review (revision 2)
 
-Status: **plan only, nothing is implemented.** This document is for review; the decisions it needs are collected in
-[section 12](#12-decisions-needed-from-you). It was prepared with the advisor model; the facts in section 2 were measured on
-this machine, the rest is design.
+Status: **plan only, nothing is implemented.** Revision 2 follows the review comment on revision 1: the debug logic is a
+**module in the FPGA fabric attached to the CPU adapters**, with an RSP translator on the host in front of it, and it should
+make hardware breakpoints on memory accesses possible. Revision 1 (a monitor resident in the target's RAM) is kept as an
+alternative in [section 3](#3-approaches). The decisions this plan needs are in [section 11](#11-decisions-needed-from-you).
+Prepared with the advisor model; the facts in sections 2 and 7 were measured on this machine and in the sources.
 
 ## 1. Goal and scope
 
 A GDB Remote Serial Protocol (RSP) server for the CPU models that run in `wb_soc` (vm1, vm2, vm3, lsi, am4, f11, t11),
-reachable over TCP (`target remote :3333`), with the subset the task names:
+reachable over TCP (`target remote :3333`):
 
 | Packet | Meaning | Reply |
 |--------|---------|-------|
-| `g` / `G` | read / write all registers: R0..R5, SP, PC, PSW | hex, 9 x 16 bit, little endian (section 7) |
+| `g` / `G` | read / write all registers: R0..R5, SP, PC, PSW | hex, 9 x 16 bit, little endian (section 5.3) |
 | `m addr,len` / `M addr,len:data` | read / write memory | hex / `OK` / `E01` |
 | `c [addr]` | continue | stop reply when the program stops |
 | `s [addr]` | step one instruction | stop reply |
 | `?` | why did the target stop | `S05` (**not in the task's list, but GDB will not attach without it**) |
+| `Z1`/`z1`, `Z2`..`Z4`/`z2`..`z4` | hardware breakpoint, write / read / access watchpoint | `OK`, or empty if no comparator is free (**new with the hardware module**) |
+| `Z0`/`z0` | software breakpoint | empty: GDB then writes `BPT` (000003) with `M` itself, which the module also supports |
 | everything else | optional | empty packet `$#00` |
 
-Not supported in the first version: breakpoints through `Z0` (GDB inserts its own `BPT` with `M`, see 5.4), `vCont`,
-`qXfer`, threads, Ctrl-C while the program runs, register-by-register `p`/`P` (empty reply, GDB falls back to `g`/`G`).
+Ctrl-C (a `0x03` byte on the connection) stops a running program: with a hardware module this is natural (section 4.5).
 
 ## 2. What was measured first: GDB has no PDP-11
 
-This changes the shape of the project, so it comes before the design.
+This is independent of where the debug logic lives, so it stays prominent.
 
 | Check | Result |
 |-------|--------|
 | `gdb-multiarch --version` on this machine | GNU gdb 15.1 (Ubuntu 24.04) |
 | `set architecture pdp11` | `Undefined item: "pdp11"`; the list has i8086, m68k, riscv, sh, sparc, ... and no PDP-11 |
-| `pdp11-aout-gdb` | not installed; the docker image has `gcc-14-pdp11-cross`, `binutils-pdp11-cross` and SIMH, **no GDB** |
-| the APT repository of the docker image (`https://1801bm1.com/ubuntu`, noble, `Packages` index) | five packages: `binutils-pdp11-cross` 2.45, `gcc-14-pdp11-cross`, `gcc-pdp11-cross`, `rt11fs`, `simh`; the binutils package contains the `pdp11-aout-*` tools (as, ld, objdump, ...) and **no GDB** |
-| upstream GDB, `gdb/configure.tgt` of the current master (857 lines, fetched from sourceware) | **no mention of pdp11**: GDB has no PDP-11 target |
 | a fake RSP server that serves `target.xml` with `r0..r5, sp, pc, ps` (16 bit), tried with no architecture, with `i8086` and its own feature name, and with `i8086` and the i386 core feature | all three: `warning: Architecture rejected target-supplied description` and `Truncated register 4 in remote 'g' packet` |
+| the APT repository of the docker image (`https://1801bm1.com/ubuntu`, noble, `Packages` index) | five packages: `binutils-pdp11-cross` 2.45, `gcc-14-pdp11-cross`, `gcc-pdp11-cross`, `rt11fs`, `simh`; the binutils package has the `pdp11-aout-*` tools (as, ld, objdump, ...) and **no GDB** |
+| upstream GDB, `gdb/configure.tgt` of the current master (857 lines, fetched from sourceware) | **no mention of pdp11**: GDB has no PDP-11 target |
 
-So the server can be written and tested, but **no GDB that is available here can use it for a PDP-11 program**. The client
-needs one of:
+So the server can be written and tested, but **no GDB available here can use it for a PDP-11 program**. The client needs one of:
 
 | Client option | What it is | Effort | Gives |
 |---------------|-----------|--------|-------|
 | **C1. A PDP-11 port of GDB** | new `gdb/pdp11-tdep.c` and an entry in `configure.tgt` (registers, `BPT` as the breakpoint, a prologue unwinder for `gcc-pdp11`); BFD and opcodes already know `pdp11-aout` (binutils builds it) | large, a separate sub-project (my estimate, not measured) | `pdp11-aout-gdb prog.out`, source level debugging, backtrace, disassembly |
-| **C2. A small own client** | a Python command line (`regs`, `x`, `step`, `cont`, `break`) on the same server library | small | a debugger for assembly level work, no GDB |
-| **C3. Another RSP client with PDP-11 support** | not checked; I do not know of one that works | unknown | unknown |
-| **C4. Test through a GDB personality** | the server can answer in the x86 register layout of `i8086` in a test mode, to exercise the framing against a real GDB | small, test only | proves ack/checksum/`qSupported` handling against a real client |
+| **C2. A small own client** | a Python command line (`regs`, `x`, `step`, `cont`, `break`, `watch`) on the same translator library | small | an assembly level debugger, no GDB |
+| **C3. Another RSP client with PDP-11 support** | not checked; I do not know of one | unknown | unknown |
+| **C4. Test through a GDB personality** | the server answers in the x86 register layout of `i8086` in a test mode, to exercise the framing against a real GDB | small, test only | proves ack/checksum/`qSupported` handling against a real client |
 
-**Recommendation:** build the server and a scripted test client now (the task as written), keep C1 as an explicit later
-project and C2 as the interim tool, and use C4 only for framing tests. The `g` layout is defined in this plan so a future GDB
-port has a fixed specification.
+**Recommendation:** build the translator and a scripted test client (the task as written), keep C1 as an explicit later project
+and C2 as the interim tool, and use C4 only for framing tests.
 
-## 3. Approaches for reaching registers and memory
+## 3. Approaches
 
-The registers live inside each core, and the seven cores expose them in seven different ways. Three approaches:
-
-| | A. Monitor resident in the PDP-11 (recommended) | B. Hardware debug unit in `wb_soc` | C. Debug ports in every core |
+| | A. Monitor resident in the PDP-11 RAM (revision 1) | **B. Debug module in the fabric (chosen by the review)** | C. Debug ports in every core |
 |--|--|--|--|
-| Idea | a small stub in PDP-11 code, entered through the trap vector 14 (`BPT` and the trace trap), talks over a spare serial channel | a bus master and an instruction injector that halts the CPU and forces instructions into it | the core exports its register file |
-| Registers | stub saves R0..R7, PSW with ordinary instructions | injected `MOV` instructions, CPU specific halt behaviour | direct, but 7 invasive edits of cores that are exact replicas |
-| Same on all 7 CPUs | **yes**: the instruction set, the trap model | no: halt mode and ODT differ (vm1/vm3 HALT mode needs an external ROM, lsi/am4 have microcoded ODT) | no |
-| Memory | CPU executes the accesses (the CPU's own view, virtual addresses) | bus master: physical, fast, needs arbitration | n/a |
-| Cost | stub (about 0.5 KB), one UART slave, one mux channel | arbiter, injector, per CPU glue | per CPU RTL changes |
-| Costs you | the stub uses a few bytes of target RAM and the target stack when a trap is taken; cannot stop a program that masks interrupts | complex, hard to verify | breaks the "minimal core edits" rule, 7 times |
+| Idea | a stub in PDP-11 code entered through vector 14 | a module between the adapter and the interconnect: it serves the CPU's own bus cycles (vector, instructions, stack) and owns the bus when the CPU is parked | the core exports its register file |
+| Registers | the stub saves them with ordinary instructions | the module makes the CPU execute injected `MOV` instructions (like the program buffer of a RISC-V debug module) | direct, 7 invasive edits of exact replicas |
+| Same on all 7 CPUs | yes (instruction set) | yes (instruction set and bus), no core edits | no |
+| Target RAM used | about 0.5 KB, the vectors, the stack | **none**: vectors, instructions and the stack frame are served by the module | none |
+| Breakpoints on accesses | only `BPT` written into RAM | **comparators on the bus**: hardware breakpoints, watchpoints, in ROM too | with C: yes |
+| Stops a running program (Ctrl-C) | no | yes (section 4.5) | yes |
+| Cost | stub + UART + channel | **new RTL block**, a UART channel, simulation per CPU | 7 core changes |
 
-The vm1 and vm2 RTL both implement the T-bit and the `BPT` trap through vector 14 (`vm1_qbus.v`: `T-bit/BPT trap`, `vm2_qbus.v`:
-`tbit | psw[4]`); the same is expected of the others and **has to be verified per CPU in simulation** (section 8).
+Revision 1's stub stays a fallback if the module proves impossible on some CPU.
 
-**Open reading of "using the wb_soc adapter":** if it was meant as "the debug logic lives in `cpu_adapt_*`", that is approach B or
-C; this plan reads it as "the server talks to the SoC, whatever CPU is inside" (approach A). See decision 1.
+## 4. The debug module (`wb_dbg`)
 
-## 4. Components
+### 4.1 Where it sits
 
 ```mermaid
 flowchart LR
-    subgraph HOST["host"]
-        GDB["GDB or the own client<br/>(section 2)"]
-        SRV["cpu11_gdb.py<br/>RSP server, TCP :3333"]
-        BR["cpu11_mux.py bridge<br/>PTY /tmp/cpu11/ch4"]
-        GDB <-- "RSP over TCP" --> SRV
-        SRV <-- "stub protocol<br/>(binary, checksummed)" --> BR
-    end
-    subgraph FPGA["FPGA: wb_soc"]
-        MUX["wb_uart_mux<br/>channel 4 (new)"]
-        DBGU["debug UART<br/>wb_uart_vc #2<br/>at 17776500 (new slave)"]
-        CPU["CPU adapter + core"]
-        RAM["wb_mem RAM<br/>stub in the top of RAM"]
-        BR <-- "921600 / 460800 baud link" --> MUX
-        MUX <--> DBGU
-        DBGU <-- "Wishbone" --> CPU
-        CPU <--> RAM
-    end
-    STUB["stub (PDP-11 code)<br/>entered by BPT / trace trap,<br/>polls the debug UART"]
-    RAM --- STUB
+    CORE["CPU core<br/>(vm1 .. t11)"]
+    AD["cpu_adapt_*<br/>wishbone master + interrupt wiring"]
+    DBG["wb_dbg (new)<br/>master-path debug module"]
+    IC["wb_intercon"]
+    RAM["wb_mem RAM"]
+    IO["UART, VIC, GPIO, ..."]
+    VIC["wb_vic<br/>(third request: debug)"]
+    CH["wb_uart_mux<br/>channel 4 (new)"]
+    HOST["cpu11_gdb.py<br/>RSP translator"]
+    CORE <--> AD
+    AD -- "CPU master port" --> DBG
+    DBG -- "master port to the bus" --> IC
+    IC --> RAM
+    IC --> IO
+    DBG -. "debug interrupt request" .-> VIC
+    VIC -. "vector, request" .-> AD
+    DBG <-- "debug transport (register bus)" --> CH
+    CH <-- "921600 / 460800 baud link" --> HOST
 ```
 
-What is new in the repository:
+**"Extending `cpu_adapt_*`"** can mean two things: (a) one `wb_dbg` instance in `wb_soc`, on the master path after the adapter
+(**recommended**: one implementation for all seven CPUs, the adapters stay as they are); (b) a copy of the glue inside every
+adapter. The CPU specific facts the module needs are few (section 7) and are parameters of the module, set by `wb_soc` from the
+`WB_SOC_CPU` choice. See decision 2.
 
-| Item | Where | Notes |
-|------|-------|-------|
-| RSP framing, server, stub client | `tools/rsp.py`, `tools/cpu11_gdb.py` | framing is pure and unit tested |
-| model of the stub | `tools/test_cpu11_gdb.py` | like `FakePanel`: a Python object that behaves like the stub |
-| the stub | `tools/stub/` (assembly, built with `pdp11-aout-as` from the docker image) | linked per CPU and RAM size, merged into the RAM image |
-| debug UART slave | `lib/soc/rtl/wb_soc.v` (`DEBUG = 1`) | a second `wb_uart_vc` at 17776500 (DL11 #2), polled, no interrupt in version 1 |
-| mux channel 4 | `wb_soc` `N_CH` 5, `qa7_top` | channel 2 stays the echo of the link tests, 3 the panel |
-| bridge default | `cpu11_mux.py --channels` 5 | **lesson already learned**: a bridge that does not know a channel puts its bytes into the previous one |
+### 4.2 Blocks
 
-17776500 is free: the map in `docs/architecture.md` has nothing there, and an access to an unmapped address is a bus timeout
-(vm2: trap to 4; t11: acknowledged with zero because of `ACK_UNMAPPED`).
+| Block | Job |
+|-------|-----|
+| bus snooper and overlay | watches every CPU bus cycle; while debugging is armed it **overlays** reads of vector 14/16 (the `BPT` / trace trap vector) with its own entry address and PSW, and it serves fetches and reads in its window (17773000 .. 17773777, free in the I/O page) |
+| injection engine | a small ROM and capture registers in the window: the instructions that read and write R0..R5, SP, and the parked loop `BR .` |
+| trap frame capture | after an entry it **absorbs** the two stack writes of the trap (PSW, PC) into capture registers instead of writing them to RAM, and answers the two pops of the later `RTT` from its registers: the target's memory is never touched |
+| master port | when the CPU is parked inside the window the module drives the interconnect master port itself: **memory read and write are physical, at bus speed, no arbiter** (the CPU's own cycles go to the window and never reach the bus) |
+| comparators | N address comparators (parameter), each: address, range, read/write/access, data value (optional); used for hardware breakpoints and watchpoints (section 4.4) |
+| control FSM and registers | halt, resume, step, run; status; a simple register interface for the host (section 5.1) |
 
-## 5. The stub
-
-### 5.1 Life of the stub
-
-```mermaid
-stateDiagram-v2
-    [*] --> Idle: reset, start vector points into the stub
-    Idle --> Idle: poll debug UART, run one command
-    Idle --> Running: continue or step (RTT / RTI)
-    Running --> Entered: BPT (vector 14) or trace trap (T bit)
-    Running --> Entered: bus error in the stub's own access (vector 4)
-    Entered --> Idle: save R0-R7 and PSW, send the stop report
-```
-
-### 5.2 Entry and what is saved
-
-- **Entry**: vector 14 holds the stub's address and PSW 340 (priority 7: the stub is never interrupted while it polls).
-  The hardware pushes PC and PSW on the program's stack; the stub switches to its **private stack**, saves R0..R5, the user SP,
-  PC and PSW in its save area, and re-plants vectors 4 and 14 (a `load` through `M` can overwrite low memory).
-- **PC after a breakpoint**: `BPT` is a one word instruction, the pushed PC is the address after it. GDB expects the PC of the
-  breakpoint, so the stub (or the server) subtracts 2 for a `BPT` stop and not for a trace stop. How GDB adjusts is to be
-  confirmed from the GDB port (C1) or defined by the own client.
-- **Vector 4 is owned by the stub while it is active**: a `m`/`M` to a nonexistent address takes a bus timeout, the stub catches it
-  and answers `E02` instead of crashing. **Exception, t11**: it has no bus timeout and the SoC acknowledges unmapped
-  addresses with zero, so bad addresses read as zero and cannot be reported.
-
-### 5.3 Commands over the debug UART
-
-A small binary protocol, so the stub stays small and the host does the hex and the RSP checksums:
-
-| Cmd | Payload | Reply |
-|-----|---------|-------|
-| `R` read registers | - | 9 words |
-| `W` write registers | 9 words | `OK` |
-| `r` read memory | addr, count (even addr and count: words, otherwise bytes) | the data or `E` |
-| `w` write memory | addr, count, data | `OK` or `E` |
-| `C` continue | - | (none until the next stop) then the stop report |
-| `S` step | - | (none) then the stop report |
-| `?` | - | the last stop reason |
-
-Frame: `STX len cmd payload checksum`, the host checks the checksum and the length; a corrupted frame gets a NAK and is resent.
-
-### 5.4 Breakpoints, single step, memory
-
-- **Breakpoints**: GDB (or the own client) writes `BPT` = `000003` into the program with `M` and removes it with `M`. This works
-  because vector 14 leads to the stub. `Z0` is not needed in version 1.
-- **Step**: set the T bit in the saved PSW and return. **the architecture defines the difference**: `RTI` permits the trace trap immediately after itself (so a step
-  with `RTI` would trap again before the program ran), `RTT` inhibits it until one instruction has run. The stub therefore uses
-  `RTT` (000006). Where each CPU decodes it is in section 8; **how each one really behaves is still to be tested**. While stepping, an
-  interrupt can take the CPU into its service routine (the vectors' PSW clears T); that is documented, not avoided.
-- **Memory**: word access for an even address and an even length, byte access otherwise. **Reads of I/O page registers have
-  side effects** (reading `RBUF` clears DONE); the server warns for 17760000 and up and does it only on request.
-- **The stub's own memory** (the top 0.5 KB of RAM) is refused by `M` unless the client says so.
-
-## 6. Sequences
-
-### 6.1 Attach and look around
+### 4.3 How the CPU is stopped, and how its registers are read
 
 ```mermaid
 sequenceDiagram
-    participant G as GDB / client
-    participant S as cpu11_gdb.py
-    participant T as stub on the PDP-11
-    G->>S: connect (TCP)
-    G->>S: $qSupported#..
-    S-->>G: $#00 (empty: nothing optional)
-    G->>S: $?#..
-    S->>T: ?
-    T-->>S: stopped at the stub entry
-    S-->>G: $S05#..
-    G->>S: $g#..
-    S->>T: R
-    T-->>S: 9 words
-    S-->>G: R0..R5, SP, PC, PSW as 36 hex digits
-    G->>S: $m100,20#..
-    S->>T: r 0100 0020
-    T-->>S: 32 bytes
-    S-->>G: hex
+    participant H as host (cpu11_gdb.py)
+    participant D as wb_dbg
+    participant C as CPU
+    participant R as RAM
+    Note over C,R: the program runs; a trace trap, a BPT or a debug interrupt enters the module
+    C->>D: reads vector 14 and 16 (overlay: entry in the window, PSW 340)
+    C->>D: writes PSW, PC onto the stack (absorbed, RAM untouched)
+    D-->>C: fetch from the window: BR . (parked)
+    H->>D: command: read R0 (register interface)
+    D-->>C: injected MOV R0, @#capture
+    C->>D: write to the capture register
+    D-->>H: R0
+    H->>D: command: write R3 = value
+    D-->>C: injected MOV #value, R3
+    Note over H,D: PC and PSW come from the captured frame, SP is corrected by 4
+    H->>D: command: resume
+    D-->>C: injected RTT
+    C->>D: pops PC, PSW (served from the capture registers)
+    C->>R: the program runs again
 ```
 
-### 6.2 Breakpoint, continue, step
+Why this works on all seven CPUs without editing a core: a trap, `MOV`, `RTT` and the T bit are architecture, and the module only
+**serves bus cycles**. It does not stall the bus to park the CPU (a stalled cycle ends in the core's own bus timeout and a trap to
+4), it parks it in a loop inside its own window.
 
-```mermaid
-sequenceDiagram
-    participant G as GDB / client
-    participant S as cpu11_gdb.py
-    participant T as stub
-    participant P as program
-    G->>S: $M1000,2:0300#.. (BPT)
-    S->>T: w 1000 2 BPT
-    T-->>S: OK
-    S-->>G: $OK#..
-    G->>S: $c#..
-    S->>T: C
-    T->>P: RTT (user PSW, T = 0)
-    P->>T: BPT at 1000, vector 14
-    T-->>S: stop report, registers saved
-    S-->>G: $S05#..
-    G->>S: $s#..
-    S->>T: S
-    T->>P: RTT (user PSW, T = 1)
-    P->>T: trace trap after one instruction
-    T-->>S: stop report
-    S-->>G: $S05#..
-```
+What the module needs from each CPU, and what is still **unverified** (section 7): that the trap reads the vector and writes two
+words in an order the state machine can follow (the two orders occur on different PDP-11 models), that `RTT` and the trace trap
+behave as the manuals say, that the CPU does not prefetch across the entry in a way that confuses the capture.
 
-## 7. The register layout (`g` / `G`)
+### 4.4 Single step, run, hardware breakpoints and watchpoints
+
+- **Step** = resume with the T bit set in the PSW the module returns to the `RTT` pop. The trace trap then enters the module again
+  after exactly one instruction. `RTT` inhibits the trace trap after itself, `RTI` does not (architecture), so the module injects `RTT`.
+- **Execution breakpoint without a fetch indicator.** The seven wrappers have **no instruction-fetch output** (section 7): on the
+  bus an opcode read and a data read look the same. So an execution breakpoint is a **hardware step-and-compare loop**: the program
+  runs with T = 1, every trace trap enters the module, the module compares the captured PC with the breakpoint comparators, and
+  if nothing matches it resumes **by itself** (an injected `RTT`, no host involved). It is exact (no `BPT` in RAM, works in ROM,
+  no skid) and needs no core change. Its cost: the program runs several times slower than free-running, and the program's
+  interrupt service routines are **not** stepped (their PSW has T = 0), so a breakpoint inside one is not hit.
+- **Free run** with no hardware breakpoint set: the module is idle, the program runs at full speed, and it stops only by `BPT`
+  (software breakpoints through `M`), a watchpoint, or Ctrl-C.
+- **Watchpoints** (`Z2` write, `Z3` read, `Z4` access): a comparator on the data address of the CPU's bus cycles (`we` tells read from
+  write). A hit arms a stop at the next instruction boundary through the debug interrupt, so the stop is **one instruction late**
+  (it reports the instruction after the accessing one); in step-and-compare mode it is exact. Opcode fetches also look like reads, so
+  do not put a read watchpoint on code.
+- **Optional later**: a `BPT` substitution on a chosen fetch (zero cost, full speed) needs the fetch indicator, which means one
+  internal signal brought out of a core (the `pin_vlat` kind of edit), per CPU; the vm2 and vm3 HALT mode (section 7) is another
+  native mechanism. Both are optimisations, the plan does not depend on them.
+
+### 4.5 Ctrl-C
+
+The module raises a **debug interrupt** (a third request of `wb_vic`, priority 7, its own vector whose two words the module
+overlays like vector 14). It is taken at the next instruction boundary when the program runs below priority 7, which is the usual
+case. A program that runs at priority 7 cannot be interrupted: documented, with the CPU specific HALT inputs (section 7) as a later
+fallback.
+
+## 5. The host side
+
+### 5.1 Debug transport
+
+A byte stream on **mux channel 4** (channel 2 stays the echo of the link tests, 3 the panel), a small binary protocol of the same
+self-addressed kind as the panel: **register read/write** (32 bit data, 8 bit address) and a **block read/write** for memory so a
+`load` of 16 KB takes about a second at the link speed. The bridge default grows to 5 channels (the lesson of the panel: a bridge
+that does not know a channel puts its bytes into the previous one).
+
+### 5.2 RSP translator (`cpu11_gdb.py`)
+
+| RSP | Debug module operations |
+|-----|-------------------------|
+| `?` | status register: stopped, reason (BPT, trace, watchpoint, breakpoint, halt request) -> `S05` |
+| `g` | for R0..R5 and SP: injected read; PC, PSW from the captured frame; 36 hex digits |
+| `G` | the reverse; PC and PSW into the frame the `RTT` will pop |
+| `m` / `M` | block read / write through the master port (physical); the host chunks big requests |
+| `s` | resume with T set, wait for the stop |
+| `c` | arm the comparators, resume (T = 1 when a breakpoint is set, T = 0 otherwise), wait |
+| `Z1`..`Z4` / `z..` | program or free a comparator, `OK` or empty when all are used |
+| Ctrl-C | halt request (debug interrupt) |
+
+Framing (`$...#cs`, `+`/`-`, retransmission) is pure code, unit tested without hardware.
+
+### 5.3 The register layout (`g` / `G`)
 
 GDB has no PDP-11 layout to follow (section 2), so this is the specification, in the natural order:
 
 | Index | Register | Note |
 |-------|----------|------|
 | 0..5 | R0..R5 | |
-| 6 | SP (R6) | the user SP, not the stub's |
+| 6 | SP (R6) | the program's SP, not the SP that the trap changed |
 | 7 | PC (R7) | |
-| 8 | PSW | |
+| 8 | PSW | with the T bit hidden when the module set it for a step |
 
-Each is 16 bit, **low byte first**, 4 hex digits: a `g` reply is 36 characters. `G` takes the same 36 characters. No floating
-point registers. The server can also serve a `target.xml` (`qXfer:features:read`) with these names for a client that wants it
-(optional, section 12 decision 5).
+Each is 16 bit, **low byte first**, 4 hex digits: a `g` reply is 36 characters. No floating point registers. The translator may
+also serve a `target.xml` (`qXfer:features:read`) with these names for a tdesc aware client (decision 7).
 
-## 8. The per-CPU table
+## 6. Memory map
 
-| CPU | Start (from `AGENTS.md`) | RAM | T bit and `BPT` (in the sources) | `RTT` (in the sources) | Special |
-|-----|--------------------------|-----|----------------------------------|------------------------|---------|
-| vm1 | executes the instruction at 0 | 16 KB | RTL: vector 14 for `T-bit/BPT trap` (`vm1_qbus.v`) | RTL: `RTT opcode` in the PLM decode (`vm1_qbus.v`) | CPU registers at 17777700 (`CPU_REGS`); HALT mode needs an external ROM, not used |
-| vm2 | PC and PSW from words 0 and 1 | 16 KB | RTL: `tbit \| psw[4]` (`vm2_qbus.v`) | RTL: `dc_rtt`, trace request `dc_rtt & (tbit \| psw[4])` | the most tested CPU here: first target |
-| vm3 | vectors 24/26 | 32 KB | RTL: `tbit` in `vm3_qbus.v` | RTL: `dc_rtt` and `dc_rtx` | 11/34 + 22 bit MMU, off by default; HALT mode not used |
-| lsi | vectors 24/26 | 16 KB | microcode: T bit mapped to the trace trap (`microm.mic`) | microcode: `000006 rtt - handled by rtx`, `distinguish rtt/rti` | microcoded ODT at the console, not used |
-| am4 | vectors 24/26 | 16 KB | RTL: `tbit` in `am4.v` | `RTT` in `am4_plm.v` | microcoded ODT, not used |
-| f11 | vectors 24/26 | 32 KB | RTL: T bit in `dc_302.v`, `dc_303.v` | not found by grep (microcode ROM `f11/rom`) | MMU and FPP in the core |
-| t11 | executes the instruction at 0, BSEL = 5 | 16 KB | the DEC style test `t504.mac` checks that the T bit causes a trace trap to 14 | the same test checks `RTT` ("rtt pops T-bit") | **no bus timeout** (section 5.2), `IREQ`/`IVEC` at 17777700, timer vector 100 |
+| Address (octal) | What |
+|-----------------|------|
+| 17773000 .. 17773777 | the module's window: injected instructions, the parked loop, the capture registers (served by `wb_dbg`, not by a slave) |
+| vectors 14, 16 and the debug interrupt vector | overlaid by the module while debugging is armed; **a program that uses `BPT` or the T bit itself cannot run under the debugger** |
 
-All seven CPUs have the T bit logic in their sources, and six decode `RTT`. That is **evidence that the instructions exist, not
-that they behave the way the stub needs**: a short simulation test per CPU that runs `BPT`, a trace trap and `RTT` and checks the
-saved PC and PSW remains stage 4's exit criterion. **If a CPU turns out not to do one of them, this plan changes for that CPU,
-not for the others.**
+The module is a parameter of `wb_soc` (`DEBUG = 1`), off by default; the address of the window and the vectors are parameters.
 
-## 9. Memory map of the stub
+## 7. The per-CPU facts
 
-| | 16 KB RAM | 32 KB RAM |
-|--|--|--|
-| program | 0 .. 0o36777 | 0 .. 0o76777 |
-| stub code, save area, private stack | 0o37000 .. 0o37777 (about 0.5 KB) | 0o77000 .. 0o77777 |
-| vectors 4, 14 | planted by the stub on every entry | same |
+Measured in the sources of this repository (cpu11 at `d5bdd09`):
 
-The existing bootstrap loader image uses the top of RAM too (0o37744 / 0o77744): the debug image replaces it, they are not
-used together.
+| CPU | Fetch indicator on the wrapper | Prefetch | Internal bus timeout | What the `halt` input does | T bit / `RTT` in the sources |
+|-----|--------------------------------|----------|----------------------|----------------------------|------------------------------|
+| vm1 | none (ports: `wbm_*`, `wbi_*`, `vm_sel`, CPU registers) | opcode prefetch in the microcode (`tplm1`) | yes (trap to 4) | HALT mode with an external ROM (readme) | RTL: T-bit/`BPT` trap through 14; `RTT` decoded |
+| vm2 | none (ports: `wbm_*`, `wbi_*`, `wbi_una_o`) | PC2 prefetch (`VM2_CORE_FIX_PREFETCH`) | yes (trap to 4) | **HALT mode: address bit 16 of `wbm_adr_o` marks halt mode accesses** | RTL: `tbit`, `dc_rtt`, trace request `dc_rtt & (tbit \| psw[4])` |
+| vm3 | none (extra outputs `vm_umap`, `vm_hltm`) | a prefetch pipeline (`pf_*` in `vm3_qbus.v`) | yes | **HALT mode: address bit 22 marks halt mode accesses, `vm_hltm` output** | RTL: `tbit`, `dc_rtt`, `dc_rtx` |
+| lsi | none | microcoded fetch (unconfirmed) | yes | request into the microcode (`m_inrrq[3] = aclo_rq \| vm_halt`): console ODT | microcode: T bit mapped to the trace trap, `000006 rtt` handled by `rtx` |
+| am4 | none | microcoded (unconfirmed) | yes | `irq[4] <= vm_halt`: microcoded ODT | RTL: `tbit` in `am4.v`, `RTT` in `am4_plm.v` |
+| f11 | none (extra `wbi_una_o`, `vm_umap`) | unconfirmed | yes | `HALT` invokes ODT or exception 10 (the E7 option) | RTL: T bit in `dc_302.v`/`dc_303.v`; `RTT`: not found in the RTL (microcode ROM) |
+| t11 | none (its `SEL` pins are not exported) | unconfirmed | **none**: the SoC acknowledges unmapped addresses with zero | `HLT` pin: supervisor exception | the DEC style test `t504.mac` checks the T bit and `RTT` |
 
-## 10. Test plan and stages
+**What is still to be verified in simulation, per CPU** (these are the exit criteria of stage 4): the order of the vector read and
+the two stack writes of a trap and of the two reads of `RTT`; that `RTT` leaves a pending trace trap for after the next instruction;
+the vm3 and f11 with the MMU on (the CPU's virtual view differs from the physical memory access of the master port); the prefetch
+effect on the captured PC.
+
+## 8. Risks
+
+| Risk | Effect | Mitigation |
+|------|--------|------------|
+| no PDP-11 in GDB (section 2) | the translator has no GDB client yet | C2 interim, C1 as a project, the register layout is fixed here |
+| the order of the trap's bus cycles differs between the models | the capture misreads PC and PSW on that CPU | the capture state machine accepts both orders, tested per CPU |
+| a CPU that behaves differently with `RTT` or the T bit | step is wrong or loops on it | per CPU test; a different resume sequence for it |
+| step-and-compare slows the program and does not step interrupt service routines | breakpoints in ISRs are missed, timing changes | documented; the fetch-tag option (4.4) as the later fix |
+| a program at priority 7 cannot be interrupted | Ctrl-C does nothing | documented; HALT inputs as fallback |
+| the module overlays vector 14/16 | a program using `BPT` or the T bit itself cannot run under the debugger | armed only while debugging; documented |
+| t11 has no bus timeout | `m` at a bad address reads zero | documented, a warning above the RAM size |
+| memory access is physical | on vm3/f11 with the MMU on it differs from the program's view | documented; the MMU is off in the SoCs |
+| a new bus participant in `wb_soc` | timing, area (small), verification effort | parameter `DEBUG`, off by default; simulation per CPU |
+
+## 9. Test plan and stages
 
 ```mermaid
 flowchart LR
-    S1["Stage 1<br/>host library:<br/>framing, server,<br/>model of the stub,<br/>unit tests"]
-    S2["Stage 2<br/>the stub on the vm2<br/>in simulation"]
-    S3["Stage 3<br/>debug UART + channel 4,<br/>QA7 build, board"]
-    S4["Stage 4<br/>vm1, vm3, lsi, am4, f11, t11<br/>per CPU simulation"]
+    S1["Stage 1<br/>host: RSP framing,<br/>translator, model of the<br/>debug module, unit tests"]
+    S2["Stage 2<br/>wb_dbg RTL on the vm2:<br/>entry, registers, memory,<br/>step, resume (simulation)"]
+    S3["Stage 3<br/>breakpoints, watchpoints,<br/>Ctrl-C (simulation),<br/>then the QA7 board"]
+    S4["Stage 4<br/>per CPU simulation:<br/>vm1, vm3, lsi, am4, f11, t11"]
     S5["Stage 5 (separate)<br/>GDB port or own client"]
     S1 --> S2 --> S3 --> S4
     S1 -.-> S5
@@ -270,35 +259,34 @@ flowchart LR
 
 | Stage | Content | Done when |
 |-------|---------|-----------|
-| 1 | `rsp.py` (frames, `+`/`-`, checksum, run-length encoding of replies not needed), `cpu11_gdb.py` against a Python model of the stub, a scripted test client, optional C4 test against `gdb-multiarch` | unit tests pass, mutation check of the framing and of every packet handler |
-| 2 | the stub in assembly, a testbench with a host model of the debug channel on `wb_soc` with vm2 (like `wb_soc_mux_tb`), tests: `?`, `g`, `G`, `m`, `M`, `s` over 3 instructions, `BPT` + `c`, a bus error | all checks pass on vm2 |
-| 3 | `DEBUG` in `wb_soc`, channel 4 in `qa7_top`, target `vm2_dbg`, bridge default 5, board test (load a program with `M`, break, step, continue) | works on the QA7 with the vm2 |
-| 4 | the per CPU checks of section 8, one simulation per CPU, then a board run where a bitstream exists | every CPU passes the `BPT` / trace trap / `RTT` test |
+| 1 | `rsp.py` (framing), `cpu11_gdb.py` against a Python model of the module (like `FakePanel`), a scripted test client, the optional C4 test against `gdb-multiarch` | unit tests pass, mutation check of the framing and of every packet handler |
+| 2 | `wb_dbg` (window, overlay, capture, injection, master port), a testbench with a host model of the transport on `wb_soc` + vm2: `?`, `g`, `G`, `m`, `M`, `s` over 3 instructions, resume | all checks pass on the vm2, the RAM of the program is untouched by the debugging |
+| 3 | comparators and step-and-compare, watchpoints, the debug interrupt, then `DEBUG` in the QA7 target `vm2_dbg`, channel 4, the bridge default 5, the board | breakpoints, watchpoints and Ctrl-C work on the board with the vm2 |
+| 4 | the per CPU checks of section 7, one simulation per CPU, then a board run where a bitstream exists | every CPU passes the trap / `RTT` / step / memory test |
 | 5 | decision of section 2 (C1 or C2) | separate plan |
 
-Tests that do not need hardware: framing and every handler (unit), the server against the model (like `FakePanel`), the
-stub in simulation. Tests that need the board: stage 3 and the QA7 bitstreams of stage 4; I would ask before programming.
+I would ask before programming a board. Tests that need no hardware: framing, every handler, the model, the simulations.
 
-## 11. Risks
+## 10. What changes in the repository
 
-| Risk | Effect | Mitigation |
-|------|--------|------------|
-| no PDP-11 in GDB (section 2) | the server has no GDB client yet | C2 interim, C1 as a project, the layout is fixed here |
-| a CPU that behaves differently with `RTT` or the T bit (the f11 `RTT` is not confirmed in the sources) | step is wrong or loops on that CPU | per CPU test in stage 4, a different return sequence for it |
-| the T-11 has no bus timeout | `m` at a bad address returns zero | documented, the server can warn for addresses above the RAM size |
-| the stub needs the program's stack for the trap | a program with a bad SP cannot be debugged | documented; the double trap shows as a stop with the stub's own message |
-| no Ctrl-C | a running program can only be stopped by a breakpoint, a reset, or the panel | version 2: debug UART receive interrupt (vector 300) and a priority below the program's |
-| debug and bootstrap loader share the top of RAM | cannot use both images at once | separate images, documented |
-| side effects of reading the I/O page | `m` on a register changes the device | warn, explicit request |
+| Item | Where |
+|------|-------|
+| debug module | `lib/wb_dbg/` (new core, RTL, testbench) |
+| instance and the third interrupt request | `lib/soc/rtl/wb_soc.v` (`DEBUG`), `wb_vic` N = 3 |
+| channel 4 | `wb_soc` `N_CH` 5, `qa7_top` (`QA7_DEBUG`), the `de0` top; the bridge default |
+| translator, framing, tests | `tools/rsp.py`, `tools/cpu11_gdb.py`, `tools/test_cpu11_gdb.py` |
+| docs | this file, `docs/uart-mux.md` (channel 4), `docs/host-tools.md` |
 
-## 12. Decisions needed from you
+## 11. Decisions needed from you
 
-1. **Stub in the PDP-11 (approach A, recommended) or hardware in the SoC (B, C)?** And does "using the wb_soc adapter" mean
-   "inside `cpu_adapt_*`" (B, C) or "on top of `wb_soc`" (A)?
-2. **Client:** is C1 (a PDP-11 port of GDB) wanted, now or later; is C2 (own command line client) acceptable as the interim?
-3. **Transport:** a new mux channel 4 and a second UART at 17776500 (recommended), or another place?
-4. **Ctrl-C:** version 1 without it (recommended) or with the debug UART interrupt now?
-5. **`target.xml` over `qXfer`:** offer it (a few lines, useful for a tdesc aware client) or keep strictly to the listed packets?
-6. **The stub's place:** the top 0.5 KB of RAM (recommended) or a hardware ROM window in the I/O page (no target RAM used,
-   but a new SoC block and a different image per CPU)?
-7. **Order of the CPUs:** vm2 first (recommended), then the rest as section 10.
+1. **Resolved by your review:** the debug logic is a hardware module (approach B), not a RAM stub. Confirm the reading: a module on
+   the CPU's master path, with an RSP translator on the host.
+2. **Where it is instantiated:** one `wb_dbg` in `wb_soc` after the adapter (recommended, adapters unchanged), or glue inside each
+   `cpu_adapt_*` (7 copies)?
+3. **Execution breakpoints:** hardware step-and-compare (exact, no core edit, program runs slower, ISRs not stepped) as the first
+   version (recommended)? Or do you want the fetch-tag edit of the cores right away for full speed breakpoints?
+4. **The native HALT mode of the vm2 and vm3:** ignore it in version 1 (recommended, it is CPU specific) or use it as the entry on those two?
+5. **Number of comparators** (parameter): 4 as the default?
+6. **Client:** is C1 (a PDP-11 port of GDB) wanted, now or later; is C2 (own command line client) acceptable as the interim?
+7. **`target.xml` over `qXfer`:** offer it, or keep strictly to the listed packets?
+8. **Order of the CPUs:** vm2 first (recommended), then the rest as section 9.

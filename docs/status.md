@@ -47,7 +47,29 @@ On the board (`t11_mux` and `t11_boot` rebuilt with the fix and the panel; WNS +
 the `BR .` tape in 52 of 52 resets, `t11_mux` passes the link test 20 of 20. The no-reset echo soak, which stalled within
 about 1000 characters before the fix, ran **1091 rounds (about 280000 characters) before it stalled once**: the fix
 removed the common failure (about 300 times rarer), **a second, rarer stall mechanism is still there** and not
-understood yet. The pending hunt is a simulation of the echo test with random timing between the host bytes.
+understood yet. The simulation hunts could not reach that rate (about 3300
+characters per hour of wall time against one stall per 280000 on the board), the board is the fast way to reproduce it.
+
+**Caught on the board** with `t11_mux_dbg` (QA7 target with `QA7_PANEL_DEBUG=1`: the panel shows 7 more LEDs with the state of the
+console UART, `tools/board_echo_soak.py` runs the echo soak and reads them): a stall after 48520 characters (8 s). State at the
+stall: the transmitter is **ready and its interrupt enabled** (LED9, LED8), **no request** (LED12) and **no request memory**
+(LED14), while the echo stops with characters waiting in the transmit ring. The last LED changes show the request and its memory
+being set and then cleared by an acknowledge. So a transmitter interrupt was acknowledged without the interrupt service routine
+sending a character or disabling the interrupt; as the UART request is edge triggered nothing raises it again.
+
+**The second cause, and a correction of the first fix.** The first fix sampled the pin VEC while the core's PI output was high and
+claimed to match the core's latch in 10412 of 10412 latches. That check compared one clock after each latch, **not at the
+acknowledge cycle**, and the pin can change between the latch and the acknowledge (the core latches several bus cycles earlier):
+a simulation that compared at the start of every acknowledge cycle found `vec_lat` different from the core's latched VEC in 1 of
+1066 cycles (the core had latched the timer, the pins already showed the UART request), the original bug through a narrower
+window. The real fix: `t11.v` gets one output, `pin_vlat` (the core's own latched VEC, not a pin of the chip), and `t11_wb`
+strobes the vector source only when it is 1. Checked in simulation over 3012 acknowledge cycles (2897 external, 115 internal):
+0 strobes wrongly given, 0 wrongly withheld; `sim_t11` identical to the old SoC, `sim_boot_t11` passes, the pin-level T-11
+testbench output is identical to the committed version.
+
+**On the board** (`t11_mux_dbg` rebuilt with the fix, WNS +0.533 ns): the echo soak ran **7680000 characters in 19 minutes without a
+stall**, against a stall after 48520 characters with the first fix and one per at most 280000 before; at that rate about 27 stalls
+would be expected. `t11_mux` and `t11_boot` have not been rebuilt with the final core yet (their results above are from the first fix).
 
 ## Plan
 

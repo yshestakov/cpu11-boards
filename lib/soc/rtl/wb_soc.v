@@ -58,7 +58,8 @@ module wb_soc #(
    parameter PANEL        = 0,           // 1 (needs MUX = 1) - virtual GPIO panel (wb_panel) on channel 3
    parameter PANEL_KEYS   = 5,           // PANEL: number of keys, 1..15
    parameter PANEL_CPU_ID = 0,           // PANEL: CPU ID reported to the host (see wb_panel), 0 - unknown
-   parameter PANEL_BOARD_ID = 0          // PANEL: board ID reported to the host, 0 - unknown
+   parameter PANEL_BOARD_ID = 0,         // PANEL: board ID reported to the host, 0 - unknown
+   parameter PANEL_XLEDS  = 0            // PANEL: extra LEDs of the board after the 8 of the SoC, 0..4 (panel_xleds_i)
 )(
    input          osc_clk,             // external oscillator clock
    input          sys_clk_p,           // system clock positive phase
@@ -101,6 +102,7 @@ module wb_soc #(
    output  [23:0] mux_tx_drops_o,
                                        // keys of the panel: physical in (1 = pressed), effective out (physical OR
                                        // virtual presses of the host); without PANEL the output is the input
+   input  [3:0]   panel_xleds_i,       // PANEL: LEDs of the board that are not in `leds` (the lowest PANEL_XLEDS bits are used)
    input  [PANEL_KEYS-1:0] panel_keys_i,
    output [PANEL_KEYS-1:0] panel_keys_o,
                                        //
@@ -353,12 +355,14 @@ begin : g_mux
       // channel 3 is the virtual GPIO panel: the LEDs of the SoC and the keys. It survives the resets
       // like the multiplexer, so the virtual key presses of the host stay.
       //
+      wire [11:0] panel_leds = {panel_xleds_i, leds};
+
       wb_panel #(
-         .N_OUT(8), .N_IN(PANEL_KEYS), .CPU_ID(PANEL_CPU_ID), .PLL_MHZ(SYSCLK / 1000000),
+         .N_OUT(8 + PANEL_XLEDS), .N_IN(PANEL_KEYS), .CPU_ID(PANEL_CPU_ID), .PLL_MHZ(SYSCLK / 1000000),
          .BOARD_ID(PANEL_BOARD_ID), .GAP_CLKS(SYSCLK / 1000), .REFRESH_CLKS(SYSCLK * 2)
       ) panel (
          .clk(wb_clk), .rst(mux_rst),
-         .out_i(leds), .in_i(panel_keys_i), .in_o(panel_keys_o),
+         .out_i(panel_leds[8 + PANEL_XLEDS - 1:0]), .in_i(panel_keys_i), .in_o(panel_keys_o),
          .rx_data_i(mx_rx_data[31:24]), .rx_valid_i(mx_rx_valid[3]), .rx_ready_o(mx_rx_ready[3]),
          .tx_data_o(mx_tx_data[31:24]), .tx_valid_o(mx_tx_valid[3]), .tx_ready_i(mx_tx_ready[3])
       );

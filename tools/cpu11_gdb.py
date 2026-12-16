@@ -70,10 +70,11 @@ def prog_addr(phys22):
 class Translator:
     """RSP packets to the operations of the debug module. handle() is pure packet logic over the link, no sockets."""
 
-    def __init__(self, link, allow_io=False, n_cmp=4, poll=0.005, log=None):
+    def __init__(self, link, allow_io=False, n_cmp=4, poll=0.005, log=None, attach_timeout=2.0):
         self.link = link
         self.allow_io = allow_io
         self.n_cmp = n_cmp
+        self.attach_timeout = attach_timeout              # seconds the CPU may need to take the debug interrupt (a slow simulated CPU needs more)
         self.n_cmp_fixed = n_cmp != 4                      # a number asked for explicitly is an upper limit
         self.poll = poll
         self.log = log or (lambda *a: None)
@@ -85,8 +86,10 @@ class Translator:
         self.interrupted = False
 
     # ------------------------------------------------------------------ attach
-    def attach(self, timeout=2.0):
+    def attach(self, timeout=None):
         """Arm the module and stop the CPU. Raises DebugError when the CPU does not stop."""
+        if timeout is None:
+            timeout = self.attach_timeout
         self.link.write_reg(dl.REG_CTRL, dl.CTRL_ENABLE)
         ncomp = self.link.id()["ncomp"]                   # the module says how many comparators it has
         if ncomp:

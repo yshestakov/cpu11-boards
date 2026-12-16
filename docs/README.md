@@ -10,6 +10,7 @@ Wishbone peripheral library and board support for the PDP-11 CPU replicas of
 | [bootloader.md](bootloader.md) | the PDP-11 bootstrap loader, the paper tape reader on channel 1, start conventions, tape format, `--lda` |
 | [reset-control.md](reset-control.md) | `wb_rst` and the supervisor reset requests, reset sequence, start address and boot mode |
 | [host-tools.md](host-tools.md) | `tools/cpu11_mux.py`, the host side of the multiplexer |
+| [wb-dbg.md](wb-dbg.md) | **specification**: the debug module's transport frames, commands and registers (nothing implemented) |
 | [gdb-plan.md](gdb-plan.md) | **plan, not implemented**: GDB remote debugging of the PDP-11 SoCs with a debug module in the fabric (hardware breakpoints, watchpoints, Ctrl-C), why stock GDB cannot be the client, the per-CPU facts and the decisions needed |
 | [board-de0.md](board-de0.md) | the Terasic DE0 board core: RS-232 link, switches and buttons as panel keys, what was and was not checked (no Quartus yet) |
 | [panel.md](panel.md) | `wb_panel`: LEDs and keys over the serial link, protocol, `tools/cpu11_panel.py` |

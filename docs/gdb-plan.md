@@ -1,6 +1,6 @@
 # GDB remote debugging of the PDP-11 SoCs: plan for review (revision 2)
 
-Status: **plan only, nothing is implemented.** Revision 2 follows the review comment on revision 1: the debug logic is a
+Status: **plan; decisions recorded in section 11; implementation not started.** Revision 2 follows the review comment on revision 1: the debug logic is a
 **module in the FPGA fabric attached to the CPU adapters**, with an RSP translator on the host in front of it, and it should
 make hardware breakpoints on memory accesses possible. Revision 1 (a monitor resident in the target's RAM) is kept as an
 alternative in [section 3](#3-approaches). The decisions this plan needs are in [section 11](#11-decisions-needed-from-you).
@@ -78,7 +78,7 @@ flowchart LR
     CH["wb_uart_mux<br/>channel 4 (new)"]
     HOST["cpu11_gdb.py<br/>RSP translator"]
     CORE <--> AD
-    AD -- "CPU master port + dbg port (per CPU parameters)" --> DBG
+    AD -- "CPU master port" --> DBG
     DBG -- "master port to the bus" --> IC
     IC --> RAM
     IC --> IO
@@ -88,10 +88,9 @@ flowchart LR
     CH <-- "921600 / 460800 baud link" --> HOST
 ```
 
-**Extending `cpu_adapt_*`, as the review asks:** there is **one generic engine**, `lib/wb_dbg`, and **each `cpu_adapt_*` gets a small
-debug port** (`dbg_*`) that carries what differs between the CPUs: the order of the trap's bus cycles, the prefetch depth, whether
-`RTT` exists, the wiring of the CPU's `halt` input for a later fallback, and the window address. `wb_soc` instantiates the engine on the master
-path after the adapter and connects the port. Nothing in a core is edited. See decision 2.
+**Decision (review of this PR):** one `wb_dbg` instance in `wb_soc`, on the master path after the adapter; **the adapters are not changed**.
+The few facts that differ between the CPUs (section 7) are parameters of the module, set by `wb_soc` from the `WB_SOC_CPU` choice.
+Nothing in a core is edited.
 
 ### 4.2 Blocks
 
@@ -99,7 +98,7 @@ path after the adapter and connects the port. Nothing in a core is edited. See d
 |-------|-----|
 | bus snooper and overlay | watches every CPU bus cycle; while debugging is armed it **overlays** reads of vector 14/16 (the `BPT` / trace trap vector) with its own entry address and PSW, and it serves fetches and reads in its window (17774000 .. 17774777, free in the I/O page, see section 6) |
 | injection engine | a small ROM and capture registers in the window: the instructions that read and write R0..R5, SP, and the parked loop `BR .` |
-| trap frame capture | it **snoops** the CPU's writes and keeps a history of the last two (address and data); the writes **pass through to RAM**, so it works whether the CPU pushes before or after it reads the vector. On the read of vector 14/16 it takes the frame (PSW, PC) from the history. The two pops of the later `RTT` are served from capture registers (the pop addresses equal the recorded write addresses), which is where the T bit is set for a step. This also avoids a hazard of absorbing the writes: a program's own read of location 14 would silently drop its next two writes |
+| trap frame capture | it **snoops** the CPU's writes and keeps a history of the last two (address and data); the writes **pass through to RAM**. Which two writes are the frame depends on the CPU: with `TRAP_PUSH_FIRST` = 1 (the CPU pushes PSW and PC, then reads the vector) the frame is the last two writes **before** the read of vector 14/16, with 0 (it reads the vector first) the **next two writes after** it. The parameter is set per CPU by `wb_soc` and **verified in simulation on every CPU** (section 7). The two pops of the later `RTT` are served **by sequence, not by address**: after the injected `RTT` has been fetched, the first data read outside the window is PC and the second is PSW (the host may have moved SP with `G`, and prefetches go to window addresses so they do not confuse this); this is where the T bit is set for a step. This also avoids a hazard of absorbing the writes: a program's own read of location 14 would silently drop its next two writes |
 | master port | when the CPU is parked inside the window the module drives the interconnect master port itself: **memory read and write are physical, at bus speed, no arbiter** (the CPU's own cycles go to the window and never reach the bus). **It has its own access timeout** (a parameter, about 1000 clocks) and answers the host with an error: `wb_intercon` does not acknowledge unmapped addresses (except on the t11), the CPU's own bus timeout does not apply to a module that is the master, and without a timeout an `m` or `M` to a hole would hang the module forever |
 | comparators | N address comparators (parameter), each: address, range, read/write/access, data value (optional); used for hardware breakpoints and watchpoints (section 4.4) |
 | control FSM and registers | halt, resume, step, run; status; a simple register interface for the host (section 5.1) |
@@ -114,7 +113,7 @@ sequenceDiagram
     participant R as RAM
     Note over C,R: the program runs; a trace trap, a BPT or a debug interrupt enters the module
     C->>D: reads vector 14 and 16 (overlay: entry in the window, PSW 340)
-    C->>R: writes PSW, PC onto the stack (the module snoops and keeps them; either order)
+    C->>R: writes PSW, PC onto the stack (the module snoops and keeps them; before or after the vector read, per CPU)
     D-->>C: fetch from the window: BR . (parked)
     H->>D: command: read R0 (register interface)
     D-->>C: injected MOV R0, @#capture
@@ -240,7 +239,7 @@ Measured in the sources of this repository (cpu11 at `d5bdd09`):
 | t11 | none (its `SEL` pins are not exported) | unconfirmed | **none**: the SoC acknowledges unmapped addresses with zero | `HLT` pin: supervisor exception | the DEC style test `t504.mac` checks the T bit and `RTT` |
 
 **What is still to be verified in simulation, per CPU** (these are the exit criteria of stage 4): the order of the vector read and
-the two stack writes of a trap and of the two reads of `RTT`; that `RTT` leaves a pending trace trap for after the next instruction;
+the two stack writes of a trap (sets `TRAP_PUSH_FIRST`) and of the two reads of `RTT`; that `RTT` leaves a pending trace trap for after the next instruction;
 the vm3 and f11 with the MMU on (the CPU's virtual view differs from the physical memory access of the master port); the prefetch
 effect on the captured PC and **on the injected instructions** (each one at its own window address, completion by an executed write or
 the branch-back fetch); that a write to the capture register and a fetch in the window behave as ordinary bus cycles on every CPU.
@@ -250,7 +249,7 @@ the branch-back fetch); that a write to the capture register and a fetch in the 
 | Risk | Effect | Mitigation |
 |------|--------|------------|
 | no PDP-11 in GDB (section 2) | the translator has no GDB client yet | C2 interim, C1 as a project, the register layout is fixed here |
-| the order of the trap's bus cycles differs between the models | the capture misreads PC and PSW on that CPU | the capture state machine accepts both orders, tested per CPU |
+| the order of the trap's bus cycles differs between the models | the capture takes the wrong two writes as the frame on that CPU | the per CPU parameter `TRAP_PUSH_FIRST`, verified by a simulation test on every CPU (stage 2 for the vm2, stage 4 for the others) |
 | a CPU that behaves differently with `RTT` or the T bit | step is wrong or loops on it | per CPU test; a different resume sequence for it |
 | step-and-compare slows the program and does not step interrupt service routines | breakpoints in ISRs are missed, timing changes | documented; the fetch-tag option (4.4) as the later fix |
 | a program at priority 7 cannot be interrupted | Ctrl-C does nothing | documented; HALT inputs as fallback |
@@ -289,23 +288,23 @@ I would ask before programming a board. Tests that need no hardware: framing, ev
 |------|-------|
 | debug module | `lib/wb_dbg/` (new core, RTL, testbench) |
 | instance and the third interrupt request | `lib/soc/rtl/wb_soc.v` (`DEBUG`), `wb_vic` N = 3 |
-| the per-CPU debug port | `lib/cpu_adapt/rtl/cpu_adapt_*.v` (a `dbg_*` port: trap order, prefetch, `RTT`, halt wiring) |
 | channel 4 | `wb_soc` `N_CH` 5, `qa7_top` (`QA7_DEBUG`), the `de0` top; the bridge default |
 | translator, framing, tests | `tools/rsp.py`, `tools/cpu11_gdb.py`, `tools/test_cpu11_gdb.py` |
 | docs | this file, `docs/uart-mux.md` (channel 4), `docs/host-tools.md` |
 
-## 11. Decisions needed from you
+## 11. Decisions
 
-1. **Resolved by your review:** the debug logic is a hardware module (approach B), not a RAM stub. Confirm the reading: a module on
-   the CPU's master path, with an RSP translator on the host.
-2. **Where the logic lives.** You wrote "extending `cpu_adapt_*` with a debug module". This plan does that in the following form: one generic
-   engine (`lib/wb_dbg`, instantiated once in `wb_soc` on the master path) **and a small `dbg_*` port in every `cpu_adapt_*`** that carries the
-   per CPU parameters (section 4.1). The alternative is an engine with no adapter change, the parameters set in `wb_soc` (less to touch,
-   but the CPU knowledge then sits in `wb_soc`). I recommend the adapter port, which is what you asked for. Confirm?
-3. **Execution breakpoints:** hardware step-and-compare (exact, no core edit, program runs slower, ISRs not stepped) as the first
-   version (recommended)? Or do you want the fetch-tag edit of the cores right away for full speed breakpoints?
-4. **The native HALT mode of the vm2 and vm3:** ignore it in version 1 (recommended, it is CPU specific) or use it as the entry on those two?
-5. **Number of comparators** (parameter): 4 as the default?
-6. **Client:** is C1 (a PDP-11 port of GDB) wanted, now or later; is C2 (own command line client) acceptable as the interim?
-7. **`target.xml` over `qXfer`:** offer it, or keep strictly to the listed packets?
-8. **Order of the CPUs:** vm2 first (recommended), then the rest as section 9.
+Answered in the review of this PR:
+
+| # | Question | Decision |
+|---|----------|----------|
+| 1 | hardware module or RAM stub | **hardware module**: a module on the CPU's master path with an RSP translator on the host |
+| 2 | where the logic lives | **one `wb_dbg` in `wb_soc` after the adapter, adapters unchanged**; CPU specific facts are parameters set by `wb_soc` |
+| 3 | execution breakpoints | **hardware step-and-compare** (exact, no core edit, the program runs slower, interrupt service routines are not stepped) |
+| 4 | the native HALT mode of the vm2 and vm3 | **ignored for now** |
+| 5 | number of comparators | **4** |
+| 7 | `target.xml` over `qXfer` | **provided** (`qSupported` then advertises `qXfer:features:read+`; register names `r0`..`r5`, `sp`, `pc`, `ps`, architecture name `pdp11`, which a GDB port would define) |
+| 8 | order of the CPUs | **vm2 first** |
+
+**Open: 6. The client.** Is a PDP-11 port of GDB (C1) wanted, now or later, and is an own command line client (C2) acceptable as the interim?
+Stages 1 to 3 do not depend on it: the translator is tested with a scripted client in every case.

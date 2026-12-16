@@ -203,6 +203,13 @@ begin
    expect(st == 0, "write R1 with ESC bytes");
    rd_reg(8'h09);
    expect(v == 32'h1010, "R1 read back (ESC bytes in the response)");
+   // a read of 64 bytes answers with a frame of 68 bytes, more than the FIFO of a channel (64): the module must pace its bytes
+   pb[0] = 8'h00; pb[1] = 8'h08; pb[2] = 8'h00; pb[3] = 8'd64;
+   xfer(8'h03, 8'd4);
+   expect(st == 0 && dbc[base + 2] == 64 && dbc_n - base == 68, "a read of 64 bytes arrives whole over the link");
+   sum = 0;
+   for (i = 1; i < 68; i = i + 1) sum = sum + dbc[base + i];
+   expect((sum & 255) == 0, "checksum of the long response");
    expect(other_n == 0, "nothing on the other channels");
    expect(ferrs == 0, "no framing errors on the link");
    $display("checks=%0d errors=%0d, console chars %0d", checks, errors, con_n);

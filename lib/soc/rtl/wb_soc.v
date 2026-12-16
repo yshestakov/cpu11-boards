@@ -258,7 +258,7 @@ begin : g_nodbg
 end
 else
 begin : g_dbg
-   wb_dbg #(.DBG_VEC(DBG_VEC)) dbg
+   wb_dbg #(.DBG_VEC(DBG_VEC), .TX_GAP(MUX ? (SYSCLK / LINK_BAUD) * 10 + 10 : 0)) dbg    // paced at the speed of the link: a channel FIFO has 64 bytes
    (
       .clk(wb_clk), .rst(sys_rst),
       .cpu_adr_i(c_adr), .cpu_dat_i(c_out), .cpu_dat_o(c_mux), .cpu_cyc_i(c_cyc), .cpu_stb_i(c_stb),

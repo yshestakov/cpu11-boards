@@ -28,7 +28,9 @@ module wb_dbg #(
    parameter [11:0] DBG_VEC = 12'o310,        // vector of the debug interrupt (HALT of a free running program), priority 7 in the VIC
    parameter        MEM_TIMEOUT  = 1024,      // clocks, access timeout of the master port
    parameter        PARK_TIMEOUT = 4096,      // clocks an injected instruction may take
-   parameter        IDLE_CLKS    = 400000     // clocks without a byte that end a frame in progress (4 ms at 100 MHz)
+   parameter        IDLE_CLKS    = 400000,    // clocks without a byte that end a frame in progress (4 ms at 100 MHz)
+   parameter        TX_GAP       = 0          // clocks between the bytes sent: a multiplexer channel has a FIFO of 64 bytes and drops what does not fit,
+                                              // a response of 68 bytes must not be written faster than the link drains it (wb_soc: one link byte time)
 )(
    input                clk,
    input                rst,
@@ -245,6 +247,7 @@ reg [7:0]   rxb [0:63];
 reg [7:0]   txb [0:71];
 reg [7:0]   tl, ti;                                // length of the payload, index in the frame
 reg [7:0]   tsum;
+reg [15:0]  gap;
 reg [31:0]  idle;
 reg [31:0]  tmo;
 reg [1:0]   pend;                                  // what to do when the injection is done
@@ -307,7 +310,7 @@ begin
       h0_adr <= 22'd0; h1_adr <= 22'd0; h0_dat <= 16'd0; h1_dat <= 16'd0;
       inj_go <= 1'b0; inj_entered <= 1'b0; inj_done <= 1'b0; inj_start <= 1'b0; inj_wr <= 1'b0; inj_n <= 3'd0; inj_val <= 16'd0;
       slot <= 3'd0; rtt_go <= 1'b0; resume_req <= 1'b0; step_flag <= 1'b0; reason <= REASON_NONE; sp_set_v <= 1'b0; sp_set <= 16'd0;
-      ts <= TS_STX; cmd <= 8'd0; len <= 8'd0; sum <= 8'd0; pi <= 8'd0; tl <= 8'd0; ti <= 8'd0; tsum <= 8'd0; idle <= 32'd0; tmo <= 32'd0;
+      ts <= TS_STX; cmd <= 8'd0; len <= 8'd0; sum <= 8'd0; pi <= 8'd0; tl <= 8'd0; ti <= 8'd0; tsum <= 8'd0; gap <= 16'd0; idle <= 32'd0; tmo <= 32'd0;
       pend <= PEND_READ; maddr <= 22'd0; mcnt <= 8'd0; mi <= 8'd0; mgo <= 1'b0; mdone <= 1'b0; merr <= 1'b0; mrd <= 16'd0;
       mtimeout <= 1'b0; mwait <= 1'b0; bus_owned <= 1'b0; m_cyc <= 1'b0; m_adr <= 22'd0; m_dat <= 16'd0; m_we <= 1'b0; m_sel <= 2'd0;
       tx_data_o <= 8'd0; tx_valid_o <= 1'b0;
@@ -701,7 +704,13 @@ begin
 
       TS_TX:
       begin
-         if (~tx_valid_o || tx_ready_i)
+         if (gap != 16'd0)
+         begin
+            gap <= gap - 16'd1;
+            if (tx_valid_o & tx_ready_i)
+               tx_valid_o <= 1'b0;
+         end
+         else if (~tx_valid_o || tx_ready_i)
          begin
             if (ti > tl + 8'd3)
             begin
@@ -710,6 +719,7 @@ begin
             else
             begin
                tx_valid_o <= 1'b1;
+               gap <= TX_GAP;
                ti <= ti + 8'd1;
                if (ti == 8'd0)
                begin

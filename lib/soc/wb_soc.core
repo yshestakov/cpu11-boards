@@ -83,6 +83,10 @@ filesets:
     files: [tb/wb_soc_dbg_tb.v]
     file_type: verilogSource
 
+  tb_dbg_mux:
+    files: [tb/wb_soc_dbg_mux_tb.v]
+    file_type: verilogSource
+
   tb_dbg_cosim:
     files: [tb/wb_soc_dbg_cosim_tb.v]
     file_type: verilogSource
@@ -162,6 +166,11 @@ filesets:
       - tst/am4.mem: {file_type: mem, copyto: test.mem}
 
   # the same image for a board build (flag image_vm2): Vivado reads it with $readmemh as a memory file
+  # a counting loop at priority 0 for the debug module on a board: R0 counts, MOV R0,@#3000 (flag image_dbg_demo_vm2)
+  image_dbg_demo_vm2:
+    files:
+      - tst/dbg_demo_vm2.mem: {file_type: mem, copyto: test.mem}
+
   image_vm2:
     files:
       - tst/vm2.mem: {file_type: mem, copyto: test.mem}
@@ -169,7 +178,7 @@ filesets:
 targets:
   default:
     filesets: [rtl]
-    filesets_append: ["image_vm2? (image_vm2)", "image_boot_vm2? (image_boot_vm2)", "image_vm3? (image_vm3)", "image_am4? (image_am4)", "image_boot_vm3? (image_boot_vm3)", "image_boot_am4? (image_boot_am4)", "image_f11? (image_f11)", "image_t11? (image_t11)", "image_boot_f11? (image_boot_f11)", "image_boot_t11? (image_boot_t11)"]
+    filesets_append: ["image_vm2? (image_vm2)", "image_dbg_demo_vm2? (image_dbg_demo_vm2)", "image_boot_vm2? (image_boot_vm2)", "image_vm3? (image_vm3)", "image_am4? (image_am4)", "image_boot_vm3? (image_boot_vm3)", "image_boot_am4? (image_boot_am4)", "image_f11? (image_f11)", "image_t11? (image_t11)", "image_boot_f11? (image_boot_f11)", "image_boot_t11? (image_boot_t11)"]
     toplevel: wb_soc
     parameters: [WB_SOC_CPU]
 
@@ -356,6 +365,18 @@ targets:
     filesets: [rtl, tb_dbg_cosim, testmem_dbg_vm2]
     flags: {cpu_vm2: true}
     toplevel: wb_soc_dbg_cosim_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2]
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  # the debug module on channel 4 of the multiplexer
+  sim_vm2_dbg_mux:
+    description: The debug module on channel 4 of the serial link (MUX = 1, DEBUG = 1), driven like the host does
+    default_tool: icarus
+    filesets: [rtl, tb_dbg_mux, testmem_dbg_vm2]
+    flags: {cpu_vm2: true}
+    toplevel: wb_soc_dbg_mux_tb
     parameters: [WB_SOC_CPU=cpu_adapt_vm2]
     tools:
       icarus:

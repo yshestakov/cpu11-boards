@@ -455,6 +455,30 @@ begin
    rd_reg(8'h02); check("HALT reason", (v >> 2) & 7, 1);
    rd_reg(8'h03); check("HALT PC", v, 16'o1140);
 
+   // HALT of a free running program: the debug interrupt (taken below priority 7: the host resumes with PSW 0 in the spin loop at 1204)
+   wr_reg(8'h04, 32'd0);
+   wr_reg(8'h03, 32'o1204);
+   wr_reg(8'h01, 32'd5);                                     // ENABLE | RESUME
+   #30000;
+   rd_reg(8'h02); check("free run is running", v[0], 0);
+   wr_reg(8'h01, 32'd3);                                     // ENABLE | HALT
+   wait_parked;
+   rd_reg(8'h02); check("debug interrupt: reason HALT", (v >> 2) & 7, 1);
+   rd_reg(8'h03); check("debug interrupt: PC", v, 16'o1204);
+   rd_reg(8'h04); check("debug interrupt: PSW", v, 0);
+   rd_reg(8'h05); check("debug interrupt: SP", v, 16'o3000);
+   rd_reg(8'h08); check("debug interrupt: R0 survives", v, 16'o200);
+   wr_reg(8'h01, 32'd5);                                     // again
+   #30000;
+   wr_reg(8'h01, 32'd3);
+   wait_parked;
+   rd_reg(8'h02); check("second debug interrupt: reason", (v >> 2) & 7, 1);
+   rd_reg(8'h03); check("second debug interrupt: PC", v, 16'o1204);
+   wr_reg(8'h01, 32'd9);                                     // a step of the spin loop
+   wait_parked;
+   rd_reg(8'h02); check("step after a debug interrupt", (v >> 2) & 7, 2);
+   rd_reg(8'h03); check("step after a debug interrupt: PC", v, 16'o1204);
+
    if (errors == 0)
       $display("PASS: %0d checks", checks);
    else

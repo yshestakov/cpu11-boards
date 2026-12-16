@@ -390,11 +390,8 @@ begin
                reason  <= REASON_STEP;
             cs <= CS_VEC;
          end
-      CS_VEC:
-         if (ev_local & vec16_hit)
-            cs <= CS_ENTER;
-      CS_ENTER:
-         if (fetch_p)
+      CS_VEC, CS_ENTER:                            // the first fetch at the parked loop ends the entry; the order of the vector reads is the CPU's
+         if (fetch_p)                              //   (vm2: 14, 16 after the pushes; vm3: 16 before the pushes, 14 after them)
          begin
             cs <= CS_PARK;
             if (run_active)

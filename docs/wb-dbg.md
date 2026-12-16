@@ -1,6 +1,6 @@
 # `wb_dbg`: the debug module, transport and registers (specification, stage 0)
 
-Status: **specification; stages 2 and 3 (`lib/wb_dbg/rtl/wb_dbg.v`) are built and simulated on the vm2 with the real core: registers, memory, step, `BPT`, four comparators, `RUN`, `HALT` of a free running program (debug interrupt) and the transport on channel 4 of the multiplexer. A QA7 bitstream target exists (`vm2_mux_dbg`). Not built: `TRAP_PUSH_FIRST = 0`, the other CPUs, a free-run watch by the debug interrupt, the DE0 board; nothing has run on a board yet.**
+Status: **specification; stages 2 and 3 (`lib/wb_dbg/rtl/wb_dbg.v`) are built, simulated on the vm2 with the real core and tested on a QA7 board (vm2 at 95 MHz, `vm2_mux_dbg`): registers, memory, step, `BPT`, four comparators, `RUN`, `HALT` of a free running program (debug interrupt) and the transport on channel 4 of the multiplexer. Not built: `TRAP_PUSH_FIRST = 0`, the other CPUs, a free-run watch by the debug interrupt, the DE0 board.**
 the Python model in the tests) and the future RTL. The design and the decisions are in [gdb-plan.md](gdb-plan.md); this document fixes
 the details the plan leaves open. Everything marked **to be refined in simulation** may change when the RTL meets the CPUs; the
 **transport frames and the register map** are meant to stay.
@@ -233,7 +233,27 @@ Test: `sim_vm2_dbg_mux` (the host side of the link in the testbench: select chan
 have must not be used**: the hardware ignores the selection and the bytes go to the channel selected before.
 
 **Board.** `boards/qa7/qa7.core` target `vm2_mux_dbg` (`QA7_DEBUG=1`) with the image `lib/soc/tst/dbg_demo_vm2.mem`: a counting loop (`INC R0`, `MOV R0,@#3000`) at priority 0, to
-attach to with `cpu11_gdb.py` (the attach uses `HALT`). The DE0 board is not changed. Whether it works on the hardware has not been tried.
+attach to with `cpu11_gdb.py` (the attach uses `HALT`). The DE0 board is not changed. It works on the hardware, see below.
 
 How the pieces fit on a board: `cpu11_mux.py run --channels 5 --link-dir D ...` -> `cpu11_gdb.py --dev D/debug` -> `cpu11_dbg.py` (or a GDB once the PDP-11 port of
 GDB exists). The mux, the panel and the debug channel can be used at the same time.
+
+
+## Test on the QA7 board (2026-12-16)
+
+Bitstream `vm2_mux_dbg` (Vivado 2023.2, 95 MHz, WNS +0.194 ns, WHS +0.049 ns, the RAM image read), the bridge `cpu11_mux.py run --channels 5`, `cpu11_gdb.py --dev /tmp/cpu11/ch4`,
+the light client (`rsp_client.py`). The CPU runs the counting loop of `dbg_demo_vm2.mem`; the attach stops it by the debug interrupt. All of it passed:
+
+| Test | Result |
+|------|--------|
+| `ID`, enable, HALT of the running loop, registers, memory, 3-instruction step, hardware breakpoint, write watchpoint (`tools/cpu11_dbg.py`) | as expected, R0 and PC consistent |
+| 10 `c` + Ctrl-C, 5 breakpoint stops with R0 counting every iteration, a write watchpoint (stops after the store, memory = R0), 64 bytes memory write/read, register write | all ok |
+| soak: 300 Ctrl-C stops at random moments (including the 50 Hz line clock interrupts), 200 breakpoint stops, 40 random memory blocks of 1..1024 bytes | 0 bad |
+
+**What the board found that the simulations had not**
+1. **A 64 byte read did not arrive.** Its response is a frame of 68 bytes; a multiplexer channel has a 64 byte FIFO that drops what does not fit, and the module wrote the frame in 68 clocks while the
+   link drains one byte per 10 us. Fix: `TX_GAP`, the module paces its bytes at one link byte time (`wb_soc` sets it with `MUX = 1`). The mux testbench now reads 64 bytes (it fails without the gap).
+2. **The first image had no handler for the 50 Hz line clock interrupt (vector 100)** and the program, running at priority 0, jumped into zeroed memory and trashed the RAM. The demo image now has an `RTI` there.
+   Any program that runs below priority 7 on the SoC needs a vector 100.
+
+Not tested: the console (channel 0) and the panel at the same time as the debug channel on the board, other CPUs, long runs (hours), temperature.

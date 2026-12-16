@@ -166,7 +166,8 @@ filesets:
       - tst/am4.mem: {file_type: mem, copyto: test.mem}
 
   # the same image for a board build (flag image_vm2): Vivado reads it with $readmemh as a memory file
-  # a counting loop at priority 0 for the debug module on a board: R0 counts, MOV R0,@#3000 (flag image_dbg_demo_vm2)
+  # a counting loop at priority 0 for the debug module on a board: R0 counts, MOV R0,@#3000 (flag image_dbg_demo_vm2);
+  # the 50 Hz line clock interrupt (vector 100) is served by an RTI, a bus error trap (vector 4) stops in a loop
   image_dbg_demo_vm2:
     files:
       - tst/dbg_demo_vm2.mem: {file_type: mem, copyto: test.mem}

@@ -83,6 +83,10 @@ filesets:
     files: [tb/wb_soc_dbg_tb.v]
     file_type: verilogSource
 
+  tb_dbg_cosim:
+    files: [tb/wb_soc_dbg_cosim_tb.v]
+    file_type: verilogSource
+
   # test program of the debug module (tb/wb_soc_dbg_tb.v)
   testmem_dbg_vm2:
     files:
@@ -340,6 +344,18 @@ targets:
     filesets: [rtl, tb_dbg, testmem_dbg_vm2]
     flags: {cpu_vm2: true}
     toplevel: wb_soc_dbg_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2]
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  # the same, driven from the host software on stdin/stdout (tools/dbg_cosim.py, tools/test_dbg_cosim.py)
+  sim_vm2_dbg_cosim:
+    description: The debug module on the vm2, stepped by a host program (co-simulation of dbg_link.py / cpu11_gdb.py with the RTL)
+    default_tool: icarus
+    filesets: [rtl, tb_dbg_cosim, testmem_dbg_vm2]
+    flags: {cpu_vm2: true}
+    toplevel: wb_soc_dbg_cosim_tb
     parameters: [WB_SOC_CPU=cpu_adapt_vm2]
     tools:
       icarus:

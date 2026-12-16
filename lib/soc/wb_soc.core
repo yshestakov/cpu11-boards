@@ -20,6 +20,7 @@ filesets:
       - yshestakov:wb:wb_gpio
       - yshestakov:wb:wb_pc11r
       - yshestakov:wb:wb_panel
+      - yshestakov:wb:wb_dbg
 
   tb:
     files: [tb/wb_soc_tb.v]
@@ -77,6 +78,15 @@ filesets:
   tb_echo:
     files: [tb/wb_soc_echo_tb.v]
     file_type: verilogSource
+
+  tb_dbg:
+    files: [tb/wb_soc_dbg_tb.v]
+    file_type: verilogSource
+
+  # test program of the debug module (tb/wb_soc_dbg_tb.v)
+  testmem_dbg_vm2:
+    files:
+      - tst/dbg_vm2.mem: {file_type: user, copyto: test.mem}
 
   testmem_vm2:
     files:
@@ -324,6 +334,17 @@ targets:
 
   # The same SoC with the console over the multiplexed link (MUX = 1 in the test bench):
   # host model, console text, typing a character and a warm reset by ESC 0xFE
+  sim_vm2_dbg:
+    description: The debug module (DEBUG = 1) on the vm2, driven by a testbench host
+    default_tool: icarus
+    filesets: [rtl, tb_dbg, testmem_dbg_vm2]
+    flags: {cpu_vm2: true}
+    toplevel: wb_soc_dbg_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2]
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
   sim_vm2_mux:
     description: Simulate the vm2 SoC with the console on wb_uart_mux, type 0, then reset over the link
     default_tool: icarus

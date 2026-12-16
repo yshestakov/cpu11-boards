@@ -1,0 +1,339 @@
+//
+// Testbench of wb_soc with the debug module (DEBUG = 1) on the vm2: a host that speaks the frames of docs/wb-dbg.md drives the module
+// while the test program (lib/soc/tst/dbg_vm2.mem) runs: enable, wait for the BPT, registers, memory, step, resume to the next BPT.
+//
+`timescale 1ns / 100ps
+
+module wb_soc_dbg_tb();
+
+reg         clk;
+wire        sys_us, sys_ms, sys_rst, pwr_rst;
+wire        uart_txd, uart_rts;
+wire        tty_end, tty_stb;
+wire  [7:0] tty_dat;
+wire  [7:0] seg_hex0, seg_hex1, seg_hex2, seg_hex3, leds;
+
+reg   [7:0] dbg_rx_data;
+reg         dbg_rx_valid;
+wire        dbg_rx_ready;
+wire  [7:0] dbg_tx_data;
+wire        dbg_tx_valid;
+
+initial
+begin
+   #100;
+   dut.reset.count_db = 4;
+   dut.reset.key_down = 0;
+end
+
+initial
+begin
+   clk = 0;
+   forever #5 clk = ~clk;
+end
+
+defparam dut.g_dbg.dbg.IDLE_CLKS = 2000;          // 20 us instead of 4 ms
+
+initial
+begin
+   #20000000;
+   $display("FAIL: time limit");
+   $finish;
+end
+
+wb_soc #(
+   .DEBOUNCE_MS(5),
+   .DCLO_WIDTH(2),
+   .BAUD_RATE(921600),
+   .DEBUG(1)
+) dut
+(
+   .osc_clk(clk), .sys_clk_p(clk), .sys_clk_n(~clk), .sys_plock(1'b1),
+   .sys_us(sys_us), .sys_ms(sys_ms), .sys_rst(sys_rst), .pwr_rst(pwr_rst),
+   .ext_reset(1'b1), .ext_ready(1'b1), .sup_rst(1'b0), .sup_pwr(1'b0),
+   .ext_una(16'd0), .ext_boot(2'b11), .ext_halt(1'b0), .ena_timer(1'b1), .ena_slow(1'b0),
+   .uart_rxd(1'b1), .uart_txd(uart_txd), .uart_cts(1'b0), .uart_rts(uart_rts),
+   .ch1_rx_ready_i(1'b1), .ch1_tx_data_i(8'h00), .ch1_tx_valid_i(1'b0),
+   .ch2_rx_ready_i(1'b1), .ch2_tx_data_i(8'h00), .ch2_tx_valid_i(1'b0),
+   .dbg_rx_data_i(dbg_rx_data), .dbg_rx_valid_i(dbg_rx_valid), .dbg_rx_ready_o(dbg_rx_ready),
+   .dbg_tx_data_o(dbg_tx_data), .dbg_tx_valid_o(dbg_tx_valid), .dbg_tx_ready_i(1'b1),
+   .tty_end(tty_end), .tty_stb(tty_stb), .tty_dat(tty_dat),
+   .seg_hex0(seg_hex0), .seg_hex1(seg_hex1), .seg_hex2(seg_hex2), .seg_hex3(seg_hex3), .leds(leds)
+);
+
+// +trace: the bus cycles of the CPU (before the debug module) with the state of the module
+always @(posedge clk)
+if (dut.c_cyc && dut.c_stb && dut.c_ack && $test$plusargs("trace"))
+   $display("%0t %s %06o %s %06o  cs=%0d en=%0d", $time, dut.c_we ? "W" : "R", dut.c_adr, dut.c_we ? "<-" : "->", dut.c_we ? dut.c_out : dut.c_mux, dut.g_dbg.dbg.cs, dut.g_dbg.dbg.enable);
+
+//______________________________________________________________________________
+//
+// The host: frames out, frames in
+//
+reg  [7:0] pb [0:63];                 // payload of the request
+reg  [7:0] rb [0:79];                 // the response: status, length, payload
+reg        got;
+integer    rn, rlen;
+reg  [7:0] rsum;
+integer    errors = 0;
+integer    checks = 0;
+
+always @(posedge clk)
+if (dbg_tx_valid)
+begin
+   if (rn == 0)
+      begin if (dbg_tx_data == 8'h02) begin rn = 1; rsum = 0; end end
+   else
+   begin
+      if (rn - 1 < 80)
+         rb[rn - 1] = dbg_tx_data;
+      rsum = rsum + dbg_tx_data;
+      if (rn == 2)
+         rlen = dbg_tx_data;
+      rn = rn + 1;
+      if (rn == rlen + 4)
+      begin
+         if (rsum == 8'd0)
+            got = 1;
+         else
+            $display("FAIL: bad checksum of a response");
+         rn = 0;
+      end
+   end
+end
+
+task send_byte(input [7:0] b);
+begin
+   @(negedge clk);
+   dbg_rx_data = b;
+   dbg_rx_valid = 1'b1;
+   @(negedge clk);
+   dbg_rx_valid = 1'b0;
+end
+endtask
+
+task xfer(input [7:0] cmd, input [7:0] len);
+   integer i, t;
+   reg [7:0] s;
+begin
+   got = 1'b0;
+   s = cmd + len;
+   send_byte(8'h02); send_byte(cmd); send_byte(len);
+   for (i = 0; i < len; i = i + 1)
+   begin
+      send_byte(pb[i]);
+      s = s + pb[i];
+   end
+   send_byte(8'd0 - s);
+   t = 0;
+   while (!got && t < 200000)
+   begin
+      @(posedge clk);
+      t = t + 1;
+   end
+   if (!got)
+   begin
+      $display("FAIL: no response to command %0h", cmd);
+      errors = errors + 1;
+      rb[0] = 8'hFF;
+   end
+end
+endtask
+
+task check(input [255:0] name, input [31:0] got_v, input [31:0] exp_v);
+begin
+   checks = checks + 1;
+   if (got_v !== exp_v)
+   begin
+      $display("FAIL: %0s: got %0o, expected %0o", name, got_v, exp_v);
+      errors = errors + 1;
+   end
+end
+endtask
+
+reg [31:0] v;
+task rd_reg(input [7:0] r);
+begin
+   pb[0] = r;
+   xfer(8'h01, 8'd1);
+   v = {rb[5], rb[4], rb[3], rb[2]};
+end
+endtask
+
+task wr_reg(input [7:0] r, input [31:0] val);
+begin
+   pb[0] = r; pb[1] = val[7:0]; pb[2] = val[15:8]; pb[3] = val[23:16]; pb[4] = val[31:24];
+   xfer(8'h02, 8'd5);
+end
+endtask
+
+task rd_mem(input [21:0] a, input [7:0] n);
+begin
+   pb[0] = a[7:0]; pb[1] = a[15:8]; pb[2] = {2'b00, a[21:16]}; pb[3] = n;
+   xfer(8'h03, 8'd4);
+end
+endtask
+
+task wr_mem1(input [21:0] a, input [7:0] b0, input [7:0] b1, input [7:0] b2);
+begin
+   pb[0] = a[7:0]; pb[1] = a[15:8]; pb[2] = {2'b00, a[21:16]}; pb[3] = b0; pb[4] = b1; pb[5] = b2;
+   xfer(8'h04, 8'd6);
+end
+endtask
+
+task wait_parked;                      // poll STATUS until PARKED
+   integer n;
+begin
+   v = 0;
+   n = 0;
+   while (!v[0] && n < 400)
+   begin
+      #5000;
+      rd_reg(8'h02);
+      n = n + 1;
+   end
+   if (!v[0])
+   begin
+      $display("FAIL: the CPU did not park");
+      errors = errors + 1;
+   end
+end
+endtask
+
+integer j;
+initial
+begin
+   rn = 0; rlen = 0; got = 0; dbg_rx_valid = 0; dbg_rx_data = 0;
+   #2000;                                        // the CPU has not started yet; the delay loop of the test program gives time to enable the module
+
+   // the ID, the unknown command, a damaged frame
+   xfer(8'h7F, 8'd0);
+   check("ID status", rb[0], 0); check("ID len", rb[1], 8);
+   check("ID magic", {rb[2], rb[3], rb[4], rb[5]}, 32'h44424731);
+   xfer(8'h55, 8'd0);
+   check("bad command", rb[0], 1);
+   pb[0] = 8'h00; got = 0;
+   send_byte(8'h02); send_byte(8'h01); send_byte(8'h01); send_byte(8'h00); send_byte(8'h77);        // wrong checksum
+   #20000;
+   check("bad frame not answered", got, 0);
+   rd_reg(8'h00);
+   check("ID register", v, 32'h44424731);
+
+   // not enabled: the CPU is not parked, the registers are busy
+   rd_reg(8'h03);
+   check("PC while running", rb[0], 2);
+   wr_reg(8'h01, 32'd1);                          // CTRL.ENABLE
+   check("enable", rb[0], 0);
+
+   // a frame that stops in the middle is forgotten after the idle time; a length over 64 is dropped at once
+   send_byte(8'h02); send_byte(8'h01); send_byte(8'h01);
+   #40000;
+   xfer(8'h7F, 8'd0);
+   check("answered after an incomplete frame", rb[0], 0);
+   check("ID len after an incomplete frame", rb[1], 8);
+   send_byte(8'h02); send_byte(8'h01); send_byte(8'd65);
+   xfer(8'h7F, 8'd0);
+   check("answered after a frame of 65 bytes", rb[1], 8);
+
+   wait_parked;
+   rd_reg(8'h02);
+   check("status reason BPT", (v >> 2) & 7, 3);
+   rd_reg(8'h03); check("PC at the BPT", v, 16'o1042);
+   rd_reg(8'h04); check("PSW", v, 16'o340);
+   rd_reg(8'h05); check("SP", v, 16'o2000);
+   rd_reg(8'h21); check("raw PSW of the frame", v, 16'o340);
+   rd_reg(8'h22); check("raw SP", v, 16'o1774);
+   rd_reg(8'h08); check("R0", v, 1);
+   rd_reg(8'h09); check("R1", v, 2);
+   rd_reg(8'h0A); check("R2", v, 3);
+   rd_reg(8'h0B); check("R3", v, 5);
+   rd_reg(8'h0C); check("R4", v, 0);
+   rd_reg(8'h0D); check("R5", v, 4);
+   rd_reg(8'h0E); check("bad register", rb[0], 5);
+   rd_reg(8'h20); check("register 20 (comparators) is not in this stage", rb[0], 5);
+   wr_reg(8'h02, 32'd0); check("STATUS is read only", rb[0], 5);
+   wr_reg(8'h01, 32'd33);                           // ENABLE | CLEAR
+   rd_reg(8'h02); check("CLEAR forgets the reason", (v >> 2) & 7, 0);
+   rd_reg(8'h01); check("CTRL reads ENABLE", v, 1);
+   rd_mem(22'o1042, 8'd0); check("read of 0 bytes", rb[0], 1);
+   rd_mem(22'o1042, 8'd65); check("read of 65 bytes", rb[0], 1);
+   rd_mem(22'o1042, 8'd64); check("read of 64 bytes", rb[1], 64);
+
+   // write the registers and read them back (every read is another injection, the slots rotate)
+   wr_reg(8'h09, 32'o123456); check("write R1", rb[0], 0);
+   wr_reg(8'h0D, 32'o177777); check("write R5", rb[0], 0);
+   wr_reg(8'h0A, 32'o52525);
+   for (j = 0; j < 10; j = j + 1)
+      rd_reg(8'h09);
+   check("R1 after ten reads", v, 16'o123456);
+   rd_reg(8'h0D); check("R5", v, 16'o177777);
+   rd_reg(8'h0A); check("R2", v, 16'o52525);
+   rd_reg(8'h08); check("R0 untouched", v, 1);
+
+   // memory
+   rd_mem(22'o1042, 8'd4);
+   check("mem len", rb[1], 4);
+   check("mem word 1", {rb[3], rb[2]}, 16'o005200); check("mem word 2", {rb[5], rb[4]}, 16'o005200);
+   rd_mem(22'o1043, 8'd3);
+   check("mem odd start", {rb[4], rb[3], rb[2]}, 24'h0A800A);
+   wr_mem1(22'o3000, 8'h11, 8'h22, 8'h33);
+   check("write mem", rb[0], 0);
+   rd_mem(22'o3000, 8'd4);
+   check("write/read mem", {rb[4], rb[3], rb[2]}, 24'h332211);
+   wr_mem1(22'o3101, 8'hAA, 8'hBB, 8'hCC);       // odd start: byte lanes
+   rd_mem(22'o3100, 8'd4);
+   check("odd write", {rb[5], rb[4], rb[3]}, 24'hCCBBAA);
+   rd_mem(22'o7000000, 8'd2);
+   check("bus error", rb[0], 3);
+   rd_reg(8'h02);
+   check("timeout flag", v[31], 1);
+   rd_mem(22'o1042, 8'd2);
+   check("works after a bus error", rb[0], 0);
+
+   // step
+   wr_reg(8'h01, 32'd9);                          // ENABLE | STEP
+   wait_parked;
+   rd_reg(8'h02); check("reason step", (v >> 2) & 7, 2);
+   rd_reg(8'h03); check("PC after a step", v, 16'o1044);
+   rd_reg(8'h08); check("R0 after INC", v, 2);
+   rd_reg(8'h04); check("PSW has no T", v, 16'o340);
+   wr_reg(8'h01, 32'd9);
+   wait_parked;
+   rd_reg(8'h03); check("PC after step 2", v, 16'o1046);
+   rd_reg(8'h08); check("R0 after INC 2", v, 3);
+   rd_reg(8'h09); check("R1 survived", v, 16'o123456);
+
+   // change the registers and run to the BPT
+   wr_reg(8'h08, 32'o100);
+   wr_reg(8'h05, 32'o3000);                       // SP
+   wr_reg(8'h01, 32'd5);                          // ENABLE | RESUME
+   rd_reg(8'h02);
+   check("not parked right after a resume", v[0], 0);
+   wr_reg(8'h01, 32'd9);                          // a STEP while the program runs is ignored
+   check("step while running is accepted as a write", rb[0], 0);
+   wait_parked;
+   rd_reg(8'h02); check("reason BPT again", (v >> 2) & 7, 3);
+   rd_reg(8'h03); check("PC after the BPT", v, 16'o1054);
+   rd_reg(8'h05); check("SP written", v, 16'o3000);
+   rd_reg(8'h08); check("R0 = 100", v, 16'o100);
+   rd_mem(22'o3000, 8'd2);
+   check("the program wrote R0", {rb[3], rb[2]}, 16'o100);
+   rd_reg(8'h0D); check("R5 kept", v, 16'o177777);
+
+   // the host moves the PC: the program continues at the BPT again
+   wr_reg(8'h03, 32'o1046);
+   wr_reg(8'h08, 32'o200);
+   wr_reg(8'h01, 32'd5);
+   wait_parked;
+   rd_reg(8'h03); check("PC again", v, 16'o1054);
+   rd_mem(22'o3000, 8'd2);
+   check("second run wrote R0", {rb[3], rb[2]}, 16'o200);
+
+   if (errors == 0)
+      $display("PASS: %0d checks", checks);
+   else
+      $display("FAIL: %0d errors in %0d checks", errors, checks);
+   $finish;
+end
+
+endmodule

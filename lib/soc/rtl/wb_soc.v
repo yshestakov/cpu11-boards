@@ -60,6 +60,7 @@ module wb_soc #(
    parameter PANEL_CPU_ID = 0,           // PANEL: CPU ID reported to the host (see wb_panel), 0 - unknown
    parameter PANEL_BOARD_ID = 0,         // PANEL: board ID reported to the host, 0 - unknown
    parameter PANEL_XLEDS  = 0,           // PANEL: extra LEDs of the board after the 8 of the SoC, 0..4 (panel_xleds_i)
+   parameter DEBUG        = 0,           // 1 - debug module wb_dbg between the CPU and the interconnect (ports dbg_*; docs/wb-dbg.md)
    parameter PANEL_DEBUG  = 0            // PANEL: 1 - 7 more LEDs after the others show the state of the console UART (needs 8 + PANEL_XLEDS + 7 <= 15)
 )(
    input          osc_clk,             // external oscillator clock
@@ -99,6 +100,13 @@ module wb_soc #(
    input    [7:0] ch2_tx_data_i,
    input          ch2_tx_valid_i,
    output         ch2_tx_ready_o,
+                                       // DEBUG = 1: the byte stream of the debug module (frames of docs/wb-dbg.md)
+   input    [7:0] dbg_rx_data_i,       // host -> device
+   input          dbg_rx_valid_i,
+   output         dbg_rx_ready_o,
+   output   [7:0] dbg_tx_data_o,       // device -> host
+   output         dbg_tx_valid_o,
+   input          dbg_tx_ready_i,
    output  [23:0] mux_rx_drops_o,      // dropped bytes per channel, saturating
    output  [23:0] mux_tx_drops_o,
                                        // keys of the panel: physical in (1 = pressed), effective out (physical OR
@@ -132,6 +140,12 @@ wire  [ADDR_W-1:0] wb_adr;
 wire  [15:0]      wb_out, wb_mux;
 wire              wb_cyc, wb_we, wb_stb, wb_ack;
 wire  [1:0]       wb_sel;
+
+// the master port of the CPU adapter (the same as wb_* without the debug module)
+wire  [ADDR_W-1:0] c_adr;
+wire  [15:0]      c_out, c_mux;
+wire              c_cyc, c_we, c_stb, c_ack;
+wire  [1:0]       c_sel;
 
 wire  [ADDR_W-1:0] s_adr;
 wire  [15:0]      s_out;
@@ -195,14 +209,14 @@ wb_rst #(
    .start_i(ext_una),
    .boot_i(ext_boot),
 
-   .wbm_adr_o(wb_adr),
-   .wbm_dat_o(wb_out),
-   .wbm_dat_i(wb_mux),
-   .wbm_cyc_o(wb_cyc),
-   .wbm_we_o(wb_we),
-   .wbm_sel_o(wb_sel),
-   .wbm_stb_o(wb_stb),
-   .wbm_ack_i(wb_ack),
+   .wbm_adr_o(c_adr),
+   .wbm_dat_o(c_out),
+   .wbm_dat_i(c_mux),
+   .wbm_cyc_o(c_cyc),
+   .wbm_we_o(c_we),
+   .wbm_sel_o(c_sel),
+   .wbm_stb_o(c_stb),
+   .wbm_ack_i(c_ack),
 
    .wbi_dat_i(vm_ivec),
    .wbi_ack_i(vm_iack),
@@ -217,6 +231,40 @@ wb_rst #(
    .wbs_stb_i(s_stb[3]),
    .wbs_ack_o(s_ack[3])
 );
+
+//______________________________________________________________________________
+//
+// The debug module between the CPU and the interconnect (DEBUG = 1), or a plain connection
+//
+generate
+if (DEBUG == 0)
+begin : g_nodbg
+   assign wb_adr = c_adr;
+   assign wb_out = c_out;
+   assign wb_cyc = c_cyc;
+   assign wb_we  = c_we;
+   assign wb_sel = c_sel;
+   assign wb_stb = c_stb;
+   assign c_mux  = wb_mux;
+   assign c_ack  = wb_ack;
+   assign dbg_rx_ready_o = 1'b0;
+   assign dbg_tx_data_o  = 8'h00;
+   assign dbg_tx_valid_o = 1'b0;
+end
+else
+begin : g_dbg
+   wb_dbg dbg
+   (
+      .clk(wb_clk), .rst(sys_rst),
+      .cpu_adr_i(c_adr), .cpu_dat_i(c_out), .cpu_dat_o(c_mux), .cpu_cyc_i(c_cyc), .cpu_stb_i(c_stb),
+      .cpu_we_i(c_we), .cpu_sel_i(c_sel), .cpu_ack_o(c_ack),
+      .bus_adr_o(wb_adr), .bus_dat_o(wb_out), .bus_dat_i(wb_mux), .bus_cyc_o(wb_cyc), .bus_stb_o(wb_stb),
+      .bus_we_o(wb_we), .bus_sel_o(wb_sel), .bus_ack_i(wb_ack),
+      .rx_data_i(dbg_rx_data_i), .rx_valid_i(dbg_rx_valid_i), .rx_ready_o(dbg_rx_ready_o),
+      .tx_data_o(dbg_tx_data_o), .tx_valid_o(dbg_tx_valid_o), .tx_ready_i(dbg_tx_ready_i)
+   );
+end
+endgenerate
 
 //______________________________________________________________________________
 //

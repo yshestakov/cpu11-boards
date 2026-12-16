@@ -48,6 +48,14 @@ targets:
 
   # vm2 at 95 MHz with the bootstrap loader in the RAM and the PC11 reader on channel 1: serve a tape with
   # tools/cpu11_mux.py run ... --lda lib/soc/tst/boot_test.tape, the PDP-11 starts the loader after a reset
+  # vm2 with the debug module (docs/wb-dbg.md) on channel 4 and a counting loop at priority 0 to attach to:
+  # tools/cpu11_mux.py run --channels 5 ..., tools/cpu11_gdb.py --dev <channel 4>, tools/cpu11_dbg.py
+  vm2_mux_dbg:
+    <<: *default
+    description: VM2 SoC at 95 MHz with the debug module on channel 4 of the link, counting loop in the RAM
+    flags: {cpu_vm2: true, image_dbg_demo_vm2: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, QA7_CPU_ID=2, QA7_PLL=qa7_pll95, CONFIG_PLL_95=true, QA7_SYS_CLOCK=95000000, QA7_LINK_BAUD=922000, QA7_DEBUG=1]
+
   vm2_boot:
     <<: *default
     description: VM2 SoC at 95 MHz, bootstrap loader image, PC11 reader on channel 1 of the link
@@ -141,6 +149,10 @@ targets:
     parameters: [WB_SOC_CPU=cpu_adapt_vm2, QA7_CPU_ID=2, QA7_PLL=qa7_pll105, CONFIG_PLL_105=true, QA7_SYS_CLOCK=105000000, QA7_LINK_BAUD=922000, QA7_NO_SW2=true]
 
 parameters:
+  QA7_DEBUG:
+    datatype: int
+    description: 1 - the debug module (wb_dbg) on channel 4 of the link
+    paramtype: vlogdefine
   QA7_PANEL_DEBUG:
     datatype: int
     description: 1 - 7 more LEDs on the panel show the state of the console UART (debugging)

@@ -179,12 +179,20 @@ class LoopTests:
             self.assertTrue(0o1006 <= r["pc"] <= 0o1014 and r["sp"] == 0o2000, "round %d: %s" % (i, {k: oct(v) for k, v in r.items()}))
 
 
+class CosimT11Test(CosimTests, CosimCase):
+    cpu = "t11"
+
+
 class LoopVm2Test(LoopTests, CosimCase):
     cpu, kind = "vm2", "loop"
 
 
 class LoopVm3Test(LoopTests, CosimCase):
     cpu, kind = "vm3", "loop"
+
+
+class LoopT11Test(LoopTests, CosimCase):
+    cpu, kind = "t11", "loop"
 
 
 if __name__ == "__main__":

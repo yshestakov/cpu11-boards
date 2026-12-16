@@ -5,6 +5,10 @@
 //
 `timescale 1ns / 100ps
 
+`ifndef WB_SOC_START
+`define WB_SOC_START 0               // the start word / BSEL of the CPU (t11: 5 = start at 0)
+`endif
+
 module wb_soc_dbg_cosim_tb();
 
 reg         clk;
@@ -34,6 +38,10 @@ begin
 end
 
 wb_soc #(
+`ifdef WB_SOC_T11
+   .CPU_REGS(2),
+   .ACK_UNMAPPED(1),
+`endif
 `ifdef WB_SOC_TICK_US
    .TIMER_TICK(`WB_SOC_TICK_US),
 `endif
@@ -56,7 +64,7 @@ wb_soc #(
    .osc_clk(clk), .sys_clk_p(clk), .sys_clk_n(~clk), .sys_plock(1'b1),
    .sys_us(sys_us), .sys_ms(sys_ms), .sys_rst(sys_rst), .pwr_rst(pwr_rst),
    .ext_reset(1'b1), .ext_ready(1'b1), .sup_rst(1'b0), .sup_pwr(1'b0),
-   .ext_una(16'd0), .ext_boot(2'b11), .ext_halt(1'b0), .ena_timer(1'b1), .ena_slow(1'b0),
+   .ext_una(`WB_SOC_START), .ext_boot(2'b11), .ext_halt(1'b0), .ena_timer(1'b1), .ena_slow(1'b0),
    .uart_rxd(1'b1), .uart_txd(uart_txd), .uart_cts(1'b0), .uart_rts(uart_rts),
    .ch1_rx_ready_i(1'b1), .ch1_tx_data_i(8'h00), .ch1_tx_valid_i(1'b0),
    .ch2_rx_ready_i(1'b1), .ch2_tx_data_i(8'h00), .ch2_tx_valid_i(1'b0),

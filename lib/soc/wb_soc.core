@@ -101,9 +101,17 @@ filesets:
     files:
       - tst/dbg_demo_vm2.mem: {file_type: user, copyto: test.mem}
 
+  testmem_dbg_demo_t11:
+    files:
+      - tst/dbg_demo_t11.mem: {file_type: user, copyto: test.mem}
+
   testmem_dbg_demo_vm3:
     files:
       - tst/dbg_demo_vm3.mem: {file_type: user, copyto: test.mem}
+
+  testmem_dbg_t11:
+    files:
+      - tst/dbg_t11.mem: {file_type: user, copyto: test.mem}
 
   testmem_dbg_vm3:
     files:
@@ -190,6 +198,11 @@ filesets:
     files:
       - tst/dbg_demo_vm3.mem: {file_type: mem, copyto: test.mem}
 
+  # the same for the t11: BSEL 5 starts at 0, an RTT lowers the priority (flag image_dbg_demo_t11)
+  image_dbg_demo_t11:
+    files:
+      - tst/dbg_demo_t11.mem: {file_type: mem, copyto: test.mem}
+
   image_vm2:
     files:
       - tst/vm2.mem: {file_type: mem, copyto: test.mem}
@@ -197,7 +210,7 @@ filesets:
 targets:
   default:
     filesets: [rtl]
-    filesets_append: ["image_vm2? (image_vm2)", "image_dbg_demo_vm2? (image_dbg_demo_vm2)", "image_dbg_demo_vm3? (image_dbg_demo_vm3)", "image_boot_vm2? (image_boot_vm2)", "image_vm3? (image_vm3)", "image_am4? (image_am4)", "image_boot_vm3? (image_boot_vm3)", "image_boot_am4? (image_boot_am4)", "image_f11? (image_f11)", "image_t11? (image_t11)", "image_boot_f11? (image_boot_f11)", "image_boot_t11? (image_boot_t11)"]
+    filesets_append: ["image_vm2? (image_vm2)", "image_dbg_demo_vm2? (image_dbg_demo_vm2)", "image_dbg_demo_vm3? (image_dbg_demo_vm3)", "image_dbg_demo_t11? (image_dbg_demo_t11)", "image_boot_vm2? (image_boot_vm2)", "image_vm3? (image_vm3)", "image_am4? (image_am4)", "image_boot_vm3? (image_boot_vm3)", "image_boot_am4? (image_boot_am4)", "image_f11? (image_f11)", "image_t11? (image_t11)", "image_boot_f11? (image_boot_f11)", "image_boot_t11? (image_boot_t11)"]
     toplevel: wb_soc
     parameters: [WB_SOC_CPU]
 
@@ -377,6 +390,17 @@ targets:
       icarus:
         iverilog_options: [-g2005]
 
+  sim_t11_dbg:
+    description: The debug module (DEBUG = 1) on the t11, driven by a testbench host
+    default_tool: icarus
+    filesets: [rtl, tb_dbg, testmem_dbg_t11]
+    flags: {cpu_t11: true}
+    toplevel: wb_soc_dbg_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_t11, WB_SOC_T11=true, WB_SOC_START=5]
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
   sim_vm3_dbg:
     description: The debug module (DEBUG = 1) on the vm3, driven by a testbench host
     default_tool: icarus
@@ -408,6 +432,28 @@ targets:
     flags: {cpu_vm2: true}
     toplevel: wb_soc_dbg_mux_tb
     parameters: [WB_SOC_CPU=cpu_adapt_vm2]
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  sim_t11_dbg_cosim:
+    description: The debug module on the t11, stepped by a host program (co-simulation of dbg_link.py / cpu11_gdb.py with the RTL)
+    default_tool: icarus
+    filesets: [rtl, tb_dbg_cosim, testmem_dbg_t11]
+    flags: {cpu_t11: true}
+    toplevel: wb_soc_dbg_cosim_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_t11, WB_SOC_T11=true, WB_SOC_START=5]
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  sim_t11_dbg_loop:
+    description: The debug module on the t11, counting loop with a line clock interrupt every 10 us, stepped by a host program
+    default_tool: icarus
+    filesets: [rtl, tb_dbg_cosim, testmem_dbg_demo_t11]
+    flags: {cpu_t11: true}
+    toplevel: wb_soc_dbg_cosim_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_t11, WB_SOC_T11=true, WB_SOC_START=5, WB_SOC_TICK_US=10]
     tools:
       icarus:
         iverilog_options: [-g2005]

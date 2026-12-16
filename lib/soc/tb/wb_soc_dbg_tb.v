@@ -4,6 +4,10 @@
 //
 `timescale 1ns / 100ps
 
+`ifndef WB_SOC_START
+`define WB_SOC_START 0               // the start word / BSEL of the CPU (t11: 5 = start at 0)
+`endif
+
 module wb_soc_dbg_tb();
 
 reg         clk;
@@ -42,6 +46,10 @@ begin
 end
 
 wb_soc #(
+`ifdef WB_SOC_T11
+   .CPU_REGS(2),
+   .ACK_UNMAPPED(1),
+`endif
 `ifdef WB_SOC_MEM32
    .MEM_AW(14),
 `endif
@@ -61,7 +69,7 @@ wb_soc #(
    .osc_clk(clk), .sys_clk_p(clk), .sys_clk_n(~clk), .sys_plock(1'b1),
    .sys_us(sys_us), .sys_ms(sys_ms), .sys_rst(sys_rst), .pwr_rst(pwr_rst),
    .ext_reset(1'b1), .ext_ready(1'b1), .sup_rst(1'b0), .sup_pwr(1'b0),
-   .ext_una(16'd0), .ext_boot(2'b11), .ext_halt(1'b0), .ena_timer(1'b1), .ena_slow(1'b0),
+   .ext_una(`WB_SOC_START), .ext_boot(2'b11), .ext_halt(1'b0), .ena_timer(1'b1), .ena_slow(1'b0),
    .uart_rxd(1'b1), .uart_txd(uart_txd), .uart_cts(1'b0), .uart_rts(uart_rts),
    .ch1_rx_ready_i(1'b1), .ch1_tx_data_i(8'h00), .ch1_tx_valid_i(1'b0),
    .ch2_rx_ready_i(1'b1), .ch2_tx_data_i(8'h00), .ch2_tx_valid_i(1'b0),
@@ -302,10 +310,12 @@ begin
    wr_mem1(22'o3101, 8'hAA, 8'hBB, 8'hCC);       // odd start: byte lanes
    rd_mem(22'o3100, 8'd4);
    check("odd write", {rb[5], rb[4], rb[3]}, 24'hCCBBAA);
+`ifndef WB_SOC_T11                                     // the T-11 has no bus timeout: the SoC acknowledges every address
    rd_mem(22'o7000000, 8'd2);
    check("bus error", rb[0], 3);
    rd_reg(8'h02);
    check("timeout flag", v[31], 1);
+`endif
    rd_mem(22'o1042, 8'd2);
    check("works after a bus error", rb[0], 0);
 
@@ -417,7 +427,12 @@ begin
    wr_reg(8'h03, 32'o1100);
    wr_reg(8'h01, 32'd17);
    wait_parked;
-   rd_reg(8'h02); check("a read comparator ignores writes: reason", (v >> 2) & 7, 4);
+   rd_reg(8'h02);
+`ifdef WB_SOC_T11                                      // the T-11 reads the destination of a MOV before it writes it: a read comparator sees that read
+   check("a read comparator sees the read of the T-11 destination: reason", (v >> 2) & 7, 5);
+`else
+   check("a read comparator ignores writes: reason", (v >> 2) & 7, 4);
+`endif
    wr_reg(8'h13, 32'h0);
 
    // a read watch (the fetch of the instruction counts, there is no fetch indicator)

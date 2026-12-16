@@ -308,3 +308,83 @@ Answered in the review of this PR:
 
 **Open: 6. The client.** Is a PDP-11 port of GDB (C1) wanted, now or later, and is an own command line client (C2) acceptable as the interim?
 Stages 1 to 3 do not depend on it: the translator is tested with a scripted client in every case.
+
+## 12. Appendix A: the client in detail (decision 6)
+
+**Would a light-weight Python client follow the GDB protocol?** It does if it is built as a **real RSP client**: it connects to
+`cpu11_gdb.py` over TCP and uses the same packets GDB would (`qSupported`, the `target.xml` transfer, `?`, `g`, `G`, `m`, `M`, `c`, `s`,
+`Z1`..`Z4`, `0x03`). It is then **a client of the GDB protocol, not GDB**: no symbols, no expressions, no backtrace, but the server is
+exercised over the same wire format a GDB would use, and the client can be thrown away the day a GDB port exists. The other way, a
+client that calls the debug module's transport directly (`dbg_link.py`), is simpler and a little faster, but then nothing tests the RSP
+side and a real GDB would be the first to try it.
+
+```mermaid
+flowchart LR
+    subgraph NOW["now: interim"]
+        PY["cpu11_dbg.py<br/>light client: regs, x, step, cont,<br/>break, watch, load, disasm"]
+    end
+    subgraph LATER["later: C1"]
+        GDB["pdp11-aout-gdb<br/>(a PDP-11 port, separate project)"]
+    end
+    SRV["cpu11_gdb.py<br/>RSP server, TCP :3333"]
+    PY -- "RSP" --> SRV
+    GDB -- "RSP" --> SRV
+    SRV --> DM["wb_dbg, board"]
+```
+
+What the light client could offer, at about 300 to 500 lines on top of the same framing code:
+
+| Command | How |
+|---------|-----|
+| `regs`, `reg r3 = 0o1000` | `g` / `G` |
+| `x 1000 16`, `x/w`, `x/b`, `dump file` | `m` (the I/O page only on request) |
+| `load prog.lda` or `prog.bin 0o1000` | `M` blocks (the repository already reads absolute loader files for the paper tape reader) |
+| `break 1000`, `watch 177564 w`, `delete n` | `Z1` .. `Z4` (E01 when the four comparators are used) |
+| `step`, `cont`, Ctrl-C | `s`, `c`, `0x03` |
+| `disasm [addr] [n]` | reads the memory with `m` and calls **`pdp11-aout-objdump`** (a binary, `-m pdp11 -D`), which is in the docker image and not installed on this machine |
+| `next` (step over `JSR`) | a breakpoint after the `JSR`, needs the instruction length |
+
+Left out on purpose: expressions, symbols and source lines (they need the GDB port, or a symbol reader added to the client later:
+`pdp11-aout-nm` gives the symbols of an a.out).
+
+**Why a PDP-11 GDB (C1) is a separate project:** besides the target description it needs the breakpoint instruction, a frame unwinder for
+`gcc-pdp11` code (the prologue analysis), the disassembler hook (opcodes already supports PDP-11) and a build of GDB with
+`--target=pdp11-aout`. Estimate: some weeks of part time work, mostly the unwinder; not measured.
+
+## 13. Appendix B: ODT and the HALT mode of the CPUs
+
+**What exists, from the sources:**
+
+| CPU | Console debugger | How it is entered |
+|-----|------------------|-------------------|
+| lsi | **ODT in the microcode** (`lsi/rom/doc/odt.md`): examine, deposit, registers, go, proceed; no single step | `HALT` instruction, a double bus error, the `HALT` input low (`vm_halt`), a power-up option, a serial BREAK |
+| am4 | microcoded ODT | `HALT` input (`irq[4] <= vm_halt`) and the instruction |
+| f11 | ODT, or exception 10 (option E7) | `HALT` |
+| vm3 | **no ODT; a HALT mode with an external ROM** | `HALT` instruction, the `HALT` input, a double error in kernel mode (test `vm3/tst/haltm.mac`); a halt stack at `100000`, vector 160, a halt-mode debug register at `177710`, left with `RTI` or `RTT` |
+| vm2 | HALT mode, its bus cycles are flagged by the address MSB; the core keeps a copy of the PC (`cpc`) | the `HALT` input (`vm_halt`) |
+| vm1 | no internal ODT, "special HALT mode and external ROM" (readme); `HALT` and double error take the vectors `160002` and `160006` | `HALT` |
+| t11 | none found | the `HLT` pin raises a supervisor exception |
+
+**Does it make sense to write an ODT-like firmware for the HALT mode of the vm1 and vm2 (and vm3)?** Yes, as a **separate, optional
+project**, for two reasons that are independent of the GDB work:
+
+1. **A console monitor for the CPUs that have none.** The lsi, am4 and f11 give ODT for free on the console (channel 0); the vm1, vm2
+   and vm3 would get the same experience (`/` examine, `<CR>` close, `$` registers, `P` proceed, `G` go) from a ROM in PDP-11 code,
+   about 1 KB, assembled with `pdp11-aout-as` and served by a small ROM slave. The command set can follow `odt.md`. It needs a way to reach
+   the ROM in the SoC (for the vm2 and vm3 the address MSB of `wbm_adr_o` marks a halt-mode access, for the vm1 the vectors at 160002
+   and 160006 lead into the I/O page) and a trigger (the `HALT` input from a panel key or a serial break).
+2. **A second debug backend for the module.** In HALT mode the CPU does not use the program's stack or vectors, and it is entered by an
+   NMI-like request, so it works **at priority 7 and with the stack in ruins**, which the trap-vector method cannot do. `HALT` also gives
+   a software breakpoint without the vector 14 overlay (the host writes `000000` instead of `BPT`). That is decision 4, ignored for now;
+   the register map and the transport of `wb_dbg` do not change if this backend is added later.
+
+**What stays unknown, and has to be learned before such a firmware is written:** the exact entry sequence of the vm1 and vm2 (the vm3 is
+documented by its test), which registers are saved where, whether `RTT` leaves halt mode on each CPU, how the vm1's ROM is mapped. The
+vm1 documentation is a Russian PDF (`vm1/doc/1801vm1.pdf`); the model itself is the reference.
+
+**How this relates to the GDB work:** it does not block it. A `HALT` instruction in a program on lsi, am4 or f11 drops the CPU into the
+microcoded ODT on channel 0 and the debug module cannot park it there (the CPU does not execute instructions); the stop is visible as
+"the program stopped and the console shows `@`". Handling that case in the translator (a stop reply) is a later refinement.
+A cheap addition for those CPUs: a **break key** (a virtual key of the panel wired to the `HALT` input, as the DE0 already does with SW2)
+enters ODT from the host.
+

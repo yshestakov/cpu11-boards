@@ -96,6 +96,10 @@ filesets:
     files:
       - tst/dbg_vm2.mem: {file_type: user, copyto: test.mem}
 
+  testmem_dbg_vm3:
+    files:
+      - tst/dbg_vm3.mem: {file_type: user, copyto: test.mem}
+
   testmem_vm2:
     files:
       - tst/vm2.mem: {file_type: user, copyto: test.mem}
@@ -172,6 +176,11 @@ filesets:
     files:
       - tst/dbg_demo_vm2.mem: {file_type: mem, copyto: test.mem}
 
+  # the same for the vm3: start vector 24/26 (flag image_dbg_demo_vm3)
+  image_dbg_demo_vm3:
+    files:
+      - tst/dbg_demo_vm3.mem: {file_type: mem, copyto: test.mem}
+
   image_vm2:
     files:
       - tst/vm2.mem: {file_type: mem, copyto: test.mem}
@@ -179,7 +188,7 @@ filesets:
 targets:
   default:
     filesets: [rtl]
-    filesets_append: ["image_vm2? (image_vm2)", "image_dbg_demo_vm2? (image_dbg_demo_vm2)", "image_boot_vm2? (image_boot_vm2)", "image_vm3? (image_vm3)", "image_am4? (image_am4)", "image_boot_vm3? (image_boot_vm3)", "image_boot_am4? (image_boot_am4)", "image_f11? (image_f11)", "image_t11? (image_t11)", "image_boot_f11? (image_boot_f11)", "image_boot_t11? (image_boot_t11)"]
+    filesets_append: ["image_vm2? (image_vm2)", "image_dbg_demo_vm2? (image_dbg_demo_vm2)", "image_dbg_demo_vm3? (image_dbg_demo_vm3)", "image_boot_vm2? (image_boot_vm2)", "image_vm3? (image_vm3)", "image_am4? (image_am4)", "image_boot_vm3? (image_boot_vm3)", "image_boot_am4? (image_boot_am4)", "image_f11? (image_f11)", "image_t11? (image_t11)", "image_boot_f11? (image_boot_f11)", "image_boot_t11? (image_boot_t11)"]
     toplevel: wb_soc
     parameters: [WB_SOC_CPU]
 
@@ -359,6 +368,17 @@ targets:
       icarus:
         iverilog_options: [-g2005]
 
+  sim_vm3_dbg:
+    description: The debug module (DEBUG = 1) on the vm3, driven by a testbench host
+    default_tool: icarus
+    filesets: [rtl, tb_dbg, testmem_dbg_vm3]
+    flags: {cpu_vm3: true}
+    toplevel: wb_soc_dbg_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_vm3, WB_SOC_MEM32=true, WB_SOC_GPIO14=true, WB_SOC_GPIO_SEL1=true]
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
   # the same, driven from the host software on stdin/stdout (tools/dbg_cosim.py, tools/test_dbg_cosim.py)
   sim_vm2_dbg_cosim:
     description: The debug module on the vm2, stepped by a host program (co-simulation of dbg_link.py / cpu11_gdb.py with the RTL)
@@ -379,6 +399,17 @@ targets:
     flags: {cpu_vm2: true}
     toplevel: wb_soc_dbg_mux_tb
     parameters: [WB_SOC_CPU=cpu_adapt_vm2]
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  sim_vm3_dbg_cosim:
+    description: The debug module on the vm3, stepped by a host program (co-simulation of dbg_link.py / cpu11_gdb.py with the RTL)
+    default_tool: icarus
+    filesets: [rtl, tb_dbg_cosim, testmem_dbg_vm3]
+    flags: {cpu_vm3: true}
+    toplevel: wb_soc_dbg_cosim_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_vm3, WB_SOC_MEM32=true, WB_SOC_GPIO14=true, WB_SOC_GPIO_SEL1=true]
     tools:
       icarus:
         iverilog_options: [-g2005]

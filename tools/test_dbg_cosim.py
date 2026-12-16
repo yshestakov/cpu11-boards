@@ -32,6 +32,7 @@ def find_fusesoc():
 
 
 class CosimCase(unittest.TestCase):
+    cpu = "vm2"
     build_dir = None
     tmp = None
 
@@ -41,7 +42,7 @@ class CosimCase(unittest.TestCase):
         if not fusesoc or not shutil.which("iverilog") or not shutil.which("vvp"):
             raise unittest.SkipTest("iverilog or fusesoc not found")
         cls.tmp = tempfile.mkdtemp(prefix="cosim-", dir=os.environ.get("TMPDIR"))
-        cls.build_dir = dbg_cosim.build(cls.tmp, fusesoc=fusesoc, cwd=ROOT)
+        cls.build_dir = dbg_cosim.build(cls.tmp, fusesoc=fusesoc, cwd=ROOT, cpu=cls.cpu)
 
     @classmethod
     def tearDownClass(cls):
@@ -78,7 +79,9 @@ class CosimCase(unittest.TestCase):
         self.client.set_regs(r)
 
 
-class CosimTest(CosimCase):
+class CosimTests:
+    """The scenarios; run for every CPU that has a test image (a subclass sets `cpu`)."""
+
     def test_registers_at_the_bpt_and_memory(self):
         self.assertEqual(self.link.id()["ncomp"], 4)
         r = self.client.regs()
@@ -130,6 +133,14 @@ class CosimTest(CosimCase):
         stop = self.client.wait_stop(timeout=120)
         self.assertEqual(stop["signal"], 2)
         self.assertEqual(self.client.regs()["pc"], 0o1140)
+
+
+class CosimVm2Test(CosimTests, CosimCase):
+    cpu = "vm2"
+
+
+class CosimVm3Test(CosimTests, CosimCase):
+    cpu = "vm3"
 
 
 if __name__ == "__main__":

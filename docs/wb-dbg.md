@@ -257,3 +257,28 @@ the light client (`rsp_client.py`). The CPU runs the counting loop of `dbg_demo_
    Any program that runs below priority 7 on the SoC needs a vector 100.
 
 Not tested: the console (channel 0) and the panel at the same time as the debug channel on the board, other CPUs, long runs (hours), temperature.
+
+
+## Stage 4: other CPUs
+
+### vm3 (simulated, bitstream built, not run on a board)
+
+`sim_vm3_dbg` (the same 115 checks as the vm2, image `lib/soc/tst/dbg_vm3.mem`: start vector 24/26) and `sim_vm3_dbg_cosim` (the 5 scenarios of the real host software against the RTL) pass.
+
+**What was different, measured with the bus trace**
+
+| | vm2 | vm3 |
+|-|-----|-----|
+| order of a trap | push PSW, push PC, read 14, read 16 | **read 16, push PSW, push PC, read 14** |
+| debug interrupt | same as the trap | same as the trap (checked by the HALT tests) |
+| start | vector 0/2 | vector 24/26 (`boot_i` = 11) |
+| RAM | 16 KB | 32 KB (`MEM_AW` 14) |
+| window 17774000, injection, RTT pops, T bit, `BPT` check | works | works unchanged |
+
+The module had waited for the read of 16 after the read of 14 to leave the "vector" state, so on the vm3 it never parked. It now needs only the first fetch at the parked loop
+(`CS_VEC`, `CS_ENTER`); the frame is still the last two writes before the read of 14, which is the last vector read on both CPUs. Nothing else had to change:
+the frame rule `TRAP_PUSH_FIRST = 1` holds for the vm3 as well, the parameter `TRAP_PUSH_FIRST = 0` has not been needed by any CPU so far.
+
+Limits of the vm3: with the MMU **on** the program's addresses are virtual: the PC compared by an execution comparator and the addresses the translator sends are not translated
+(the comparators and the memory commands are physical); the stage 3a limits (watch needs RUN, reads count fetches) apply. The MMU was not tested. QA7 target `vm3_mux_dbg`
+(75 MHz, image `dbg_demo_vm3.mem`, Vivado: WNS +0.496 ns, WHS +0.036 ns, image read) is built; **it has not been programmed**.

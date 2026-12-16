@@ -60,7 +60,8 @@ module wb_soc #(
    parameter PANEL_CPU_ID = 0,           // PANEL: CPU ID reported to the host (see wb_panel), 0 - unknown
    parameter PANEL_BOARD_ID = 0,         // PANEL: board ID reported to the host, 0 - unknown
    parameter PANEL_XLEDS  = 0,           // PANEL: extra LEDs of the board after the 8 of the SoC, 0..4 (panel_xleds_i)
-   parameter DEBUG        = 0,           // 1 - debug module wb_dbg between the CPU and the interconnect (ports dbg_*; docs/wb-dbg.md)
+   parameter DEBUG        = 0,
+   parameter [11:0] DBG_VEC = 12'o310,    // DEBUG = 1: vector of the debug interrupt (priority 7)           // 1 - debug module wb_dbg between the CPU and the interconnect (ports dbg_*; docs/wb-dbg.md)
    parameter PANEL_DEBUG  = 0            // PANEL: 1 - 7 more LEDs after the others show the state of the console UART (needs 8 + PANEL_XLEDS + 7 <= 15)
 )(
    input          osc_clk,             // external oscillator clock
@@ -157,6 +158,9 @@ wire  [N_SLV*16-1:0] s_dat;
 wire              vm_istb, vm_iack, vm_una;
 wire  [15:0]      vm_ivec;
 wire              tx_irq, tx_ack, rx_irq, rx_ack;
+wire              dbg_irq, dbg_iack;
+wire  [7:0]       d_rx_data, d_tx_data;          // byte stream of the debug module: ports (MUX = 0) or channel 4 of the multiplexer
+wire              d_rx_valid, d_rx_ready, d_tx_valid, d_tx_ready;
 wire  [15:0]      baud;
 wire              mux_rst_req, mux_pwr_req;
 wire  [15:0]      reg0, reg1;
@@ -247,21 +251,23 @@ begin : g_nodbg
    assign wb_stb = c_stb;
    assign c_mux  = wb_mux;
    assign c_ack  = wb_ack;
-   assign dbg_rx_ready_o = 1'b0;
-   assign dbg_tx_data_o  = 8'h00;
-   assign dbg_tx_valid_o = 1'b0;
+   assign d_rx_ready = 1'b0;
+   assign d_tx_data  = 8'h00;
+   assign d_tx_valid = 1'b0;
+   assign dbg_irq = 1'b0;
 end
 else
 begin : g_dbg
-   wb_dbg dbg
+   wb_dbg #(.DBG_VEC(DBG_VEC)) dbg
    (
       .clk(wb_clk), .rst(sys_rst),
       .cpu_adr_i(c_adr), .cpu_dat_i(c_out), .cpu_dat_o(c_mux), .cpu_cyc_i(c_cyc), .cpu_stb_i(c_stb),
       .cpu_we_i(c_we), .cpu_sel_i(c_sel), .cpu_ack_o(c_ack),
       .bus_adr_o(wb_adr), .bus_dat_o(wb_out), .bus_dat_i(wb_mux), .bus_cyc_o(wb_cyc), .bus_stb_o(wb_stb),
       .bus_we_o(wb_we), .bus_sel_o(wb_sel), .bus_ack_i(wb_ack),
-      .rx_data_i(dbg_rx_data_i), .rx_valid_i(dbg_rx_valid_i), .rx_ready_o(dbg_rx_ready_o),
-      .tx_data_o(dbg_tx_data_o), .tx_valid_o(dbg_tx_valid_o), .tx_ready_i(dbg_tx_ready_i)
+      .rx_data_i(d_rx_data), .rx_valid_i(d_rx_valid), .rx_ready_o(d_rx_ready),
+      .tx_data_o(d_tx_data), .tx_valid_o(d_tx_valid), .tx_ready_i(d_tx_ready),
+      .dbg_irq_o(dbg_irq), .dbg_iack_i(dbg_iack)
    );
 end
 endgenerate
@@ -333,6 +339,12 @@ begin : g_uart
       .cfg_podd(1'b0)
    );
 
+   assign d_rx_data      = dbg_rx_data_i;          // without the multiplexer the stream of the debug module is on the ports
+   assign d_rx_valid     = dbg_rx_valid_i;
+   assign dbg_rx_ready_o = d_rx_ready;
+   assign dbg_tx_data_o  = d_tx_data;
+   assign dbg_tx_valid_o = d_tx_valid;
+   assign d_tx_ready     = dbg_tx_ready_i;
    assign mux_rst_req    = 1'b0;
    assign mux_pwr_req    = 1'b0;
    assign s_dat[79:64]   = 16'h0000;       // no reader without the multiplexer
@@ -368,7 +380,7 @@ begin : g_mux
    wire [7:0]  c1_rx_data, c1_tx_data;                // channel 1 of the multiplexer
    wire        c1_rx_valid, c1_rx_ready, c1_tx_valid, c1_tx_ready;
 
-   localparam N_CH = PANEL ? 4 : 3;
+   localparam N_CH = DEBUG ? 5 : PANEL ? 4 : 3;      // channel 3: panel, channel 4: debug module (channel 3 is unused without the panel)
    wire [8*N_CH-1:0] mx_rx_data, mx_tx_data, mx_rx_drops, mx_tx_drops;
    wire [N_CH-1:0]   mx_rx_valid, mx_rx_ready, mx_tx_valid, mx_tx_ready;
 
@@ -397,6 +409,33 @@ begin : g_mux
    assign {ch2_tx_ready_o, c1_tx_ready, vc_tx_ready} = mx_tx_ready[2:0];
    assign mux_rx_drops_o = mx_rx_drops[23:0];
    assign mux_tx_drops_o = mx_tx_drops[23:0];
+
+   assign dbg_rx_ready_o = 1'b0;                      // the ports dbg_* are not used with the multiplexer
+   assign dbg_tx_data_o  = 8'h00;
+   assign dbg_tx_valid_o = 1'b0;
+
+   if (DEBUG)
+   begin : g_dbgch
+      // channel 4 is the debug module (docs/wb-dbg.md); the module does not know the resets of the multiplexer, it keeps its state
+      assign d_rx_data                  = mx_rx_data[39:32];
+      assign d_rx_valid                 = mx_rx_valid[4];
+      assign mx_rx_ready[4]             = d_rx_ready;
+      assign mx_tx_data[39:32]          = d_tx_data;
+      assign mx_tx_valid[4]             = d_tx_valid;
+      assign d_tx_ready                 = mx_tx_ready[4];
+      if (!PANEL)
+      begin : g_nopanel_ch
+         assign mx_rx_ready[3]          = 1'b1;
+         assign mx_tx_data[31:24]       = 8'h00;
+         assign mx_tx_valid[3]          = 1'b0;
+      end
+   end
+   else
+   begin : g_nodbgch
+      assign d_rx_data  = 8'h00;
+      assign d_rx_valid = 1'b0;
+      assign d_tx_ready = 1'b1;
+   end
 
    if (PANEL)
    begin : g_panel
@@ -498,20 +537,32 @@ wb_gpio #(.ADDR_W(ADDR_W), .SNOOP(CPU_REGS == 1), .SEL_BIT(CPU_REGS ? 0 : GPIO_S
    .gpio0_o(reg0), .gpio1_o(reg1)
 );
 
-wb_vic #(.N(2)) vic
-(
-   .wb_clk_i(wb_clk),
-   .wb_rst_i(vm_dclo),
-   .wb_irq_o(vm_virq),
-   .wb_dat_o(vm_ivec),
-   .wb_stb_i(vm_istb),
-   .wb_ack_o(vm_iack),
-   .wb_una_i(vm_una),
-   .rsel(ext_una),
-   .ivec({{1'b0, UART_PRIO, TX_VEC}, {1'b0, UART_PRIO, RX_VEC}}),
-   .ireq({tx_irq, rx_irq}),
-   .iack({tx_ack, rx_ack})
-);
+generate
+if (DEBUG == 0)
+begin : g_vic
+   wb_vic #(.N(2)) vic
+   (
+      .wb_clk_i(wb_clk), .wb_rst_i(vm_dclo), .wb_irq_o(vm_virq), .wb_dat_o(vm_ivec), .wb_stb_i(vm_istb), .wb_ack_o(vm_iack),
+      .wb_una_i(vm_una), .rsel(ext_una),
+      .ivec({{1'b0, UART_PRIO, TX_VEC}, {1'b0, UART_PRIO, RX_VEC}}),
+      .ireq({tx_irq, rx_irq}),
+      .iack({tx_ack, rx_ack})
+   );
+   assign dbg_iack = 1'b0;
+end
+else
+begin : g_vic_dbg
+   // the debug interrupt is source 0 of the VIC (the winner among equal requests), priority 7
+   wb_vic #(.N(3)) vic
+   (
+      .wb_clk_i(wb_clk), .wb_rst_i(vm_dclo), .wb_irq_o(vm_virq), .wb_dat_o(vm_ivec), .wb_stb_i(vm_istb), .wb_ack_o(vm_iack),
+      .wb_una_i(vm_una), .rsel(ext_una),
+      .ivec({{1'b0, UART_PRIO, TX_VEC}, {1'b0, UART_PRIO, RX_VEC}, {1'b0, 3'o7, DBG_VEC}}),
+      .ireq({tx_irq, rx_irq, dbg_irq}),
+      .iack({tx_ack, rx_ack, dbg_iack})
+   );
+end
+endgenerate
 
 //______________________________________________________________________________
 //

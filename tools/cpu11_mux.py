@@ -54,7 +54,7 @@ CMD_WARM = 0xFE
 CMD_RESYNC = 0xFF
 
 COMMANDS = {"warm": CMD_WARM, "power": CMD_POWER, "txsync": CMD_TXSYNC}
-DEFAULT_NAMES = ("console", "reader", "supervisor", "panel")
+DEFAULT_NAMES = ("console", "reader", "supervisor", "panel", "debug")
 
 
 class FrameDecoder:
@@ -372,7 +372,7 @@ def main(argv=None):
     run.add_argument("port")
     run.add_argument("--baud", type=int, default=921600)
     run.add_argument("--channels", type=int, default=4,
-                     help="number of channels, at least the N_CH of the FPGA, 4 with the panel (default 4)")
+                     help="number of channels, at least the N_CH of the FPGA: 4 with the panel, 5 with the debug module (channel 4); default 4. A channel the FPGA does not have must not be used: its selection is ignored and the bytes go to the channel selected before")
     run.add_argument("--esc", type=lambda s: int(s, 0), default=ESC)
     run.add_argument("--link-dir", help="create symlinks DIR/ch0, DIR/ch1, ... to the PTYs")
     run.add_argument("--reset", choices=("warm", "power"), help="send a reset request at start")

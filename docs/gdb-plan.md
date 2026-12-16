@@ -111,16 +111,16 @@ sequenceDiagram
     participant D as wb_dbg
     participant C as CPU
     participant R as RAM
-    Note over C,R: the program runs; a trace trap, a BPT or a debug interrupt enters the module
+    Note over C,R: the program runs until a trace trap, a BPT or a debug interrupt enters the module
     C->>D: reads vector 14 and 16 (overlay: entry in the window, PSW 340)
-    C->>R: writes PSW, PC onto the stack (the module snoops and keeps them; before or after the vector read, per CPU)
+    C->>R: writes PSW, PC onto the stack (the module snoops and keeps them, the vector reads come before or after, depending on the CPU)
     D-->>C: fetch from the window: BR . (parked)
     H->>D: command: read R0 (register interface)
-    D-->>C: injected MOV R0, @#capture
+    D-->>C: injected instruction: move R0 to the capture register
     C->>D: write to the capture register
     D-->>H: R0
     H->>D: command: write R3 = value
-    D-->>C: injected MOV #value, R3
+    D-->>C: injected instruction: load the value into R3
     Note over H,D: PC and PSW come from the captured frame, SP is corrected by 4 (the trap's push)
     H->>D: command: resume
     D-->>C: injected RTT

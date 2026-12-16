@@ -106,6 +106,13 @@ targets:
     flags: {cpu_f11: true, image_f11: true}
     parameters: [WB_SOC_CPU=cpu_adapt_f11, QA7_CPU_ID=6, QA7_PLL=qa7_pll100, CONFIG_PLL_100=true, QA7_SYS_CLOCK=100000000, QA7_LINK_BAUD=925000, QA7_MEM_AW=14, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=0, 'F11_FILE_MICROM_000="000.rom"', 'F11_FILE_MICROM_001="001.rom"', 'F11_FILE_MICROM_002="002.rom"']
 
+  # f11 with the debug module on channel 4 and the counting loop of the vm3 (start vector 24/26)
+  f11_mux_debug:
+    <<: *default
+    description: F11 SoC at 100 MHz with the debug module on channel 4 of the link, counting loop in the RAM
+    flags: {cpu_f11: true, image_dbg_demo_vm3: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_f11, QA7_CPU_ID=6, QA7_PLL=qa7_pll100, CONFIG_PLL_100=true, QA7_SYS_CLOCK=100000000, QA7_LINK_BAUD=925000, QA7_MEM_AW=14, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=0, QA7_DEBUG=1, 'F11_FILE_MICROM_000="000.rom"', 'F11_FILE_MICROM_001="001.rom"', 'F11_FILE_MICROM_002="002.rom"']
+
   f11_boot:
     <<: *default
     description: F11 SoC at 100 MHz, bootstrap loader image (32 KB layout), PC11 reader on channel 1
@@ -133,6 +140,13 @@ targets:
     description: T-11 SoC at 75 MHz with the debug module on channel 4 of the link, counting loop in the RAM
     flags: {cpu_t11: true, image_dbg_demo_t11: true}
     parameters: [WB_SOC_CPU=cpu_adapt_t11, QA7_CPU_ID=5, QA7_PLL=qa7_pll75, CONFIG_PLL_75=true, QA7_SYS_CLOCK=75000000, QA7_LINK_BAUD=925000, QA7_CPU_REGS=2, QA7_ACK_UNMAPPED=1, QA7_START=5, QA7_DEBUG=1]
+
+  # vm1 at 50 MHz with the debug module on channel 4 (the first vm1 board target; the vm1 starts at 0 with PSW 0)
+  vm1_mux_debug:
+    <<: *default
+    description: VM1 SoC at 50 MHz with the debug module on channel 4 of the link, counting loop in the RAM
+    flags: {cpu_vm1: true, image_dbg_demo_vm1: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm1, QA7_CPU_ID=1, QA7_PLL=qa7_pll50, CONFIG_PLL_50=true, QA7_SYS_CLOCK=50000000, QA7_LINK_BAUD=925000, QA7_CPU_REGS=1, QA7_DEBUG=1]
 
   # the t11 boot test program ends in WAIT: serve lib/soc/tst/boot_test_wait.tape (see docs/bootloader.md)
   t11_boot:
@@ -222,6 +236,10 @@ parameters:
   QA7_GPIO_SEL:
     datatype: int
     description: Address bit that selects display register 1
+    paramtype: vlogdefine
+  CONFIG_PLL_50:
+    datatype: bool
+    description: Enables the module qa7_pll50 in xpll.v
     paramtype: vlogdefine
   CONFIG_PLL_75:
     datatype: bool

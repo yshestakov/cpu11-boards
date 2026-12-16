@@ -34,8 +34,8 @@ begin
 end
 
 wb_soc #(
-`ifdef WB_SOC_TICK200
-   .TIMER_TICK(200),
+`ifdef WB_SOC_TICK_US
+   .TIMER_TICK(`WB_SOC_TICK_US),
 `endif
 `ifdef WB_SOC_MEM32
    .MEM_AW(14),
@@ -69,6 +69,21 @@ wb_soc #(
 always @(posedge clk)
    if (dbg_tx_valid)
       $display("TX %0h", dbg_tx_data);
+
+// +trace: the bus cycles of the CPU (before the debug module)
+always @(posedge clk)
+if (dut.c_cyc && dut.c_stb && dut.c_ack && $test$plusargs("trace"))
+   $display("BUS %0t %s %06o %06o cs=%0d", $time, dut.c_we ? "W" : "R", dut.c_adr, dut.c_we ? dut.c_out : dut.c_mux, dut.g_dbg.dbg.cs);
+
+// +mon: the state of the module (transport, CPU side, injection), printed when it changes
+reg [3:0] m_ts = 0; reg [2:0] m_cs = 0; reg [1:0] m_rs = 0;
+always @(posedge clk)
+if ($test$plusargs("mon") && (m_ts !== dut.g_dbg.dbg.ts || m_cs !== dut.g_dbg.dbg.cs || m_rs !== dut.g_dbg.dbg.rs))
+begin
+   m_ts = dut.g_dbg.dbg.ts; m_cs = dut.g_dbg.dbg.cs; m_rs = dut.g_dbg.dbg.rs;
+   $display("MON %0t ts=%0d cs=%0d rs=%0d run=%0d inj_go=%0d ent=%0d rtt=%0d pc=%o cmd=%0h", $time, m_ts, m_cs, m_rs, dut.g_dbg.dbg.run_active,
+            dut.g_dbg.dbg.inj_go, dut.g_dbg.dbg.inj_entered, dut.g_dbg.dbg.rtt_go, dut.g_dbg.dbg.pc_reg, dut.g_dbg.dbg.cmd);
+end
 
 integer r, ncyc, nb, i;
 reg [7:0] b;

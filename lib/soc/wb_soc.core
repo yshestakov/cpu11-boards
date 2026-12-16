@@ -425,23 +425,23 @@ targets:
 
   # the counting loop with a line clock interrupt every 200 us, stepped by the host software (test_dbg_cosim.py, loop scenarios)
   sim_vm2_dbg_loop:
-    description: The debug module on the vm2, counting loop with fast line clock interrupts, stepped by a host program
+    description: The debug module on the vm2, counting loop with a line clock interrupt every 10 us, stepped by a host program
     default_tool: icarus
     filesets: [rtl, tb_dbg_cosim, testmem_dbg_demo_vm2]
     flags: {cpu_vm2: true}
     toplevel: wb_soc_dbg_cosim_tb
-    parameters: [WB_SOC_CPU=cpu_adapt_vm2, WB_SOC_TICK200=true]
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, WB_SOC_TICK_US=10]
     tools:
       icarus:
         iverilog_options: [-g2005]
 
   sim_vm3_dbg_loop:
-    description: The debug module on the vm3, counting loop with fast line clock interrupts, stepped by a host program
+    description: The debug module on the vm3, counting loop with a line clock interrupt every 10 us, stepped by a host program
     default_tool: icarus
     filesets: [rtl, tb_dbg_cosim, testmem_dbg_demo_vm3]
     flags: {cpu_vm3: true}
     toplevel: wb_soc_dbg_cosim_tb
-    parameters: [WB_SOC_CPU=cpu_adapt_vm3, WB_SOC_MEM32=true, WB_SOC_GPIO14=true, WB_SOC_GPIO_SEL1=true, WB_SOC_TICK200=true]
+    parameters: [WB_SOC_CPU=cpu_adapt_vm3, WB_SOC_MEM32=true, WB_SOC_GPIO14=true, WB_SOC_GPIO_SEL1=true, WB_SOC_TICK_US=10]
     tools:
       icarus:
         iverilog_options: [-g2005]
@@ -513,6 +513,10 @@ parameters:
   WB_SOC_T11:
     datatype: bool
     description: Test bench only - the t11 settings of wb_soc (CPU_REGS = 2, ACK_UNMAPPED = 1)
+    paramtype: vlogdefine
+  WB_SOC_TICK_US:
+    datatype: int
+    description: Line clock tick of the debug simulations, us (default 20000)
     paramtype: vlogdefine
   WB_SOC_TICK200:
     datatype: bool

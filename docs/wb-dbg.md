@@ -281,4 +281,44 @@ the frame rule `TRAP_PUSH_FIRST = 1` holds for the vm3 as well, the parameter `T
 
 Limits of the vm3: with the MMU **on** the program's addresses are virtual: the PC compared by an execution comparator and the addresses the translator sends are not translated
 (the comparators and the memory commands are physical); the stage 3a limits (watch needs RUN, reads count fetches) apply. The MMU was not tested. QA7 target `vm3_mux_dbg`
-(75 MHz, image `dbg_demo_vm3.mem`, Vivado: WNS +0.496 ns, WHS +0.036 ns, image read) is built; **it has not been programmed**.
+(75 MHz, image `dbg_demo_vm3.mem`) was built and tested on the board, see the section after this one.
+
+
+### The step that did not execute (found on the vm3 board, 2026-12-16)
+
+On the vm3 board 79 of 200 breakpoint stops in the counting loop repeated the previous R0: after a `STEP` the PC was unchanged and the instruction had not run
+(R0 and the word at 3000 unchanged, reason `STEP`). A raw link test (RUN to 1010, STEP, 120 times) showed 54 such steps; the bus trace of a simulation with a 10 us line clock
+reproduced it, the vm2 loop with a slow clock did not.
+
+**Cause.** The line clock interrupt (vector 100) is latched while the program is parked at priority 7 and is taken at the first instruction boundary after the resume. The handler
+ends with `RTI`, which restores the PSW *with T set*, and the trace trap follows at once, **before the stepped instruction**: PSW 0320 popped, fetch of the instruction, read of
+vector 102, two pushes, read of 100, the handler, `RTI`, the trace trap with the same PC. **The event interrupt of the vm3 is not masked by the priority bits** (7:5 = 6 in the
+popped PSW did not stop it), so a step cannot be protected by raising the priority; a first attempt that did so was removed. (`RTT`, which the module uses, inhibits the trace
+trap for one instruction; `RTI` does not.)
+
+**Fix, in the module.**
+- *STEP:* the module counts pairs of back-to-back writes of the program since the resume (`pair_cnt`: only a trap or an interrupt entry writes twice in a row; the frame of the trace
+  trap itself is the first pair). A trace entry with a second pair **and** the PC where the step started means an interrupt took the entry before the instruction: the module
+  steps again by itself (`RS_STALL`, T stays set, the host sees no stop). A step into `BR .` still stops after one execution.
+- *RUN:* a first trace entry with no progress from the resume PC is not compared (`first_entry`), so continuing from a breakpoint address does not stop there again at once.
+  Limit: a breakpoint on a one-instruction self loop at the very address the run starts at is skipped once.
+- A stepped `EMT`/`TRAP`/`BPT` runs the handler free (the vector's PSW has T = 0): the step stops after the `RTI` if the handler returns with T, else control is lost until a `BPT`
+  or `HALT`. Not changed.
+
+**Tests.** `sim_vm2_dbg_loop` and `sim_vm3_dbg_loop` (the board demo image, a line clock interrupt every 10 us, the real host software): 25 breakpoint stops count R0 +1 each, 24 steps
+each execute one instruction (PC sequence 1010, 1014, 1006), 10 Ctrl-C stops. The vm3 failed the breakpoint and step tests before the fix (`R0 304 after 304`), both CPUs pass after it.
+The 115 checks of both CPUs and the 5 scenarios of the co-simulation pass as before.
+
+A simulation reads **X** from a register the program never wrote, which breaks the checksum of the response; the demo images initialise R0..R5 (`dbg_demo_vm2.mem`, `dbg_demo_vm3.mem`),
+and `dbg_cosim.py` keeps the raw X lines (`XTX` in its log) for the diagnosis.
+
+### The vm3 on the QA7 board (2026-12-16)
+
+`vm3_mux_dbg`, Vivado 2023.2, 75 MHz, WNS +0.191 ns, WHS +0.026 ns, the RAM image read, no critical warning; the bridge `--channels 5`.
+
+| Test | Result |
+|------|--------|
+| the first bitstream (without the step fix): 10 Ctrl-C, watchpoint, 64 byte memory, registers; 300 Ctrl-C and 40 memory blocks of the soak | ok |
+| the same: 5 / 200 breakpoint stops with R0 counting | **79 of 200 bad** (the step that did not execute) |
+| after the fix: RUN to 1010 + STEP, 120 times (raw link) | 0 anomalies (54 before) |
+| after the fix: the GDB protocol test and the soak (300 Ctrl-C, 200 breakpoint stops, 40 memory blocks) | all ok, 0 bad |

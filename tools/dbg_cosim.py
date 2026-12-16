@@ -31,8 +31,8 @@ class CoSim:
         self.thread.start()
 
     @classmethod
-    def start(cls, build_dir, name="yshestakov_wb_wb_soc_0.1.0", **kw):
-        return cls(["vvp", "-n", "-M.", name], build_dir, **kw)
+    def start(cls, build_dir, name="yshestakov_wb_wb_soc_0.1.0", plusargs=(), **kw):
+        return cls(["vvp", "-n", "-M.", name] + list(plusargs), build_dir, **kw)
 
     def _wait_done(self):
         out = []
@@ -44,7 +44,10 @@ class CoSim:
             if line == b"DONE":
                 return bytes(out)
             if line.startswith(b"TX "):
-                out.append(int(line[3:], 16))
+                if b"x" in line[3:].lower() or b"z" in line[3:].lower():
+                    self.log.append(b"XTX " + line + b"\n")                       # kept for the diagnosis of a corrupt response
+                text = line[3:].decode().lower().replace("x", "0").replace("z", "0")      # a register the program never wrote is X in a simulation
+                out.append(int(text, 16))
             else:
                 self.log.append(line + b"\n")
 

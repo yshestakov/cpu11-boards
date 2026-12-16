@@ -159,6 +159,16 @@ class LoopTests:
             prev = r["r0"]
             self.client.step(timeout=240)                  # off the breakpoint address, as GDB does
 
+    def test_every_step_executes_an_instruction(self):
+        """A latched line clock interrupt must not consume a step (the trace entry after its RTI comes before the instruction)."""
+        self.goto(0o1006)
+        expect = [0o1010, 0o1014, 0o1006]               # INC R0; MOV R0,@#3000 (2 words); BR
+        for i in range(24):
+            stop = self.client.step(timeout=240)
+            r = self.client.regs()
+            self.assertEqual((stop["signal"], r["pc"]), (5, expect[i % 3]), "step %d: pc %o" % (i, r["pc"]))
+            self.assertEqual(r["ps"] & 0o340, 0, "the program's priority is back after step %d" % i)
+
     def test_ctrl_c_of_a_free_run_in_the_loop(self):
         for i in range(10):
             self.client.cont_nowait()

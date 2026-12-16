@@ -127,6 +127,13 @@ targets:
     flags: {cpu_t11: true, image_t11: true}
     parameters: [WB_SOC_CPU=cpu_adapt_t11, QA7_CPU_ID=5, QA7_PLL=qa7_pll75, CONFIG_PLL_75=true, QA7_SYS_CLOCK=75000000, QA7_LINK_BAUD=925000, QA7_CPU_REGS=2, QA7_ACK_UNMAPPED=1, QA7_START=5, QA7_PANEL_DEBUG=1]
 
+  # t11 at 75 MHz with the debug module on channel 4 and the counting loop (BSEL 5: starts at 0, an RTT lowers the priority)
+  t11_mux_debug:
+    <<: *default
+    description: T-11 SoC at 75 MHz with the debug module on channel 4 of the link, counting loop in the RAM
+    flags: {cpu_t11: true, image_dbg_demo_t11: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_t11, QA7_CPU_ID=5, QA7_PLL=qa7_pll75, CONFIG_PLL_75=true, QA7_SYS_CLOCK=75000000, QA7_LINK_BAUD=925000, QA7_CPU_REGS=2, QA7_ACK_UNMAPPED=1, QA7_START=5, QA7_DEBUG=1]
+
   # the t11 boot test program ends in WAIT: serve lib/soc/tst/boot_test_wait.tape (see docs/bootloader.md)
   t11_boot:
     <<: *default

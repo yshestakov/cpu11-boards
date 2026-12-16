@@ -151,6 +151,9 @@ reg         run_active;                            // RUN: the module resumes by
 reg         halt_flag;                             // the host asked to stop a RUN
 reg [15:0]  prev_pc;                               // PC the program was resumed at (RUN)
 reg         first_entry;                           // RUN: no instruction has run since the resume
+reg [15:0]  tent_pc, tent_psw, tent_sp;            // the frame as the last two writes before the vector read (CPUs that push first)
+reg         via_dbg;                               // the entry came through the debug interrupt vector
+reg [1:0]   vec_writes;                            // writes of the CPU between the vector read and the first fetch of the parked loop (CPUs that read the vector first)
 reg [15:0]  step_pc;                               // PC at the start of a STEP
 reg [2:0]   pair_cnt;                              // pairs of back to back writes of the program since the resume: a trap or interrupt entry pushes two words in a row
 reg         prev_w;                                // the last cycle of the program was a write
@@ -237,6 +240,13 @@ always @* begin
       endcase
 end
 
+// the frame of a trap: a CPU that pushes first (vm2, vm3, t11) has written it before the vector read, a CPU that reads the vector first (f11)
+// writes it after; the module takes the two writes after the read if there were two, the two before it otherwise
+wire        f_post = (vec_writes == 2'd2);
+wire [15:0] f_pc   = f_post ? h0_dat : tent_pc;
+wire [15:0] f_psw  = f_post ? h1_dat : tent_psw;
+wire [15:0] f_sp   = f_post ? h0_adr[15:0] : tent_sp;
+
 wire fetch_p    = ev_local & at_p & ~cpu_we_i;
 wire fetch_slot = ev_local & in_slots & ~cpu_we_i & inj_go & (hit_slot == slot) & (hit_word == 4'd0);
 wire write_cap  = ev_local & at_cap & cpu_we_i;
@@ -319,7 +329,7 @@ begin
       pend <= PEND_READ; maddr <= 22'd0; mcnt <= 8'd0; mi <= 8'd0; mgo <= 1'b0; mdone <= 1'b0; merr <= 1'b0; mrd <= 16'd0;
       mtimeout <= 1'b0; mwait <= 1'b0; bus_owned <= 1'b0; m_cyc <= 1'b0; m_adr <= 22'd0; m_dat <= 16'd0; m_we <= 1'b0; m_sel <= 2'd0;
       tx_data_o <= 8'd0; tx_valid_o <= 1'b0;
-      dbg_irq_o <= 1'b0; run_active <= 1'b0; halt_flag <= 1'b0; prev_pc <= 16'd0; first_entry <= 1'b0; step_pc <= 16'd0; pair_cnt <= 3'd0; prev_w <= 1'b0; step_stall <= 1'b0; rs <= RS_IDLE; hit_idx <= 8'd0; hit_addr <= 22'd0;
+      dbg_irq_o <= 1'b0; run_active <= 1'b0; halt_flag <= 1'b0; prev_pc <= 16'd0; first_entry <= 1'b0; tent_pc <= 16'd0; tent_psw <= 16'd0; tent_sp <= 16'd0; via_dbg <= 1'b0; vec_writes <= 2'd0; step_pc <= 16'd0; pair_cnt <= 3'd0; prev_w <= 1'b0; step_stall <= 1'b0; rs <= RS_IDLE; hit_idx <= 8'd0; hit_addr <= 22'd0;
       sticky_v <= 1'b0; sticky_idx <= 2'd0; sticky_a <= 22'd0; wh0_v <= 1'b0; wh1_v <= 1'b0; wh0_idx <= 2'd0; wh1_idx <= 2'd0;
       wh0_a <= 22'd0; wh1_a <= 22'd0;
       for (ci = 0; ci < N_CMP; ci = ci + 1)
@@ -382,35 +392,57 @@ begin
       case (cs)
       CS_PASS:
          if (ev_local & vec14_hit)
-         begin                                     // the trap: the frame is the last two writes (PC pushed last)
-            pc_reg    <= h0_dat;
-            frame_psw <= h1_dat;
-            psw_reg   <= h1_dat & 16'o177757;      // the T bit is the debugger's business
-            sp_raw    <= h0_adr[15:0];
-            wh0_v <= 1'b0; wh1_v <= 1'b0;          // the hits on the two pushes are not the program's
-            if (dbg_v_hit)
+         begin                                     // a trap enters: remember the two writes before the read, count the writes after it
+            tent_pc  <= h0_dat;
+            tent_psw <= h1_dat;
+            tent_sp  <= h0_adr[15:0];
+            via_dbg  <= dbg_v_hit;
+            vec_writes <= 2'd0;
+            cs <= CS_VEC;
+         end
+      CS_VEC, CS_ENTER:                            // the first fetch at the parked loop ends the entry; the order of the vector reads and of the pushes is the CPU's
+      begin
+         if (ev_ack & cpu_we_i & ~local_hit & (vec_writes != 2'd3))
+            vec_writes <= vec_writes + 2'd1;
+         if (fetch_p)
+         begin
+            cs <= CS_PARK;
+            // the pipeline of write hits: a CPU that pushed first has the two pushes in it (they are not the program's: dropped); a CPU that pushes after
+            // the vector read has only the program's own writes in it, they are real hits
+            wh0_v <= 1'b0; wh1_v <= 1'b0;
+            if (f_post & ~sticky_v)
+            begin
+               if (wh1_v)
+               begin
+                  sticky_v <= 1'b1; sticky_idx <= wh1_idx; sticky_a <= wh1_a;
+               end
+               else if (wh0_v)
+               begin
+                  sticky_v <= 1'b1; sticky_idx <= wh0_idx; sticky_a <= wh0_a;
+               end
+            end
+            sp_raw    <= f_sp;
+            frame_psw <= f_psw;
+            psw_reg   <= f_psw & 16'o177757;       // the T bit is the debugger's business
+            pc_reg    <= f_pc;
+            if (via_dbg)
             begin                                  // the debug interrupt: the PC is the one to continue at
                reason  <= REASON_HALT; hit_idx <= 8'd0;
             end
             else if (~step_flag)
             begin                                  // free run: a BPT, reported at its own address
                reason  <= REASON_BPT;
-               pc_reg  <= h0_dat - 16'd2;
+               pc_reg  <= f_pc - 16'd2;
             end
             else if (~run_active)
                reason  <= REASON_STEP;
-            step_stall <= step_flag & ~run_active & ~dbg_v_hit & (pair_cnt >= 3'd2) & (h0_dat == step_pc);
-            cs <= CS_VEC;
-         end
-      CS_VEC, CS_ENTER:                            // the first fetch at the parked loop ends the entry; the order of the vector reads is the CPU's
-         if (fetch_p)                              //   (vm2: 14, 16 after the pushes; vm3: 16 before the pushes, 14 after them)
-         begin
-            cs <= CS_PARK;
+            step_stall <= step_flag & ~run_active & ~via_dbg & (pair_cnt >= (f_post ? 3'd1 : 3'd2)) & (f_pc == step_pc);
             if (run_active)
                rs <= RS_EVAL;
-            else if (step_stall)
+            else if (step_flag & ~via_dbg & (pair_cnt >= (f_post ? 3'd1 : 3'd2)) & (f_pc == step_pc))
                rs <= RS_STALL;
          end
+      end
       CS_PARK:
       begin
          if (write_cap)

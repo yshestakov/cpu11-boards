@@ -70,6 +70,13 @@ targets:
     flags: {cpu_vm3: true, image_vm3: true}
     parameters: [WB_SOC_CPU=cpu_adapt_vm3, QA7_CPU_ID=3, QA7_PLL=qa7_pll75, CONFIG_PLL_75=true, QA7_SYS_CLOCK=75000000, QA7_LINK_BAUD=925000, QA7_MEM_AW=14, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=1]
 
+  # vm3 at 75 MHz with the debug module on channel 4 and the counting loop (start vector 24/26)
+  vm3_mux_dbg:
+    <<: *default
+    description: VM3 SoC at 75 MHz with the debug module on channel 4 of the link, counting loop in the RAM
+    flags: {cpu_vm3: true, image_dbg_demo_vm3: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm3, QA7_CPU_ID=3, QA7_PLL=qa7_pll75, CONFIG_PLL_75=true, QA7_SYS_CLOCK=75000000, QA7_LINK_BAUD=925000, QA7_MEM_AW=14, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=1, QA7_DEBUG=1]
+
   # am4 at 85 MHz (as the old soc_qa7), 16 KB RAM; 85 MHz / 921600 = 92.2, floor 92, the real rate is 923913 baud (+0.25 %)
   am4_mux:
     <<: *default

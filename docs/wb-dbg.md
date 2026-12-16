@@ -1,6 +1,6 @@
 # `wb_dbg`: the debug module, transport and registers (specification, stage 0)
 
-Status: **specification; stages 2 and 3a (`lib/wb_dbg/rtl/wb_dbg.v`) are built and simulated on the vm2 with the real core: registers, memory, step, `BPT`, four comparators and `RUN`. `HALT` of a free running program, `TRAP_PUSH_FIRST = 0`, other CPUs, the mux channel and the board are not built yet.**
+Status: **specification; stages 2 and 3 (`lib/wb_dbg/rtl/wb_dbg.v`) are built and simulated on the vm2 with the real core: registers, memory, step, `BPT`, four comparators, `RUN`, `HALT` of a free running program (debug interrupt) and the transport on channel 4 of the multiplexer. A QA7 bitstream target exists (`vm2_mux_dbg`). Not built: `TRAP_PUSH_FIRST = 0`, the other CPUs, a free-run watch by the debug interrupt, the DE0 board; nothing has run on a board yet.**
 the Python model in the tests) and the future RTL. The design and the decisions are in [gdb-plan.md](gdb-plan.md); this document fixes
 the details the plan leaves open. Everything marked **to be refined in simulation** may change when the RTL meets the CPUs; the
 **transport frames and the register map** are meant to stay.
@@ -166,7 +166,7 @@ Test: `fusesoc run --target=sim_vm2_dbg yshestakov:wb:wb_soc` (testbench `lib/so
 
 | Built | Not built (later stages) |
 |-------|--------------------------|
-| frames, `ID`, `READ_REG`, `WRITE_REG`, `READ_MEM`, `WRITE_MEM`, status codes, idle resync | `HALT` of a free running program (debug interrupt) |
+| frames, `ID`, `READ_REG`, `WRITE_REG`, `READ_MEM`, `WRITE_MEM`, status codes, idle resync | free-run watchpoints by the debug interrupt (a watchpoint needs RUN) |
 | R0..R5 by injected `MOV`, PC, PSW, SP (written by an injected `MOV #,SP` at resume) | `HALT` (the debug interrupt): debugging starts at the first `BPT` |
 | memory through the own bus master (byte lanes, bus timeout -> `ST_BUSERR`) | `TRAP_PUSH_FIRST = 0`, other CPUs |
 | `RESUME`, `STEP` (T bit in the second pop), `CLEAR`, reasons `STEP` / `BPT` | |
@@ -215,3 +215,25 @@ acknowledge cycle ends.
 Mutation check of this stage: 26 breakages, all caught or equivalent: a hang counts as caught (the testbench has a time limit); two mutations
 (the sticky hit not cleared at the start of a RUN, and not consumed at its stop) hide each other, and the `~local_hit` in the data compare is redundant with
 `cs == CS_PASS`.
+
+
+## Stage 3b/3c: HALT by the debug interrupt, channel 4, the board target
+
+**HALT of a free running program.** `CTRL.HALT` in free run raises a request to the VIC (priority 7, vector `DBG_VEC` = 0310, source 0 of the VIC so it wins ties); the
+module overlays the reads of 0310/0312 like those of 14/16 and the stop reason is `HALT` with the PC the program was interrupted at (no `- 2`). **Measured on the vm2 with
+the same bus trace as for `BPT`**: the interrupt pushes PSW (SP-2) then PC (SP-4) and reads the vector afterwards, so `TRAP_PUSH_FIRST = 1` for it as well. The request is
+dropped when the VIC acknowledges it or the CPU is parked. In a RUN `HALT` is a flag checked at the next trace entry (no VIC).
+**Limit:** the interrupt is taken only when the program runs below priority 7 (the PSW is the program's; the test program of the testbench has priority 7 from its
+start word, the host lowers it with `WRITE_REG PSW` before the resume). A program at priority 7 cannot be stopped in free run; a RUN can. The vm2 has no PSW on the bus
+(`177776` times out), so a program cannot lower its priority with a store: the start word, `MTPS` or an `RTI`/`RTT` do.
+
+**Channel 4.** With `MUX = 1` and `DEBUG = 1` `wb_soc` has 5 channels of `wb_uart_mux`: channel 3 is the panel (unused without `PANEL`), channel 4 the debug module.
+Test: `sim_vm2_dbg_mux` (the host side of the link in the testbench: select channel 4, ID, enable, wait for the `BPT`, registers, ESC bytes in the data in both directions).
+`tools/cpu11_mux.py run --channels 5` creates the fifth PTY ("debug"); the default stays 4, so existing 4-channel bitstreams work as before. **A channel the FPGA does not
+have must not be used**: the hardware ignores the selection and the bytes go to the channel selected before.
+
+**Board.** `boards/qa7/qa7.core` target `vm2_mux_dbg` (`QA7_DEBUG=1`) with the image `lib/soc/tst/dbg_demo_vm2.mem`: a counting loop (`INC R0`, `MOV R0,@#3000`) at priority 0, to
+attach to with `cpu11_gdb.py` (the attach uses `HALT`). The DE0 board is not changed. Whether it works on the hardware has not been tried.
+
+How the pieces fit on a board: `cpu11_mux.py run --channels 5 --link-dir D ...` -> `cpu11_gdb.py --dev D/debug` -> `cpu11_dbg.py` (or a GDB once the PDP-11 port of
+GDB exists). The mux, the panel and the debug channel can be used at the same time.

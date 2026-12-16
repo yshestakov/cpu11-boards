@@ -15,8 +15,12 @@
 //   - resume = an injected RTT; its two pops (PC, PSW) are answered by sequence: the first and second read outside the window; a step
 //     sets T in the PSW of the second pop.
 //
-// Not in this stage: the debug interrupt (HALT), comparators (RUN, watchpoints), TRAP_PUSH_FIRST = 0. The module starts to debug at
-// the first BPT of the program. The transport is a byte stream (frames of docs/wb-dbg.md section 2).
+// RUN (step-and-compare): the program runs with T = 1; at every trace entry the module compares the PC with the execution comparators and
+// the sticky hit of the data comparators (cycles of the program that passed through the module) and either stops, or resumes by itself.
+// A BPT in the program is told from a trace entry by the word at the previous PC (read through the master port).
+//
+// Not in this stage: the debug interrupt (HALT of a free running program), TRAP_PUSH_FIRST = 0. Without RUN the module starts to debug
+// at the first BPT of the program. The transport is a byte stream (frames of docs/wb-dbg.md section 2).
 //______________________________________________________________________________
 //
 module wb_dbg #(
@@ -65,8 +69,9 @@ localparam [7:0] STX = 8'h02;
 localparam [7:0] CMD_READ_REG = 8'h01, CMD_WRITE_REG = 8'h02, CMD_READ_MEM = 8'h03, CMD_WRITE_MEM = 8'h04, CMD_ID = 8'h7F;
 localparam [7:0] ST_OK = 8'h00, ST_BADCMD = 8'h01, ST_BUSY = 8'h02, ST_BUSERR = 8'h03, ST_NOCPU = 8'h04, ST_BADREG = 8'h05;
 localparam [7:0] R_ID = 8'h00, R_CTRL = 8'h01, R_STATUS = 8'h02, R_PC = 8'h03, R_PSW = 8'h04, R_SP = 8'h05, R_R0 = 8'h08, R_R5 = 8'h0D,
-                 R_FRAME_PSW = 8'h21, R_FRAME_SP = 8'h22;
-localparam [2:0] REASON_NONE = 3'd0, REASON_STEP = 3'd2, REASON_BPT = 3'd3;
+                 R_HIT = 8'h20, R_FRAME_PSW = 8'h21, R_FRAME_SP = 8'h22;
+localparam [2:0] REASON_NONE = 3'd0, REASON_HALT = 3'd1, REASON_STEP = 3'd2, REASON_BPT = 3'd3, REASON_BREAK = 3'd4, REASON_WATCH = 3'd5;
+localparam N_CMP = 4;
 
 localparam [21:0] P_ADR  = DBG_WIN + 22'o400;      // the parked loop
 localparam [15:0] P16    = P_ADR[15:0];
@@ -134,6 +139,21 @@ reg [15:0]  r_cap;                                 // captured by the CPU's writ
 reg         step_flag;                             // the host asked for a step
 reg [2:0]   reason;
 reg         sp_set_v;                              // the host wrote SP
+reg         run_active;                            // RUN: the module resumes by itself until it stops
+reg         halt_flag;                             // the host asked to stop a RUN
+reg [15:0]  prev_pc;                               // PC the program was resumed at (RUN)
+reg [1:0]   rs;                                    // RUN state
+localparam [1:0] RS_IDLE = 2'd0, RS_EVAL = 2'd1, RS_BPTW = 2'd2;
+reg [7:0]   hit_idx;                               // comparator that stopped the CPU
+reg [21:0]  hit_addr;
+reg [21:0]  cmp_addr [0:N_CMP-1];
+reg [7:0]   cmp_ctrl [0:N_CMP-1];                  // bit 0 enable, 2:1 type (0 exec, 1 write, 2 read, 3 access), 7:4 log2 of the length
+reg         sticky_v;                              // a data comparator matched a cycle of the program
+reg [1:0]   sticky_idx;
+reg [21:0]  sticky_a;
+reg         wh0_v, wh1_v;                          // hits on the last two writes (they may be the frame of the trap)
+reg [1:0]   wh0_idx, wh1_idx;
+reg [21:0]  wh0_a, wh1_a;
 reg [15:0]  sp_set;
 
 reg         inj_go;                                // serve BR to the slot at the parked loop
@@ -155,7 +175,34 @@ wire [15:0] slot_w2 = 16'o000400 | {8'd0, d_back[8:1]};
 wire [15:0] d_go    = s16 - (P16 + 16'd2);                                // BR from the parked loop to the slot
 wire [15:0] p_go    = 16'o000400 | {8'd0, d_go[8:1]};
 
-wire        parked   = (cs == CS_PARK) & ~rtt_go & ~resume_req;
+wire        parked   = (cs == CS_PARK) & ~rtt_go & ~resume_req & ~run_active;
+
+// the comparators
+function [21:0] map16(input [15:0] a);                  // the 16 bit address of the program as a physical one (MMU off)
+   map16 = (a >= 16'o160000) ? (22'o17760000 + {6'd0, a} - 22'o160000) : {6'd0, a};
+endfunction
+
+reg [N_CMP-1:0] data_hit;                               // the cycle that is being acknowledged matches
+reg [N_CMP-1:0] exec_hit;                               // the PC matches an execution comparator
+integer ci;
+reg [21:0] ba0, ba1;
+always @* begin
+   ba0 = {cpu_adr_i[21:1], 1'b0};
+   ba1 = {cpu_adr_i[21:1], 1'b1};
+   for (ci = 0; ci < N_CMP; ci = ci + 1)
+   begin
+      data_hit[ci] = cmp_ctrl[ci][0] & (cmp_ctrl[ci][2:1] != 2'd0)
+                   & ((cmp_ctrl[ci][2:1] == 2'd3) | (cmp_ctrl[ci][2:1] == (cpu_we_i ? 2'd1 : 2'd2)))
+                   & ((cpu_sel_i[0] & ((ba0 >> cmp_ctrl[ci][7:4]) == (cmp_addr[ci] >> cmp_ctrl[ci][7:4])))
+                    | (cpu_sel_i[1] & ((ba1 >> cmp_ctrl[ci][7:4]) == (cmp_addr[ci] >> cmp_ctrl[ci][7:4]))));
+      exec_hit[ci] = cmp_ctrl[ci][0] & (cmp_ctrl[ci][2:1] == 2'd0)
+                   & ((map16(pc_reg) >> cmp_ctrl[ci][7:4]) == (cmp_addr[ci] >> cmp_ctrl[ci][7:4]));
+   end
+end
+wire        any_data_hit = |data_hit;
+wire [1:0]  data_idx = data_hit[0] ? 2'd0 : data_hit[1] ? 2'd1 : data_hit[2] ? 2'd2 : 2'd3;
+wire [1:0]  exec_idx = exec_hit[0] ? 2'd0 : exec_hit[1] ? 2'd1 : exec_hit[2] ? 2'd2 : 2'd3;
+wire        prog_cycle = ev_ack & ~local_hit & run_active & (cs == CS_PASS);
 
 reg [15:0]  ldat;
 always @* begin
@@ -208,7 +255,7 @@ wire [31:0] wval   = {rxb[4], rxb[3], rxb[2], rxb[1]};
 wire        rx_take = rx_valid_i & rx_ready_o;
 assign      rx_ready_o = (ts <= TS_CKS);
 
-wire [31:0] status = {mtimeout, 15'd0, 8'd0, 2'd0, (inj_go | rtt_go), reason, ~parked & enable, parked};
+wire [31:0] status = {mtimeout, 15'd0, hit_idx, 2'd0, (inj_go | rtt_go), reason, ~parked & enable, parked};
 
 reg [31:0]  rv;                                    // value of a register read
 reg         rok;
@@ -221,9 +268,15 @@ always @* begin
    R_PC:        rv = {16'd0, pc_reg};
    R_PSW:       rv = {16'd0, psw_reg};
    R_SP:        rv = {16'd0, sp_set_v ? sp_set : sp_raw + 16'd4};
+   R_HIT:       rv = {10'd0, hit_addr};
    R_FRAME_PSW: rv = {16'd0, frame_psw};
    R_FRAME_SP:  rv = {16'd0, sp_raw};
-   default:     rok = (rreg >= R_R0) & (rreg <= R_R5);
+   default:
+   begin
+      rok = ((rreg >= R_R0) & (rreg <= R_R5)) | (rreg[7:3] == 5'b00010);        // R0..R5, comparators 0x10..0x17
+      if (rreg[7:3] == 5'b00010)
+         rv = rreg[0] ? {24'd0, cmp_ctrl[rreg[2:1]]} : {10'd0, cmp_addr[rreg[2:1]]};
+   end
    endcase
 end
 
@@ -252,6 +305,13 @@ begin
       pend <= PEND_READ; maddr <= 22'd0; mcnt <= 8'd0; mi <= 8'd0; mgo <= 1'b0; mdone <= 1'b0; merr <= 1'b0; mrd <= 16'd0;
       mtimeout <= 1'b0; mwait <= 1'b0; bus_owned <= 1'b0; m_cyc <= 1'b0; m_adr <= 22'd0; m_dat <= 16'd0; m_we <= 1'b0; m_sel <= 2'd0;
       tx_data_o <= 8'd0; tx_valid_o <= 1'b0;
+      run_active <= 1'b0; halt_flag <= 1'b0; prev_pc <= 16'd0; rs <= RS_IDLE; hit_idx <= 8'd0; hit_addr <= 22'd0;
+      sticky_v <= 1'b0; sticky_idx <= 2'd0; sticky_a <= 22'd0; wh0_v <= 1'b0; wh1_v <= 1'b0; wh0_idx <= 2'd0; wh1_idx <= 2'd0;
+      wh0_a <= 22'd0; wh1_a <= 22'd0;
+      for (ci = 0; ci < N_CMP; ci = ci + 1)
+      begin
+         cmp_addr[ci] <= 22'd0; cmp_ctrl[ci] <= 8'd0;
+      end
    end
    else
    begin
@@ -275,6 +335,22 @@ begin
          h0_adr <= cpu_adr_i; h0_dat <= cpu_dat_i;
       end
 
+      // hits of the data comparators: a read is a hit at once, a write only when it is not one of the last two writes of the
+      // program (the frame pushed by the trap would be a hit on a watched stack)
+      if (prog_cycle & cpu_we_i)
+      begin
+         wh1_v <= wh0_v; wh1_idx <= wh0_idx; wh1_a <= wh0_a;
+         wh0_v <= any_data_hit; wh0_idx <= data_idx; wh0_a <= cpu_adr_i;
+         if (wh1_v & ~sticky_v)
+         begin
+            sticky_v <= 1'b1; sticky_idx <= wh1_idx; sticky_a <= wh1_a;
+         end
+      end
+      else if (prog_cycle & any_data_hit & ~sticky_v)
+      begin
+         sticky_v <= 1'b1; sticky_idx <= data_idx; sticky_a <= cpu_adr_i;
+      end
+
       if (inj_start)
       begin
          inj_go <= 1'b1;
@@ -289,7 +365,14 @@ begin
             frame_psw <= h1_dat;
             psw_reg   <= h1_dat & 16'o177757;      // the T bit is the debugger's business
             sp_raw    <= h0_adr[15:0];
-            reason    <= step_flag ? REASON_STEP : REASON_BPT;
+            wh0_v <= 1'b0; wh1_v <= 1'b0;          // the hits on the two pushes are not the program's
+            if (~step_flag)
+            begin                                  // free run: a BPT, reported at its own address
+               reason  <= REASON_BPT;
+               pc_reg  <= h0_dat - 16'd2;
+            end
+            else if (~run_active)
+               reason  <= REASON_STEP;
             cs <= CS_VEC;
          end
       CS_VEC:
@@ -297,7 +380,11 @@ begin
             cs <= CS_ENTER;
       CS_ENTER:
          if (fetch_p)
+         begin
             cs <= CS_PARK;
+            if (run_active)
+               rs <= RS_EVAL;
+         end
       CS_PARK:
       begin
          if (write_cap)
@@ -318,14 +405,60 @@ begin
          if (resume_req)
             rtt_go <= 1'b1;
       end
-      CS_POP1:
-         if (ev_local & pop_hit)
+      CS_POP1:                                     // the state changes when the acknowledge cycle ends: until then the cycle is still local
+         if (lack & pop_hit)
             cs <= CS_POP2;
       CS_POP2:
-         if (ev_local & pop_hit)
+         if (lack & pop_hit)
             cs <= CS_PASS;
       default:
          cs <= CS_PASS;
+      endcase
+
+      //
+      // RUN: at every trace entry compare, then stop or resume
+      //
+      case (rs)
+      RS_EVAL:
+         if (halt_flag)
+         begin
+            reason <= REASON_HALT; hit_idx <= 8'd0; run_active <= 1'b0; halt_flag <= 1'b0; rs <= RS_IDLE;
+         end
+         else if (sticky_v)
+         begin
+            reason <= REASON_WATCH; hit_idx <= {6'd0, sticky_idx}; hit_addr <= sticky_a; sticky_v <= 1'b0;
+            run_active <= 1'b0; rs <= RS_IDLE;
+         end
+         else if (|exec_hit)
+         begin
+            reason <= REASON_BREAK; hit_idx <= {6'd0, exec_idx}; hit_addr <= map16(pc_reg);
+            run_active <= 1'b0; rs <= RS_IDLE;
+         end
+         else if (pc_reg == prev_pc + 16'd2)
+         begin                                     // a one word instruction: was it a BPT? read the word
+            m_adr <= map16(prev_pc); m_we <= 1'b0; m_sel <= 2'b11; mgo <= 1'b1; rs <= RS_BPTW;
+         end
+         else
+         begin
+            prev_pc <= pc_reg; resume_req <= 1'b1; rs <= RS_IDLE;
+         end
+      RS_BPTW:
+         if (mdone)
+         begin
+            if (~merr && mrd == 16'o000003)
+            begin
+               reason <= REASON_BPT; hit_idx <= 8'd0; pc_reg <= pc_reg - 16'd2; run_active <= 1'b0;
+            end
+            else
+            begin
+               prev_pc <= pc_reg; resume_req <= 1'b1;
+            end
+            rs <= RS_IDLE;
+         end
+      RS_IDLE:
+         ;                                         // (RS_EVAL is entered by the CPU side above)
+      default:
+         rs <= RS_IDLE;
       endcase
 
       //
@@ -394,7 +527,7 @@ begin
          case (cmd)
          CMD_ID:
          begin
-            txb[2] <= "D"; txb[3] <= "B"; txb[4] <= "G"; txb[5] <= "1"; txb[6] <= 8'd1; txb[7] <= 8'd0; txb[8] <= 8'd0; txb[9] <= 8'd0;
+            txb[2] <= "D"; txb[3] <= "B"; txb[4] <= "G"; txb[5] <= "1"; txb[6] <= 8'd1; txb[7] <= N_CMP; txb[8] <= 8'd0; txb[9] <= 8'd0;
             respond(ST_OK, 8'd8);
          end
          CMD_READ_REG:
@@ -423,10 +556,16 @@ begin
             begin
                enable <= wval[0];
                if (wval[5])
-                  reason <= REASON_NONE;
-               if ((wval[2] | wval[3]) & parked)
                begin
-                  step_flag <= wval[3];
+                  reason <= REASON_NONE; halt_flag <= 1'b0;
+               end
+               if (wval[1] & run_active)
+                  halt_flag <= 1'b1;                // stops a RUN at its next trace entry
+               if ((wval[2] | wval[3] | wval[4]) & parked)
+               begin
+                  step_flag <= wval[3] | wval[4];
+                  run_active <= wval[4]; halt_flag <= 1'b0; prev_pc <= pc_reg;
+                  sticky_v <= 1'b0; wh0_v <= 1'b0; wh1_v <= 1'b0;
                   if (sp_set_v)
                   begin
                      sp_set_v <= 1'b0;
@@ -440,6 +579,14 @@ begin
                end
                else
                   respond(ST_OK, 8'd0);
+            end
+            else if (rreg[7:3] == 5'b00010)
+            begin                                  // comparators
+               if (rreg[0])
+                  cmp_ctrl[rreg[2:1]] <= wval[7:0];
+               else
+                  cmp_addr[rreg[2:1]] <= wval[21:0];
+               respond(ST_OK, 8'd0);
             end
             else if (rreg != R_PC && rreg != R_PSW && rreg != R_SP && ~(rreg >= R_R0 && rreg <= R_R5))
                respond(ST_BADREG, 8'd0);

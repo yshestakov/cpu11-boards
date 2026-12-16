@@ -34,6 +34,9 @@ begin
 end
 
 wb_soc #(
+`ifdef WB_SOC_TICK200
+   .TIMER_TICK(200),
+`endif
 `ifdef WB_SOC_MEM32
    .MEM_AW(14),
 `endif

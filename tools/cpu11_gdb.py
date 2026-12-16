@@ -74,6 +74,7 @@ class Translator:
         self.link = link
         self.allow_io = allow_io
         self.n_cmp = n_cmp
+        self.n_cmp_fixed = n_cmp != 4                      # a number asked for explicitly is an upper limit
         self.poll = poll
         self.log = log or (lambda *a: None)
         self.cmp = [None] * n_cmp                         # (type, phys address, log2 length) of the comparators in use
@@ -87,6 +88,9 @@ class Translator:
     def attach(self, timeout=2.0):
         """Arm the module and stop the CPU. Raises DebugError when the CPU does not stop."""
         self.link.write_reg(dl.REG_CTRL, dl.CTRL_ENABLE)
+        ncomp = self.link.id()["ncomp"]                   # the module says how many comparators it has
+        if ncomp:
+            self.n_cmp = min(self.n_cmp, ncomp) if self.n_cmp_fixed else ncomp
         for i in range(self.n_cmp):
             self.link.write_reg(dl.REG_CMP_CTRL + 2 * i, 0)
         self.cmp = [None] * self.n_cmp
@@ -249,8 +253,8 @@ class Translator:
                 return ERR_REQUEST.encode()
         if c == "s":
             bits = dl.CTRL_STEP
-        elif any(e is not None and e[0] == dl.CMP_TYPE_EXEC for e in self.cmp):
-            bits = dl.CTRL_RUN                            # hardware breakpoints: step and compare
+        elif any(e is not None for e in self.cmp):
+            bits = dl.CTRL_RUN                            # a breakpoint or a watchpoint is set: step and compare (docs/wb-dbg.md, 4.3)
         else:
             bits = dl.CTRL_RESUME
         self.link.command(dl.CTRL_ENABLE | bits)

@@ -89,9 +89,10 @@ class CoSim:
         self.close()
 
 
-def build(root, fusesoc="fusesoc", cores_conf="fusesoc.conf", cwd=None, cpu="vm2"):
-    """Generate and compile the simulation of the SoC with the CPU `cpu` (vm2, vm3); returns the build directory."""
-    target = "sim_%s_dbg_cosim" % cpu
+def build(root, fusesoc="fusesoc", cores_conf="fusesoc.conf", cwd=None, cpu="vm2", kind="cosim"):
+    """Generate and compile the simulation of the SoC with the CPU `cpu` (vm2, vm3); kind "cosim" (the test program) or "loop"
+    (the counting loop with fast line clock interrupts). Returns the build directory."""
+    target = "sim_%s_dbg_%s" % (cpu, kind)
     subprocess.run([fusesoc, "--config", cores_conf, "run", "--build-root", root, "--target=" + target, "--setup", "--build", "yshestakov:wb:wb_soc"],
                    cwd=cwd, check=True, capture_output=True)
     return os.path.join(root, "yshestakov_wb_wb_soc_0.1.0", target + "-icarus")

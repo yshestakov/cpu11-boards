@@ -33,6 +33,7 @@ def find_fusesoc():
 
 class CosimCase(unittest.TestCase):
     cpu = "vm2"
+    kind = "cosim"
     build_dir = None
     tmp = None
 
@@ -42,7 +43,7 @@ class CosimCase(unittest.TestCase):
         if not fusesoc or not shutil.which("iverilog") or not shutil.which("vvp"):
             raise unittest.SkipTest("iverilog or fusesoc not found")
         cls.tmp = tempfile.mkdtemp(prefix="cosim-", dir=os.environ.get("TMPDIR"))
-        cls.build_dir = dbg_cosim.build(cls.tmp, fusesoc=fusesoc, cwd=ROOT, cpu=cls.cpu)
+        cls.build_dir = dbg_cosim.build(cls.tmp, fusesoc=fusesoc, cwd=ROOT, cpu=cls.cpu, kind=cls.kind)
 
     @classmethod
     def tearDownClass(cls):
@@ -54,7 +55,7 @@ class CosimCase(unittest.TestCase):
         self.link = dl.DebugLink(self.sim.fd, reg_timeout=10, mem_timeout=20)
         self.link.write_reg(dl.REG_CTRL, dl.CTRL_ENABLE)
         end = 0
-        while not self.link.status()["parked"]:           # the test program runs a delay loop and then a BPT
+        while self.kind == "cosim" and not self.link.status()["parked"]:    # the test program runs a delay loop and then a BPT
             end += 1
             self.assertLess(end, 2000, "the CPU did not reach the BPT")
         self.tr = cpu11_gdb.Translator(self.link, poll=0.05)
@@ -141,6 +142,39 @@ class CosimVm2Test(CosimTests, CosimCase):
 
 class CosimVm3Test(CosimTests, CosimCase):
     cpu = "vm3"
+
+
+class LoopTests:
+    """The counting loop of the boards (R0 counts, MOV R0,@#3000) with a line clock interrupt every 200 us: what the board tests do."""
+
+    def test_breakpoint_in_the_loop_counts_every_iteration(self):
+        self.client.set_break(0o1010)
+        prev = None
+        for i in range(25):
+            stop = self.client.cont(timeout=240)
+            r = self.client.regs()
+            self.assertEqual((stop["signal"], stop["kind"], r["pc"]), (5, "hwbreak", 0o1010), "iteration %d" % i)
+            if prev is not None:
+                self.assertEqual(r["r0"], (prev + 1) & 0xFFFF, "iteration %d: R0 %o after %o" % (i, r["r0"], prev))
+            prev = r["r0"]
+            self.client.step(timeout=240)                  # off the breakpoint address, as GDB does
+
+    def test_ctrl_c_of_a_free_run_in_the_loop(self):
+        for i in range(10):
+            self.client.cont_nowait()
+            self.client.interrupt()
+            stop = self.client.wait_stop(timeout=240)
+            r = self.client.regs()
+            self.assertEqual(stop["signal"], 2, "round %d" % i)
+            self.assertTrue(0o1006 <= r["pc"] <= 0o1014 and r["sp"] == 0o2000, "round %d: %s" % (i, {k: oct(v) for k, v in r.items()}))
+
+
+class LoopVm2Test(LoopTests, CosimCase):
+    cpu, kind = "vm2", "loop"
+
+
+class LoopVm3Test(LoopTests, CosimCase):
+    cpu, kind = "vm3", "loop"
 
 
 if __name__ == "__main__":

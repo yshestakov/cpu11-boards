@@ -322,3 +322,27 @@ and `dbg_cosim.py` keeps the raw X lines (`XTX` in its log) for the diagnosis.
 | the same: 5 / 200 breakpoint stops with R0 counting | **79 of 200 bad** (the step that did not execute) |
 | after the fix: RUN to 1010 + STEP, 120 times (raw link) | 0 anomalies (54 before) |
 | after the fix: the GDB protocol test and the soak (300 Ctrl-C, 200 breakpoint stops, 40 memory blocks) | all ok, 0 bad |
+
+
+### t11 (simulated and tested on the QA7 board; the module did not change)
+
+`sim_t11_dbg` (113 checks: the 115 of the vm2 without the bus error test, see below), `sim_t11_dbg_cosim` (5 scenarios of the real host software) and `sim_t11_dbg_loop` (the board demo, a line clock interrupt
+every 10 us: breakpoint stops count R0, every step executes an instruction, Ctrl-C) pass. QA7 target **`t11_mux_debug`** (75 MHz, `QA7_DEBUG=1`, image `dbg_demo_t11.mem`; the older target `t11_mux_dbg` is the UART-state-on-LEDs one):
+Vivado 2023.2, WNS +0.475 ns, WHS +0.071 ns, the RAM image read, no critical warning.
+
+What the T-11 does differently, and how the module copes:
+
+| T-11 | Effect |
+|------|--------|
+| it starts at the address of the `BSEL` pins (5 = 0) with PSW 340, no start vector | the images have code at 0 (`JMP @#1000`, the demo `JMP @#1020`, the vectors from 4) and lower the priority with an `RTT` (the host does it with `WRITE_REG PSW` before a resume) |
+| **no bus timeout**, `wb_soc` acknowledges every address (`ACK_UNMAPPED`) | a memory command to a hole reads zeros and drops writes, **`ST_BUSERR` and `E02` never happen on the t11** (the testbench skips that check) |
+| it reads the destination of a `MOV` before writing it (`R 3010`, then `W 3010`) | a **read** comparator sees that read; a pure write watch (`Z2`) is not affected |
+| the debug interrupt is a priority-7 request through the coded pins with VEC, the vector comes in the acknowledge cycle that cannot be stalled | works unchanged: the request is dropped at the VIC acknowledge, the reads of 0310/0312 are overlaid like any vector |
+| the line clock is a priority-6 request with the internal vector 100 | the demo needs an `RTI` there, as the others |
+| trap order: pushes first, then vector reads (as the vm2) | no change |
+
+**Does the vm2 or the t11 need the step retry?** To find out the retry was switched off in a build and the step test of the loop scenario run on both: it **passes on the vm2 and the t11 without it**
+(10 us line clock); only the vm3 failed. So the stalled step (the previous section) has so far been seen only on the vm3; the retry is harmless on the others and is kept for all.
+
+QA7 board tests, `t11_mux_debug`: ID, image intact, 5 halt/resume cycles across line clock interrupts; RUN to 1010 + STEP 120 times (raw link): 0 anomalies; the GDB protocol test (10 Ctrl-C, 5 breakpoint stops with R0
+counting, write watchpoint, 64 byte memory, register write): all ok; soak 300 Ctrl-C stops, 200 breakpoint stops, 40 random memory blocks: 0 bad.

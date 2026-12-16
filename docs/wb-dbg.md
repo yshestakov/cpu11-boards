@@ -1,6 +1,6 @@
 # `wb_dbg`: the debug module, transport and registers (specification, stage 0)
 
-Status: **specification, nothing of the RTL exists yet; implementation not started.** It is the contract between the host (`tools/dbg_link.py`, `tools/cpu11_gdb.py`,
+Status: **specification; stage 2 (`lib/wb_dbg/rtl/wb_dbg.v`) implements the parts marked below on the vm2, simulated with the real core. Comparators, RUN, HALT/Ctrl-C and `TRAP_PUSH_FIRST = 0` are not built yet.**
 the Python model in the tests) and the future RTL. The design and the decisions are in [gdb-plan.md](gdb-plan.md); this document fixes
 the details the plan leaves open. Everything marked **to be refined in simulation** may change when the RTL meets the CPUs; the
 **transport frames and the register map** are meant to stay.
@@ -156,3 +156,26 @@ addresses and do not disturb the sequence.) This is where T is set for a step or
 | `PARK_TIMEOUT` | 4096 | clocks an injected instruction may take before `ST_NOCPU` |
 | `HAS_RTT` | 1 | the CPU decodes `RTT` (set by `wb_soc` per CPU, see the plan, section 7) |
 | `TRAP_PUSH_FIRST` | 1 | 1 = the CPU pushes PSW and PC before it reads the vector, 0 = after (set by `wb_soc` per CPU, verified in simulation) |
+
+
+## Stage 2: what is built and what was measured (vm2)
+
+`lib/wb_dbg/rtl/wb_dbg.v`, inserted in `wb_soc` by the parameter `DEBUG = 1` (ports `dbg_rx_*`, `dbg_tx_*`; no mux channel yet).
+Test: `fusesoc run --target=sim_vm2_dbg yshestakov:wb:wb_soc` (testbench `lib/soc/tb/wb_soc_dbg_tb.v`, program `lib/soc/tst/dbg_vm2.mem`),
+64 checks, 8 s. The testbench is a host that speaks the frames; it drives the real vm2 core.
+
+| Built | Not built (later stages) |
+|-------|--------------------------|
+| frames, `ID`, `READ_REG`, `WRITE_REG`, `READ_MEM`, `WRITE_MEM`, status codes, idle resync | comparators and registers 0x10..0x20, `RUN` |
+| R0..R5 by injected `MOV`, PC, PSW, SP (written by an injected `MOV #,SP` at resume) | `HALT` (the debug interrupt): debugging starts at the first `BPT` |
+| memory through the own bus master (byte lanes, bus timeout -> `ST_BUSERR`) | `TRAP_PUSH_FIRST = 0`, other CPUs |
+| `RESUME`, `STEP` (T bit in the second pop), `CLEAR`, reasons `STEP` / `BPT` | |
+
+**Measured on the vm2** (bus trace of `BPT`, `RTT` with T, trap by T): the trap pushes PSW (SP-2) then PC (SP-4) and only then reads vectors 14
+and 16, so `TRAP_PUSH_FIRST = 1` holds; the RTT pops PC from SP, PSW from SP+2; with T set in the popped PSW exactly one instruction runs
+and the trap goes through vector 14, with the frame PC after that instruction; the CPU prefetches one word past the instruction, so everything
+in the window answers `BR .` unless it is a slot.
+
+Mutation check of the RTL: 24 breakages (frame order, T bit, pop order, SP arithmetic, byte lanes, checksum, idle resync, lengths, CLEAR,
+capture, bus error, park checks, read data path, ...), all caught after the testbench got four more checks; one case, the rotation of
+the injection slots, cannot be seen on the vm2 (it has no instruction cache) and is kept for the other CPUs.

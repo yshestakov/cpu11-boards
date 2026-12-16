@@ -150,8 +150,13 @@ reg         sp_set_v;                              // the host wrote SP
 reg         run_active;                            // RUN: the module resumes by itself until it stops
 reg         halt_flag;                             // the host asked to stop a RUN
 reg [15:0]  prev_pc;                               // PC the program was resumed at (RUN)
+reg         first_entry;                           // RUN: no instruction has run since the resume
+reg [15:0]  step_pc;                               // PC at the start of a STEP
+reg [2:0]   pair_cnt;                              // pairs of back to back writes of the program since the resume: a trap or interrupt entry pushes two words in a row
+reg         prev_w;                                // the last cycle of the program was a write
+reg         step_stall;                            // the trace entry of a STEP came before the instruction (an interrupt returned with T set): retry
 reg [1:0]   rs;                                    // RUN state
-localparam [1:0] RS_IDLE = 2'd0, RS_EVAL = 2'd1, RS_BPTW = 2'd2;
+localparam [1:0] RS_IDLE = 2'd0, RS_EVAL = 2'd1, RS_BPTW = 2'd2, RS_STALL = 2'd3;
 reg [7:0]   hit_idx;                               // comparator that stopped the CPU
 reg [21:0]  hit_addr;
 reg [21:0]  cmp_addr [0:N_CMP-1];
@@ -183,7 +188,7 @@ wire [15:0] slot_w2 = 16'o000400 | {8'd0, d_back[8:1]};
 wire [15:0] d_go    = s16 - (P16 + 16'd2);                                // BR from the parked loop to the slot
 wire [15:0] p_go    = 16'o000400 | {8'd0, d_go[8:1]};
 
-wire        parked   = (cs == CS_PARK) & ~rtt_go & ~resume_req & ~run_active;
+wire        parked   = (cs == CS_PARK) & ~rtt_go & ~resume_req & ~run_active & ~step_stall;
 
 // the comparators
 function [21:0] map16(input [15:0] a);                  // the 16 bit address of the program as a physical one (MMU off)
@@ -314,7 +319,7 @@ begin
       pend <= PEND_READ; maddr <= 22'd0; mcnt <= 8'd0; mi <= 8'd0; mgo <= 1'b0; mdone <= 1'b0; merr <= 1'b0; mrd <= 16'd0;
       mtimeout <= 1'b0; mwait <= 1'b0; bus_owned <= 1'b0; m_cyc <= 1'b0; m_adr <= 22'd0; m_dat <= 16'd0; m_we <= 1'b0; m_sel <= 2'd0;
       tx_data_o <= 8'd0; tx_valid_o <= 1'b0;
-      dbg_irq_o <= 1'b0; run_active <= 1'b0; halt_flag <= 1'b0; prev_pc <= 16'd0; rs <= RS_IDLE; hit_idx <= 8'd0; hit_addr <= 22'd0;
+      dbg_irq_o <= 1'b0; run_active <= 1'b0; halt_flag <= 1'b0; prev_pc <= 16'd0; first_entry <= 1'b0; step_pc <= 16'd0; pair_cnt <= 3'd0; prev_w <= 1'b0; step_stall <= 1'b0; rs <= RS_IDLE; hit_idx <= 8'd0; hit_addr <= 22'd0;
       sticky_v <= 1'b0; sticky_idx <= 2'd0; sticky_a <= 22'd0; wh0_v <= 1'b0; wh1_v <= 1'b0; wh0_idx <= 2'd0; wh1_idx <= 2'd0;
       wh0_a <= 22'd0; wh1_a <= 22'd0;
       for (ci = 0; ci < N_CMP; ci = ci + 1)
@@ -344,6 +349,12 @@ begin
       begin
          h1_adr <= h0_adr;  h1_dat <= h0_dat;
          h0_adr <= cpu_adr_i; h0_dat <= cpu_dat_i;
+      end
+      if (ev_ack & ~local_hit & (cs == CS_PASS))
+      begin
+         prev_w <= cpu_we_i;
+         if (cpu_we_i & prev_w & (pair_cnt != 3'd7))
+            pair_cnt <= pair_cnt + 3'd1;                  // the second of two writes in a row: a trap or interrupt entry
       end
 
       // hits of the data comparators: a read is a hit at once, a write only when it is not one of the last two writes of the
@@ -388,6 +399,7 @@ begin
             end
             else if (~run_active)
                reason  <= REASON_STEP;
+            step_stall <= step_flag & ~run_active & ~dbg_v_hit & (pair_cnt >= 3'd2) & (h0_dat == step_pc);
             cs <= CS_VEC;
          end
       CS_VEC, CS_ENTER:                            // the first fetch at the parked loop ends the entry; the order of the vector reads is the CPU's
@@ -396,6 +408,8 @@ begin
             cs <= CS_PARK;
             if (run_active)
                rs <= RS_EVAL;
+            else if (step_stall)
+               rs <= RS_STALL;
          end
       CS_PARK:
       begin
@@ -432,9 +446,15 @@ begin
       //
       case (rs)
       RS_EVAL:
+      begin
+         first_entry <= 1'b0;
          if (halt_flag)
          begin
             reason <= REASON_HALT; hit_idx <= 8'd0; run_active <= 1'b0; halt_flag <= 1'b0; rs <= RS_IDLE;
+         end
+         else if (first_entry && pc_reg == prev_pc)
+         begin                                     // the trace entry came before any instruction (an interrupt returned with T set): not a stop
+            first_entry <= 1'b1; resume_req <= 1'b1; rs <= RS_IDLE;
          end
          else if (sticky_v)
          begin
@@ -454,6 +474,7 @@ begin
          begin
             prev_pc <= pc_reg; resume_req <= 1'b1; rs <= RS_IDLE;
          end
+      end
       RS_BPTW:
          if (mdone)
          begin
@@ -467,6 +488,10 @@ begin
             end
             rs <= RS_IDLE;
          end
+      RS_STALL:
+      begin                                        // the instruction has not run: step again (T stays set)
+         step_stall <= 1'b0; pair_cnt <= 3'd0; resume_req <= 1'b1; rs <= RS_IDLE;
+      end
       RS_IDLE:
          ;                                         // (RS_EVAL is entered by the CPU side above)
       default:
@@ -578,7 +603,7 @@ begin
                if ((wval[2] | wval[3] | wval[4]) & parked)
                begin
                   step_flag <= wval[3] | wval[4];
-                  run_active <= wval[4]; halt_flag <= 1'b0; prev_pc <= pc_reg;
+                  run_active <= wval[4]; halt_flag <= 1'b0; prev_pc <= pc_reg; first_entry <= wval[4]; step_pc <= pc_reg; pair_cnt <= 3'd0;
                   sticky_v <= 1'b0; wh0_v <= 1'b0; wh1_v <= 1'b0;
                   if (sp_set_v)
                   begin

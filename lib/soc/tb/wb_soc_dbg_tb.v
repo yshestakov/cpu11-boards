@@ -61,6 +61,12 @@ wb_soc #(
    .seg_hex0(seg_hex0), .seg_hex1(seg_hex1), .seg_hex2(seg_hex2), .seg_hex3(seg_hex3), .leds(leds)
 );
 
+// +mon: the state of the module (cs, rs, run)
+always @(dut.g_dbg.dbg.cs or dut.g_dbg.dbg.rs or dut.g_dbg.dbg.run_active)
+   if ($test$plusargs("mon"))
+      $display("%0t cs=%0d rs=%0d run=%0d pc=%o prev=%o rtt=%0d hit=%b", $time, dut.g_dbg.dbg.cs, dut.g_dbg.dbg.rs, dut.g_dbg.dbg.run_active,
+               dut.g_dbg.dbg.pc_reg, dut.g_dbg.dbg.prev_pc, dut.g_dbg.dbg.rtt_go, dut.g_dbg.dbg.exec_hit);
+
 // +trace: the bus cycles of the CPU (before the debug module) with the state of the module
 always @(posedge clk)
 if (dut.c_cyc && dut.c_stb && dut.c_ack && $test$plusargs("trace"))
@@ -131,6 +137,8 @@ begin
       @(posedge clk);
       t = t + 1;
    end
+   if (got && $test$plusargs("dbg"))
+      $display("%0t cmd %0h reg %0h -> status %0h  %0h %0h %0h %0h", $time, cmd, pb[0], rb[0], rb[2], rb[3], rb[4], rb[5]);
    if (!got)
    begin
       $display("FAIL: no response to command %0h", cmd);
@@ -209,6 +217,7 @@ begin
    // the ID, the unknown command, a damaged frame
    xfer(8'h7F, 8'd0);
    check("ID status", rb[0], 0); check("ID len", rb[1], 8);
+   check("ID: four comparators", rb[7], 4);
    check("ID magic", {rb[2], rb[3], rb[4], rb[5]}, 32'h44424731);
    xfer(8'h55, 8'd0);
    check("bad command", rb[0], 1);
@@ -238,7 +247,7 @@ begin
    wait_parked;
    rd_reg(8'h02);
    check("status reason BPT", (v >> 2) & 7, 3);
-   rd_reg(8'h03); check("PC at the BPT", v, 16'o1042);
+   rd_reg(8'h03); check("PC at the BPT (its own address)", v, 16'o1040);
    rd_reg(8'h04); check("PSW", v, 16'o340);
    rd_reg(8'h05); check("SP", v, 16'o2000);
    rd_reg(8'h21); check("raw PSW of the frame", v, 16'o340);
@@ -250,7 +259,7 @@ begin
    rd_reg(8'h0C); check("R4", v, 0);
    rd_reg(8'h0D); check("R5", v, 4);
    rd_reg(8'h0E); check("bad register", rb[0], 5);
-   rd_reg(8'h20); check("register 20 (comparators) is not in this stage", rb[0], 5);
+   rd_reg(8'h23); check("register 23 does not exist", rb[0], 5);
    wr_reg(8'h02, 32'd0); check("STATUS is read only", rb[0], 5);
    wr_reg(8'h01, 32'd33);                           // ENABLE | CLEAR
    rd_reg(8'h02); check("CLEAR forgets the reason", (v >> 2) & 7, 0);
@@ -290,7 +299,8 @@ begin
    rd_mem(22'o1042, 8'd2);
    check("works after a bus error", rb[0], 0);
 
-   // step
+   // step (the PC is moved past the BPT first)
+   wr_reg(8'h03, 32'o1042);
    wr_reg(8'h01, 32'd9);                          // ENABLE | STEP
    wait_parked;
    rd_reg(8'h02); check("reason step", (v >> 2) & 7, 2);
@@ -313,7 +323,7 @@ begin
    check("step while running is accepted as a write", rb[0], 0);
    wait_parked;
    rd_reg(8'h02); check("reason BPT again", (v >> 2) & 7, 3);
-   rd_reg(8'h03); check("PC after the BPT", v, 16'o1054);
+   rd_reg(8'h03); check("PC at the second BPT", v, 16'o1052);
    rd_reg(8'h05); check("SP written", v, 16'o3000);
    rd_reg(8'h08); check("R0 = 100", v, 16'o100);
    rd_mem(22'o3000, 8'd2);
@@ -325,9 +335,125 @@ begin
    wr_reg(8'h08, 32'o200);
    wr_reg(8'h01, 32'd5);
    wait_parked;
-   rd_reg(8'h03); check("PC again", v, 16'o1054);
+   rd_reg(8'h03); check("PC again", v, 16'o1052);
    rd_mem(22'o3000, 8'd2);
    check("second run wrote R0", {rb[3], rb[2]}, 16'o200);
+
+   // ---- RUN (step and compare) ----
+   // an execution comparator; the MOV #3,R3 before the stop has an operand 000003, which must not be taken for a BPT
+   wr_reg(8'h03, 32'o1100);
+   wr_reg(8'h10, 32'o1124); wr_reg(8'h11, 32'h11);           // comparator 0: execution at 1124, 2 bytes
+   wr_reg(8'h01, 32'd17);                                    // ENABLE | RUN
+   rd_reg(8'h02); check("RUN is not parked", v[0], 0);
+   wait_parked;
+   rd_reg(8'h02); check("RUN stops at the breakpoint", (v >> 2) & 7, 4);
+   check("RUN: comparator index", (v >> 8) & 255, 0);
+   rd_reg(8'h03); check("RUN: PC", v, 16'o1124);
+   rd_reg(8'h20); check("RUN: HIT_ADDR", v, 16'o1124);
+   rd_reg(8'h0B); check("RUN: R3 = 3 was executed", v, 3);
+   rd_reg(8'h08 + 2); check("RUN: R2 counted 5 loops", v, 5);
+   rd_mem(22'o3010, 8'd2); check("RUN: the loop wrote", {rb[3], rb[2]}, 5);
+   rd_reg(8'h04); check("RUN: no T in the PSW", v, 16'o340);
+   rd_reg(8'h10); check("comparator 0 reads back", v, 16'o1124);
+   rd_reg(8'h11); check("comparator 0 control reads back", v, 32'h11);
+
+   // a BPT of the program stops a RUN at its own address
+   wr_reg(8'h11, 32'h0);                                     // comparators off
+   wr_reg(8'h01, 32'd17);
+   wait_parked;
+   rd_reg(8'h02); check("RUN stops at the BPT", (v >> 2) & 7, 3);
+   rd_reg(8'h03); check("RUN: PC of the BPT", v, 16'o1126);
+
+   // another comparator index, a breakpoint in the loop: the first hit
+   wr_reg(8'h14, 32'o1116); wr_reg(8'h15, 32'h11);           // comparator 2: execution at 1116
+   wr_reg(8'h03, 32'o1100);
+   wr_reg(8'h01, 32'd17);
+   wait_parked;
+   rd_reg(8'h02); check("loop breakpoint reason", (v >> 2) & 7, 4); check("loop breakpoint index", (v >> 8) & 255, 2);
+   rd_reg(8'h03); check("loop breakpoint PC", v, 16'o1116);
+   rd_reg(8'h09); check("R1 at the first BNE", v, 4);
+   wr_reg(8'h15, 32'h0);
+
+   // data comparators: a write watch on 3010
+   wr_reg(8'h10, 32'o3010); wr_reg(8'h11, 32'h13);           // comparator 0: write, 2 bytes
+   wr_reg(8'h03, 32'o1100);
+   wr_reg(8'h01, 32'd17);
+   wait_parked;
+   rd_reg(8'h02); check("watch reason", (v >> 2) & 7, 5); check("watch index", (v >> 8) & 255, 0);
+   rd_reg(8'h20); check("watch HIT_ADDR", v, 16'o3010);
+   rd_reg(8'h03); check("watch PC after the write", v, 16'o1114);
+   rd_reg(8'h0A); check("watch R2", v, 1);
+   wr_reg(8'h01, 32'd17);                                    // continue: the second loop
+   wait_parked;
+   rd_reg(8'h0A); check("second watch hit R2", v, 2);
+   rd_mem(22'o3010, 8'd2); check("the watched word", {rb[3], rb[2]}, 2);
+
+   // the comparator address is aligned to its length: 3012 with 4 bytes covers 3010
+   wr_reg(8'h10, 32'o3012); wr_reg(8'h11, 32'h23);
+   wr_reg(8'h03, 32'o1100);
+   wr_reg(8'h01, 32'd17);
+   wait_parked;
+   rd_reg(8'h02); check("aligned region: reason", (v >> 2) & 7, 5);
+   rd_reg(8'h20); check("aligned region: the address of the cycle", v, 16'o3010);
+   // an access comparator fires on a write as well
+   wr_reg(8'h10, 32'o3010); wr_reg(8'h11, 32'h17);
+   wr_reg(8'h03, 32'o1100);
+   wr_reg(8'h01, 32'd17);
+   wait_parked;
+   rd_reg(8'h02); check("access comparator: reason", (v >> 2) & 7, 5);
+   // a write comparator does not fire on reads, a read comparator not on writes
+   wr_reg(8'h10, 32'o3010); wr_reg(8'h11, 32'h15);           // read, at 3010: the loop never reads it
+   wr_reg(8'h12, 32'o1124); wr_reg(8'h13, 32'h11);
+   wr_reg(8'h03, 32'o1100);
+   wr_reg(8'h01, 32'd17);
+   wait_parked;
+   rd_reg(8'h02); check("a read comparator ignores writes: reason", (v >> 2) & 7, 4);
+   wr_reg(8'h13, 32'h0);
+
+   // a read watch (the fetch of the instruction counts, there is no fetch indicator)
+   wr_reg(8'h11, 32'h0);
+   wr_reg(8'h12, 32'o1106); wr_reg(8'h13, 32'h15);           // comparator 1: read, 2 bytes at 1106
+   wr_reg(8'h03, 32'o1100);
+   wr_reg(8'h01, 32'd17);
+   wait_parked;
+   rd_reg(8'h02); check("read watch reason", (v >> 2) & 7, 5); check("read watch index", (v >> 8) & 255, 1);
+   rd_reg(8'h20); check("read watch address", v, 16'o1106);
+   wr_reg(8'h13, 32'h0);
+
+   // a write watch on the stack frame of the trace traps must not fire: only the breakpoint at 1124 stops the run
+   wr_reg(8'h10, 32'o2774); wr_reg(8'h11, 32'h23);           // write, 4 bytes at 2774..2777 (SP is 3000)
+   wr_reg(8'h12, 32'o1124); wr_reg(8'h13, 32'h11);
+   wr_reg(8'h03, 32'o1100);
+   wr_reg(8'h01, 32'd17);
+   wait_parked;
+   rd_reg(8'h02); check("no hit on the frame pushes: reason", (v >> 2) & 7, 4); check("... index", (v >> 8) & 255, 1);
+   wr_reg(8'h11, 32'h0); wr_reg(8'h13, 32'h0);
+
+   // a read comparator on the stack does not fire on the pops of the RTT or the vector reads (local cycles of the module)
+   wr_reg(8'h10, 32'o2774); wr_reg(8'h11, 32'h25);           // read, 4 bytes at 2774..2777
+   wr_reg(8'h12, 32'o1124); wr_reg(8'h13, 32'h11);
+   wr_reg(8'h03, 32'o1100);
+   wr_reg(8'h01, 32'd17);
+   wait_parked;
+   rd_reg(8'h02); check("local cycles are no hits: reason", (v >> 2) & 7, 4); check("... index", (v >> 8) & 255, 1);
+   wr_reg(8'h11, 32'h0); wr_reg(8'h13, 32'h0);
+
+   // a BPT after a two word instruction is found as well: the PC of the last stop must have moved on
+   wr_reg(8'h03, 32'o1120);
+   wr_reg(8'h01, 32'd17);
+   wait_parked;
+   rd_reg(8'h02); check("BPT after a two word instruction: reason", (v >> 2) & 7, 3);
+   rd_reg(8'h03); check("BPT after a two word instruction: PC", v, 16'o1126);
+
+   // HALT stops a RUN
+   wr_reg(8'h03, 32'o1140);
+   wr_reg(8'h01, 32'd17);
+   #20000;
+   rd_reg(8'h02); check("the RUN of the spin loop is running", v[0], 0);
+   wr_reg(8'h01, 32'd3);                                     // ENABLE | HALT
+   wait_parked;
+   rd_reg(8'h02); check("HALT reason", (v >> 2) & 7, 1);
+   rd_reg(8'h03); check("HALT PC", v, 16'o1140);
 
    if (errors == 0)
       $display("PASS: %0d checks", checks);

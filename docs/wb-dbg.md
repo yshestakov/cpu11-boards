@@ -1,6 +1,6 @@
 # `wb_dbg`: the debug module, transport and registers (specification, stage 0)
 
-Status: **specification; stages 2 and 3 (`lib/wb_dbg/rtl/wb_dbg.v`) are built, simulated on the vm2 with the real core and tested on a QA7 board (vm2 at 95 MHz, `vm2_mux_dbg`): registers, memory, step, `BPT`, four comparators, `RUN`, `HALT` of a free running program (debug interrupt) and the transport on channel 4 of the multiplexer. Not built: `TRAP_PUSH_FIRST = 0`, the other CPUs, a free-run watch by the debug interrupt, the DE0 board.**
+Status: **specification; the module (`lib/wb_dbg/rtl/wb_dbg.v`) is built, simulated and tested on a QA7 board on five of the seven CPUs: vm1, vm2, vm3, t11 and f11 (registers, memory, step, `BPT`, four comparators, `RUN`, `HALT` of a free running program, transport on channel 4 of the multiplexer). Not done: lsi and am4, a free-run watch by the debug interrupt, the MMU, the DE0 board.**
 the Python model in the tests) and the future RTL. The design and the decisions are in [gdb-plan.md](gdb-plan.md); this document fixes
 the details the plan leaves open. Everything marked **to be refined in simulation** may change when the RTL meets the CPUs; the
 **transport frames and the register map** are meant to stay.
@@ -346,3 +346,48 @@ What the T-11 does differently, and how the module copes:
 
 QA7 board tests, `t11_mux_debug`: ID, image intact, 5 halt/resume cycles across line clock interrupts; RUN to 1010 + STEP 120 times (raw link): 0 anomalies; the GDB protocol test (10 Ctrl-C, 5 breakpoint stops with R0
 counting, write watchpoint, 64 byte memory, register write): all ok; soak 300 Ctrl-C stops, 200 breakpoint stops, 40 random memory blocks: 0 bad.
+
+
+### f11 (simulated and tested on the QA7 board) and how it differs from the vm3
+
+`sim_f11_dbg` (115 checks), `sim_f11_dbg_cosim` (5 scenarios), `sim_f11_dbg_loop` (3 scenarios, a line clock interrupt every 10 us) pass; QA7 target `f11_mux_debug` (100 MHz, the three microcode ROMs and the
+counting loop; Vivado WNS +0.103 ns, WHS +0.031 ns, no critical warning) passes the whole board test: 0 of 120 anomalies in RUN + STEP, the GDB protocol test, 300 Ctrl-C stops, 200 breakpoint stops, 40 memory blocks.
+The f11 is the DEC F-11 replica (PDP-11/23 chip set: data, control and MMU chips, microcode in three ROMs, floating point microcode), the vm3 the 1801BM3. They have the same address mapping in the adapters, the
+same 32 KB RAM in these SoCs and the same start from the vector 24/26 (`boot_i` = 11).
+
+| Measured | vm3 | f11 |
+|----------|-----|-----|
+| start-up reads | vector 26 (PSW), then 24 (PC) | **24 (PC), then 26 (PSW)** |
+| a `BPT` / trace trap | read 16, **push PSW, push PC**, read 14, fetch | **read 14, read 16, then push PSW, push PC**, fetch |
+| where the trap frame is | the two writes before the vector read | the two writes **after** the vector read |
+| a trace entry before the instruction after a line clock `RTI` (a stalled step, section "The step that did not execute") | yes, without the retry the step stalls | **yes, the same** (the step test fails without the retry) |
+| the debug interrupt, comparators, `RUN`, `RTT` with T, the window in the I/O page | work | work |
+
+(The vm2 and the t11 did not stall without the retry in the same test; the vm1 was not tried.) So the f11 behaves like the vm3 for interrupts, and differs from it only in the order of its bus cycles in a trap.
+
+**What the f11 changed in the module.** The f11 is the first CPU that pushes **after** the vector read (the design called it `TRAP_PUSH_FIRST = 0`), and no per-CPU parameter was needed: the module remembers the two writes before the read
+of vector 14 and counts the writes between that read and the first fetch of the parked loop; with two writes the frame is those, otherwise the remembered ones. Two things depend on that order and were adapted:
+the write hits of the data comparators (on a CPU that pushes first the two newest writes in the pipeline are the frame and are dropped, on the f11 they are the program's and are **promoted** to a hit) and the pair counter of the step retry
+(the trap's own pair is counted in the second case only). Without the second change a write watchpoint never fired on the f11 (9 of the 115 checks failed). The vm1, vm2, vm3 and t11 results did not change.
+
+### vm1 (simulated and tested on the QA7 board; the first vm1 on this board)
+
+`sim_vm1_dbg` (115 checks), `sim_vm1_dbg_cosim` (5 scenarios), `sim_vm1_dbg_loop` (3 scenarios, a line clock interrupt every 200 us, the vm1 needs about 20 us per loop iteration) pass. New QA7 target `vm1_mux_debug`
+(50 MHz, `QA7_CPU_REGS=1`, `QA7_CPU_ID=1`; Vivado WNS +4.48 ns, WHS +0.029 ns, about 3800 LUTs and 4 block RAMs, the image read) passes the whole board test (0 of 120, the GDB protocol test, soak 0 bad).
+
+| vm1 | |
+|-----|-|
+| it starts at address 0 with **PSW 0** (the others at 340 or from a vector); reads its start options at 177716 first | the test images have code at 0, the expected start PSW of the tests is per CPU |
+| 1801BM1 has the basic instruction set; `000006` as the module's `RTT` resume works | steps, run and resume work with T; the step retry is kept (not tried without it) |
+| microcoded, slow: 20 us a loop iteration, an interrupt needs some 10 us | the loop tests use a 200 us line clock, the harness needs timeouts in minutes (`attach_timeout`) |
+| **no interrupt was taken by a program that never executed an `RTT`/`RTI`** | see below |
+
+**An observation without a proven cause.** With a demo image that reached its loop by a `JMP` (PSW 0 from the start) the vm1 took **no interrupt at all**, neither the line clock nor the debug interrupt, in the simulation (1.3 ms) and on the board
+(18 s); with an image that reaches the loop by an `RTT` that pops PSW 0 it takes both. The reset PSW reads as 0 in a `BPT` frame, so the priority is not the reason. Whether the vm1 holds its interrupts until a PSW has been loaded by
+`RTI`/`RTT` was not established (a store to 177776 cannot be used in this SoC: the PSW is not on the bus). The module does not depend on it when it is entered by a `BPT`; **attaching with `HALT` to a vm1 program that has not executed an `RTT` or `RTI` since the reset may not work**.
+
+### What the demo images learned (all CPUs)
+
+An image that starts at priority 0 can take an interrupt that is already pending before the first instruction has set SP: on the f11 the line clock pushed onto an uninitialised stack, overwrote its own start vector at 24/26, trapped to
+4 and stayed there. **The demo images now start at priority 7, set up, and lower the priority with an `RTT`** (`CLR -(SP)`, `MOV #loop,-(SP)`, `RTT`), clear R0..R5 (a simulation reads X from a register the program never wrote, which corrupts the
+checksum of a response), and handle the line clock (vector 100: `RTI`). The bitstreams of the vm2 and vm3 that were tested earlier on the board were built with the older images (it did not matter at 50 Hz); rebuilding gives the new ones.

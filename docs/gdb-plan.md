@@ -1,6 +1,6 @@
 # GDB remote debugging of the PDP-11 SoCs: plan for review (revision 2)
 
-Status: **plan; decisions recorded in section 11; implementation not started.** Revision 2 follows the review comment on revision 1: the debug logic is a
+Status: **plan; decisions recorded in section 11; stage 1 (the host side, no hardware) is implemented, see [gdb-host.md](gdb-host.md); the module itself is not started.** Revision 2 follows the review comment on revision 1: the debug logic is a
 **module in the FPGA fabric attached to the CPU adapters**, with an RSP translator on the host in front of it, and it should
 make hardware breakpoints on memory accesses possible. Revision 1 (a monitor resident in the target's RAM) is kept as an
 alternative in [section 3](#3-approaches). The decisions this plan needs are in [section 11](#11-decisions-needed-from-you).
@@ -306,8 +306,7 @@ Answered in the review of this PR:
 | 7 | `target.xml` over `qXfer` | **provided** (`qSupported` then advertises `qXfer:features:read+`; register names `r0`..`r5`, `sp`, `pc`, `ps`, architecture name `pdp11`, which a GDB port would define) |
 | 8 | order of the CPUs | **vm2 first** |
 
-**Open: 6. The client.** Is a PDP-11 port of GDB (C1) wanted, now or later, and is an own command line client (C2) acceptable as the interim?
-Stages 1 to 3 do not depend on it: the translator is tested with a scripted client in every case.
+**6. The client: decided.** C1 (a PDP-11 port of GDB) **later**, the light RSP client (C2) in the meantime; stage 1 provides it (`tools/cpu11_dbg.py`).
 
 ## 12. Appendix A: the client in detail (decision 6)
 

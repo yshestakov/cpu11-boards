@@ -58,12 +58,12 @@ class CosimCase(unittest.TestCase):
         while self.kind == "cosim" and not self.link.status()["parked"]:    # the test program runs a delay loop and then a BPT
             end += 1
             self.assertLess(end, 2000, "the CPU did not reach the BPT")
-        self.tr = cpu11_gdb.Translator(self.link, poll=0.05)
+        self.tr = cpu11_gdb.Translator(self.link, poll=0.05, attach_timeout=240)      # the simulated CPUs are slow, especially the vm1
         self.srv = cpu11_gdb.GdbServer(self.tr)
         port, ready = [], threading.Event()
         threading.Thread(target=self.srv.serve_forever, args=("127.0.0.1", 0, lambda p: (port.append(p), ready.set())), daemon=True).start()
         self.assertTrue(ready.wait(5))
-        self.client = rsp_client.RspClient.connect("127.0.0.1", port[0], timeout=60.0)
+        self.client = rsp_client.RspClient.connect("127.0.0.1", port[0], timeout=300.0)       # the server attaches first: a slow simulated CPU needs minutes
         self.client.supported()
         self.client.stop_reason()
 
@@ -87,7 +87,7 @@ class CosimTests:
         self.assertEqual(self.link.id()["ncomp"], 4)
         r = self.client.regs()
         self.assertEqual([r[n] for n in ("r0", "r1", "r2", "r3", "r4", "r5", "sp", "pc", "ps")],
-                         [1, 2, 3, 5, 0, 4, 0o2000, 0o1040, 0o340])
+                         [1, 2, 3, 5, 0, 4, 0o2000, 0o1040, 0 if self.cpu == "vm1" else 0o340])      # the vm1 starts with PSW 0, the others with 340
         self.client.write_mem(0o3000, bytes([0x11, 0x22, 0x33, 0x44, 0x55]))
         self.assertEqual(self.client.read_mem(0o3000, 5), bytes([0x11, 0x22, 0x33, 0x44, 0x55]))
         self.assertEqual(self.client.read_mem(0o1040, 2), (0o000003).to_bytes(2, "little"))
@@ -179,8 +179,16 @@ class LoopTests:
             self.assertTrue(0o1006 <= r["pc"] <= 0o1014 and r["sp"] == 0o2000, "round %d: %s" % (i, {k: oct(v) for k, v in r.items()}))
 
 
+class CosimVm1Test(CosimTests, CosimCase):
+    cpu = "vm1"
+
+
 class CosimT11Test(CosimTests, CosimCase):
     cpu = "t11"
+
+
+class CosimF11Test(CosimTests, CosimCase):
+    cpu = "f11"
 
 
 class LoopVm2Test(LoopTests, CosimCase):
@@ -193,6 +201,14 @@ class LoopVm3Test(LoopTests, CosimCase):
 
 class LoopT11Test(LoopTests, CosimCase):
     cpu, kind = "t11", "loop"
+
+
+class LoopVm1Test(LoopTests, CosimCase):
+    cpu, kind = "vm1", "loop"
+
+
+class LoopF11Test(LoopTests, CosimCase):
+    cpu, kind = "f11", "loop"
 
 
 if __name__ == "__main__":

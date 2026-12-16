@@ -101,6 +101,10 @@ filesets:
     files:
       - tst/dbg_demo_vm2.mem: {file_type: user, copyto: test.mem}
 
+  testmem_dbg_demo_vm1:
+    files:
+      - tst/dbg_demo_vm1.mem: {file_type: user, copyto: test.mem}
+
   testmem_dbg_demo_t11:
     files:
       - tst/dbg_demo_t11.mem: {file_type: user, copyto: test.mem}
@@ -108,6 +112,10 @@ filesets:
   testmem_dbg_demo_vm3:
     files:
       - tst/dbg_demo_vm3.mem: {file_type: user, copyto: test.mem}
+
+  testmem_dbg_vm1:
+    files:
+      - tst/dbg_vm1.mem: {file_type: user, copyto: test.mem}
 
   testmem_dbg_t11:
     files:
@@ -203,6 +211,11 @@ filesets:
     files:
       - tst/dbg_demo_t11.mem: {file_type: mem, copyto: test.mem}
 
+  # the same for the vm1: starts at 0 with PSW 0 (flag image_dbg_demo_vm1)
+  image_dbg_demo_vm1:
+    files:
+      - tst/dbg_demo_vm1.mem: {file_type: mem, copyto: test.mem}
+
   image_vm2:
     files:
       - tst/vm2.mem: {file_type: mem, copyto: test.mem}
@@ -210,7 +223,7 @@ filesets:
 targets:
   default:
     filesets: [rtl]
-    filesets_append: ["image_vm2? (image_vm2)", "image_dbg_demo_vm2? (image_dbg_demo_vm2)", "image_dbg_demo_vm3? (image_dbg_demo_vm3)", "image_dbg_demo_t11? (image_dbg_demo_t11)", "image_boot_vm2? (image_boot_vm2)", "image_vm3? (image_vm3)", "image_am4? (image_am4)", "image_boot_vm3? (image_boot_vm3)", "image_boot_am4? (image_boot_am4)", "image_f11? (image_f11)", "image_t11? (image_t11)", "image_boot_f11? (image_boot_f11)", "image_boot_t11? (image_boot_t11)"]
+    filesets_append: ["image_vm2? (image_vm2)", "image_dbg_demo_vm2? (image_dbg_demo_vm2)", "image_dbg_demo_vm3? (image_dbg_demo_vm3)", "image_dbg_demo_t11? (image_dbg_demo_t11)", "image_dbg_demo_vm1? (image_dbg_demo_vm1)", "image_boot_vm2? (image_boot_vm2)", "image_vm3? (image_vm3)", "image_am4? (image_am4)", "image_boot_vm3? (image_boot_vm3)", "image_boot_am4? (image_boot_am4)", "image_f11? (image_f11)", "image_t11? (image_t11)", "image_boot_f11? (image_boot_f11)", "image_boot_t11? (image_boot_t11)"]
     toplevel: wb_soc
     parameters: [WB_SOC_CPU]
 
@@ -390,6 +403,28 @@ targets:
       icarus:
         iverilog_options: [-g2005]
 
+  sim_f11_dbg:
+    description: The debug module (DEBUG = 1) on the f11, driven by a testbench host (the image of the vm3, start vector 24/26)
+    default_tool: icarus
+    filesets: [rtl, tb_dbg, testmem_dbg_vm3]
+    flags: {cpu_f11: true}
+    toplevel: wb_soc_dbg_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_f11, WB_SOC_MEM32=true, WB_SOC_GPIO14=true, 'F11_FILE_MICROM_000="000.rom"', 'F11_FILE_MICROM_001="001.rom"', 'F11_FILE_MICROM_002="002.rom"']
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  sim_vm1_dbg:
+    description: The debug module (DEBUG = 1) on the vm1, driven by a testbench host
+    default_tool: icarus
+    filesets: [rtl, tb_dbg, testmem_dbg_vm1]
+    flags: {cpu_vm1: true}
+    toplevel: wb_soc_dbg_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_vm1, WB_SOC_VM1=true]
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
   sim_t11_dbg:
     description: The debug module (DEBUG = 1) on the t11, driven by a testbench host
     default_tool: icarus
@@ -432,6 +467,51 @@ targets:
     flags: {cpu_vm2: true}
     toplevel: wb_soc_dbg_mux_tb
     parameters: [WB_SOC_CPU=cpu_adapt_vm2]
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  sim_f11_dbg_cosim:
+    description: The debug module on the f11, stepped by a host program (co-simulation of dbg_link.py / cpu11_gdb.py with the RTL)
+    default_tool: icarus
+    filesets: [rtl, tb_dbg_cosim, testmem_dbg_vm3]
+    flags: {cpu_f11: true}
+    toplevel: wb_soc_dbg_cosim_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_f11, WB_SOC_MEM32=true, WB_SOC_GPIO14=true, 'F11_FILE_MICROM_000="000.rom"', 'F11_FILE_MICROM_001="001.rom"', 'F11_FILE_MICROM_002="002.rom"']
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  sim_f11_dbg_loop:
+    description: The debug module on the f11, counting loop with a line clock interrupt every 10 us, stepped by a host program
+    default_tool: icarus
+    filesets: [rtl, tb_dbg_cosim, testmem_dbg_demo_vm3]
+    flags: {cpu_f11: true}
+    toplevel: wb_soc_dbg_cosim_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_f11, WB_SOC_MEM32=true, WB_SOC_GPIO14=true, WB_SOC_TICK_US=10, 'F11_FILE_MICROM_000="000.rom"', 'F11_FILE_MICROM_001="001.rom"', 'F11_FILE_MICROM_002="002.rom"']
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  sim_vm1_dbg_cosim:
+    description: The debug module on the vm1, stepped by a host program (co-simulation of dbg_link.py / cpu11_gdb.py with the RTL)
+    default_tool: icarus
+    filesets: [rtl, tb_dbg_cosim, testmem_dbg_vm1]
+    flags: {cpu_vm1: true}
+    toplevel: wb_soc_dbg_cosim_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_vm1, WB_SOC_VM1=true]
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  # the vm1 is slow (a loop iteration takes about 20 us): a line clock interrupt every 200 us
+  sim_vm1_dbg_loop:
+    description: The debug module on the vm1, counting loop with a line clock interrupt every 200 us, stepped by a host program
+    default_tool: icarus
+    filesets: [rtl, tb_dbg_cosim, testmem_dbg_demo_vm1]
+    flags: {cpu_vm1: true}
+    toplevel: wb_soc_dbg_cosim_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_vm1, WB_SOC_VM1=true, WB_SOC_TICK_US=200]
     tools:
       icarus:
         iverilog_options: [-g2005]

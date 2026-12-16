@@ -38,6 +38,9 @@ begin
 end
 
 wb_soc #(
+`ifdef WB_SOC_VM1
+   .CPU_REGS(1),
+`endif
 `ifdef WB_SOC_T11
    .CPU_REGS(2),
    .ACK_UNMAPPED(1),

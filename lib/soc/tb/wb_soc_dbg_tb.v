@@ -8,6 +8,12 @@
 `define WB_SOC_START 0               // the start word / BSEL of the CPU (t11: 5 = start at 0)
 `endif
 
+`ifdef WB_SOC_VM1
+`define DBG_START_PSW 16'o000000       // the vm1 starts with PSW 0 (the others with 340: the start vector, the BSEL start of the t11)
+`else
+`define DBG_START_PSW 16'o000340
+`endif
+
 module wb_soc_dbg_tb();
 
 reg         clk;
@@ -46,6 +52,9 @@ begin
 end
 
 wb_soc #(
+`ifdef WB_SOC_VM1
+   .CPU_REGS(1),
+`endif
 `ifdef WB_SOC_T11
    .CPU_REGS(2),
    .ACK_UNMAPPED(1),
@@ -266,9 +275,9 @@ begin
    rd_reg(8'h02);
    check("status reason BPT", (v >> 2) & 7, 3);
    rd_reg(8'h03); check("PC at the BPT (its own address)", v, 16'o1040);
-   rd_reg(8'h04); check("PSW", v, 16'o340);
+   rd_reg(8'h04); check("PSW", v, `DBG_START_PSW);
    rd_reg(8'h05); check("SP", v, 16'o2000);
-   rd_reg(8'h21); check("raw PSW of the frame", v, 16'o340);
+   rd_reg(8'h21); check("raw PSW of the frame", v, `DBG_START_PSW);
    rd_reg(8'h22); check("raw SP", v, 16'o1774);
    rd_reg(8'h08); check("R0", v, 1);
    rd_reg(8'h09); check("R1", v, 2);
@@ -326,7 +335,7 @@ begin
    rd_reg(8'h02); check("reason step", (v >> 2) & 7, 2);
    rd_reg(8'h03); check("PC after a step", v, 16'o1044);
    rd_reg(8'h08); check("R0 after INC", v, 2);
-   rd_reg(8'h04); check("PSW has no T", v, 16'o340);
+   rd_reg(8'h04); check("PSW has no T", v, `DBG_START_PSW);
    wr_reg(8'h01, 32'd9);
    wait_parked;
    rd_reg(8'h03); check("PC after step 2", v, 16'o1046);
@@ -373,7 +382,7 @@ begin
    rd_reg(8'h0B); check("RUN: R3 = 3 was executed", v, 3);
    rd_reg(8'h08 + 2); check("RUN: R2 counted 5 loops", v, 5);
    rd_mem(22'o3010, 8'd2); check("RUN: the loop wrote", {rb[3], rb[2]}, 5);
-   rd_reg(8'h04); check("RUN: no T in the PSW", v, 16'o340);
+   rd_reg(8'h04); check("RUN: no T in the PSW", v, `DBG_START_PSW);
    rd_reg(8'h10); check("comparator 0 reads back", v, 16'o1124);
    rd_reg(8'h11); check("comparator 0 control reads back", v, 32'h11);
 

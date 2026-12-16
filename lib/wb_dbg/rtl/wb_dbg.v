@@ -25,6 +25,7 @@
 //
 module wb_dbg #(
    parameter [21:0] DBG_WIN = 22'o17774000,   // base of the 512 byte window
+   parameter [11:0] DBG_VEC = 12'o310,        // vector of the debug interrupt (HALT of a free running program), priority 7 in the VIC
    parameter        MEM_TIMEOUT  = 1024,      // clocks, access timeout of the master port
    parameter        PARK_TIMEOUT = 4096,      // clocks an injected instruction may take
    parameter        IDLE_CLKS    = 400000     // clocks without a byte that end a frame in progress (4 ms at 100 MHz)
@@ -51,6 +52,10 @@ module wb_dbg #(
    output               bus_we_o,
    output [1:0]         bus_sel_o,
    input                bus_ack_i,
+
+   // the debug interrupt: a request line to the VIC and its acknowledge
+   output reg           dbg_irq_o,
+   input                dbg_iack_i,
 
    // the transport: a byte stream to and from the host
    input  [7:0]         rx_data_i,
@@ -87,8 +92,9 @@ reg  [2:0]  cs;                                    // the CPU side state
 localparam [2:0] CS_PASS = 3'd0, CS_VEC = 3'd1, CS_ENTER = 3'd2, CS_PARK = 3'd3, CS_POP1 = 3'd4, CS_POP2 = 3'd5;
 
 wire        win_hit   = enable & (cpu_adr_i[21:9] == DBG_WIN[21:9]);
-wire        vec14_hit = enable & ~cpu_we_i & (cpu_adr_i == 22'o14);
-wire        vec16_hit = enable & ~cpu_we_i & (cpu_adr_i == 22'o16);
+wire        dbg_v_hit = enable & ~cpu_we_i & (cpu_adr_i == {10'd0, DBG_VEC});          // the vector of the debug interrupt
+wire        vec14_hit = (enable & ~cpu_we_i & (cpu_adr_i == 22'o14)) | dbg_v_hit;
+wire        vec16_hit = (enable & ~cpu_we_i & (cpu_adr_i == 22'o16)) | (enable & ~cpu_we_i & (cpu_adr_i == {10'd0, DBG_VEC} + 22'd2));
 wire        pop_hit   = ((cs == CS_POP1) | (cs == CS_POP2)) & ~win_hit & ~cpu_we_i;
 wire        local_hit = win_hit | vec14_hit | vec16_hit | pop_hit;
 
@@ -305,7 +311,7 @@ begin
       pend <= PEND_READ; maddr <= 22'd0; mcnt <= 8'd0; mi <= 8'd0; mgo <= 1'b0; mdone <= 1'b0; merr <= 1'b0; mrd <= 16'd0;
       mtimeout <= 1'b0; mwait <= 1'b0; bus_owned <= 1'b0; m_cyc <= 1'b0; m_adr <= 22'd0; m_dat <= 16'd0; m_we <= 1'b0; m_sel <= 2'd0;
       tx_data_o <= 8'd0; tx_valid_o <= 1'b0;
-      run_active <= 1'b0; halt_flag <= 1'b0; prev_pc <= 16'd0; rs <= RS_IDLE; hit_idx <= 8'd0; hit_addr <= 22'd0;
+      dbg_irq_o <= 1'b0; run_active <= 1'b0; halt_flag <= 1'b0; prev_pc <= 16'd0; rs <= RS_IDLE; hit_idx <= 8'd0; hit_addr <= 22'd0;
       sticky_v <= 1'b0; sticky_idx <= 2'd0; sticky_a <= 22'd0; wh0_v <= 1'b0; wh1_v <= 1'b0; wh0_idx <= 2'd0; wh1_idx <= 2'd0;
       wh0_a <= 22'd0; wh1_a <= 22'd0;
       for (ci = 0; ci < N_CMP; ci = ci + 1)
@@ -318,6 +324,8 @@ begin
       inj_done <= 1'b0;
       inj_start <= 1'b0;
       resume_req <= 1'b0;
+      if (dbg_iack_i | (cs == CS_PARK))
+         dbg_irq_o <= 1'b0;
       mgo <= 1'b0;
       mdone <= 1'b0;
       merr <= 1'b0;
@@ -366,7 +374,11 @@ begin
             psw_reg   <= h1_dat & 16'o177757;      // the T bit is the debugger's business
             sp_raw    <= h0_adr[15:0];
             wh0_v <= 1'b0; wh1_v <= 1'b0;          // the hits on the two pushes are not the program's
-            if (~step_flag)
+            if (dbg_v_hit)
+            begin                                  // the debug interrupt: the PC is the one to continue at
+               reason  <= REASON_HALT; hit_idx <= 8'd0;
+            end
+            else if (~step_flag)
             begin                                  // free run: a BPT, reported at its own address
                reason  <= REASON_BPT;
                pc_reg  <= h0_dat - 16'd2;
@@ -561,6 +573,8 @@ begin
                end
                if (wval[1] & run_active)
                   halt_flag <= 1'b1;                // stops a RUN at its next trace entry
+               else if (wval[1] & (cs == CS_PASS) & ~step_flag & wval[0])
+                  dbg_irq_o <= 1'b1;                // free run: the debug interrupt (taken below priority 7)                // stops a RUN at its next trace entry
                if ((wval[2] | wval[3] | wval[4]) & parked)
                begin
                   step_flag <= wval[3] | wval[4];

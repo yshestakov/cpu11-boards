@@ -1,6 +1,6 @@
 # `wb_dbg`: the debug module, transport and registers (specification, stage 0)
 
-Status: **specification; stage 2 (`lib/wb_dbg/rtl/wb_dbg.v`) implements the parts marked below on the vm2, simulated with the real core. Comparators, RUN, HALT/Ctrl-C and `TRAP_PUSH_FIRST = 0` are not built yet.**
+Status: **specification; stages 2 and 3a (`lib/wb_dbg/rtl/wb_dbg.v`) are built and simulated on the vm2 with the real core: registers, memory, step, `BPT`, four comparators and `RUN`. `HALT` of a free running program, `TRAP_PUSH_FIRST = 0`, other CPUs, the mux channel and the board are not built yet.**
 the Python model in the tests) and the future RTL. The design and the decisions are in [gdb-plan.md](gdb-plan.md); this document fixes
 the details the plan leaves open. Everything marked **to be refined in simulation** may change when the RTL meets the CPUs; the
 **transport frames and the register map** are meant to stay.
@@ -116,7 +116,7 @@ CPU's reads and fetches there and takes its writes:
 | Offset (octal) | Content |
 |----------------|---------|
 | 000 | the **capture register**: a write by the CPU stores the data (word), the module signals completion of a register read |
-| 100 | the **parked loop**: the word `000777` (`BR .`) |
+| 400 | the **parked loop**: the word `000777` (`BR .`) |
 | 200 + 020 k | injection slot k (k = 0 .. 7, rotating): the injected instruction, its operand word, and a branch back to the parked loop. A fresh slot for every injection, so a word the CPU prefetched but did not execute does no harm. |
 
 Injected instructions: read `Rn` = `MOV Rn,@#capture` (`010037 + n * 0100`, then the address word, then `BR` back); write `Rn` = `MOV #value,Rn`
@@ -166,7 +166,7 @@ Test: `fusesoc run --target=sim_vm2_dbg yshestakov:wb:wb_soc` (testbench `lib/so
 
 | Built | Not built (later stages) |
 |-------|--------------------------|
-| frames, `ID`, `READ_REG`, `WRITE_REG`, `READ_MEM`, `WRITE_MEM`, status codes, idle resync | comparators and registers 0x10..0x20, `RUN` |
+| frames, `ID`, `READ_REG`, `WRITE_REG`, `READ_MEM`, `WRITE_MEM`, status codes, idle resync | `HALT` of a free running program (debug interrupt) |
 | R0..R5 by injected `MOV`, PC, PSW, SP (written by an injected `MOV #,SP` at resume) | `HALT` (the debug interrupt): debugging starts at the first `BPT` |
 | memory through the own bus master (byte lanes, bus timeout -> `ST_BUSERR`) | `TRAP_PUSH_FIRST = 0`, other CPUs |
 | `RESUME`, `STEP` (T bit in the second pop), `CLEAR`, reasons `STEP` / `BPT` | |
@@ -179,3 +179,39 @@ in the window answers `BR .` unless it is a slot.
 Mutation check of the RTL: 24 breakages (frame order, T bit, pop order, SP arithmetic, byte lanes, checksum, idle resync, lengths, CLEAR,
 capture, bus error, park checks, read data path, ...), all caught after the testbench got four more checks; one case, the rotation of
 the injection slots, cannot be seen on the vm2 (it has no instruction cache) and is kept for the other CPUs.
+
+
+## Stage 3a: comparators and RUN (vm2, simulated)
+
+Built: `CMP_ADDR` / `CMP_CTRL` (registers 0x10..0x17), `HIT_ADDR` (0x20), `ID.ncomp` = 4, `CTRL.RUN`, `CTRL.HALT` **while a RUN is going**, reasons `HALT` 1,
+`BREAK` 4, `WATCH` 5, `STATUS[15:8]` = the comparator. Tests: `sim_vm2_dbg` (105 checks), and `tools/test_dbg_cosim.py` runs the real host software
+against the RTL (`sim_vm2_dbg_cosim`, `tools/dbg_cosim.py`).
+
+How a RUN works: T = 1 in every resume; at every trace entry the module (1) stops when `HALT` was asked, (2) stops on a data hit (reason 5, `HIT_ADDR` = the address of
+the cycle), (3) stops when the PC matches an execution comparator (reason 4), (4) if the PC is the previous PC + 2 reads the word at the previous PC through
+the master port and stops with reason 3 when it is `BPT` (the PC is the address of the `BPT`), (5) otherwise resumes by itself. A word `000003` that is the
+operand of a two word instruction is not taken for a `BPT` (tested: `MOV #3,R3`).
+
+Decisions and limits that are **not obvious**:
+
+- **A data comparator needs RUN.** There is no debug interrupt yet, so a watchpoint is evaluated at the trace entries; `cpu11_gdb.py` therefore uses `RUN`, not
+  `RESUME`, for `c` when *any* comparator (breakpoint or watchpoint) is set. This changes the plan of `gdb-plan.md`, where only breakpoints needed RUN.
+  A free running program without comparators stops only at a `BPT`; `HALT` (Ctrl-C) of it needs the debug interrupt (stage 3b).
+- **The address of a `BPT`** is reported as the PC (the frame PC - 2), in free run and in RUN, as the Python model and the stop replies assume. A host that
+  continues from there executes the `BPT` again (the debugger removes it or moves the PC first); a `STEP` from there steps over the `BPT`, the stop reason is `STEP`.
+- **Hits on the trap's own pushes are dropped**: a write hit counts only when it is not one of the last two writes of the program (the frame the trace trap
+  pushed); a watch on the stack frame therefore sees the program's pushes, not the module's. An *interrupt* in a RUN pushes its frame in the same way, and
+  that one is not recognised (a watch on the stack can fire on it).
+- **A read comparator also fires on instruction fetches**: no wrapper has a fetch indicator.
+- **The comparators are physical addresses.** The execution compare maps the 16 bit PC (I/O page at 160000) and does not know a CPU MMU.
+- **Interrupt service routines are not stepped** (their PSW has T = 0): a breakpoint inside one is not hit; a data hit inside one is, at the next trace entry.
+- **The reason of a stepped `BPT`** is `STEP` (the module cannot tell).
+- The comparator registers can be written only while the CPU is parked as the other registers; the host clears them at attach.
+
+**What the simulation found that the stage 2 tests had not**: the `RTT` pop state changed when the cycle started, so the acknowledge cycle of the second pop was no longer
+local: the module passed it to the bus (a harmless stray read of the stack) and a read comparator on the stack counted it. Fixed: the state changes when the
+acknowledge cycle ends.
+
+Mutation check of this stage: 26 breakages, all caught or equivalent: a hang counts as caught (the testbench has a time limit); two mutations
+(the sticky hit not cleared at the start of a RUN, and not consumed at its stop) hide each other, and the `~local_hit` in the data compare is redundant with
+`cs == CS_PASS`.

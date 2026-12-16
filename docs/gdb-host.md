@@ -79,6 +79,14 @@ comparator set, Ctrl-C, a request while the target runs, detach, nack and resend
 replies, the I/O page, resend and others): 24 of 24 are caught, after two gaps it found were closed (stale bytes on the link, and comparators left over
 from an earlier session). One mutation (the order of the register writes of `G`) has no visible effect and was dropped.
 
+## Against the RTL (stage 3a)
+
+`tools/test_dbg_cosim.py` runs this software (`DebugLink`, `Translator`, `GdbServer`, `RspClient`) against the real `wb_dbg` and the vm2 core in a
+simulation (`tools/dbg_cosim.py` steps `sim_vm2_dbg_cosim` and gives the link a file descriptor). Five scenarios: registers and memory at the `BPT`,
+step and free run to the next `BPT`, a hardware breakpoint (and a `000003` operand that is not a `BPT`), a write watchpoint, Ctrl-C of a RUN. They pass.
+The module reports 4 comparators in `ID`, the translator takes that number. `c` uses RUN whenever a breakpoint **or watchpoint** is set (wb-dbg.md,
+stage 3a); until the debug interrupt exists the attach needs the CPU to be at a `BPT`, and Ctrl-C of a free run without comparators does not stop it.
+
 ## What stage 1 does not do
 
 - there is no RTL: the model's tiny CPU stands in for a PDP-11 and for the module's mechanism; nothing here says that `wb_dbg` will work on any of

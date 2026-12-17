@@ -1,0 +1,268 @@
+From 945e55f95872319f83b3100634445ddd404b5f0e Mon Sep 17 00:00:00 2001
+From: Yuriy Shestakov <165710+yshestakov@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 18:16:14 +0000
+Subject: [PATCH 3/4] gdb: read the minimal symbols of a.out files
+
+GDB has no reader for the a.out object file format any more (it went with
+the stabs reader), and the PDP-11 toolchain still produces a.out-pdp11 files.
+GCC for the PDP-11 emits no debug information, so what is wanted from a file
+is its symbol table: the names and the addresses of functions and variables.
+
+The a.out-pdp11 header has no field for the address the text is linked at, so
+BFD gives all sections addresses from zero while the symbols and the entry
+point are those of the link address.  When the linker defined etext, the text
+address is etext less the size of the text; the sections (VMA and LMA, the
+latter for the load command) are moved there, as default_symfile_offsets does
+for a relocatable file.  The names of the object files that the linker puts
+into the table are skipped.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ gdb/Makefile.in   |   1 +
+ gdb/aoutread.c    | 208 ++++++++++++++++++++++++++++++++++++++++++++++
+ gdb/configure.tgt |   2 +-
+ 3 files changed, 210 insertions(+), 1 deletion(-)
+ create mode 100644 gdb/aoutread.c
+
+diff --git a/gdb/Makefile.in b/gdb/Makefile.in
+index 4749fd1f36e..c41b513cdbc 100644
+--- a/gdb/Makefile.in
++++ b/gdb/Makefile.in
+@@ -828,6 +828,7 @@ ALL_64_TARGET_OBS = \
+ 
+ # All other target-dependent objects files (used with --enable-targets=all).
+ ALL_TARGET_OBS = \
++	aoutread.o \
+ 	aarch32-tdep.o \
+ 	arc-linux-tdep.o \
+ 	arc-newlib-tdep.o \
+diff --git a/gdb/aoutread.c b/gdb/aoutread.c
+new file mode 100644
+index 00000000000..62084793c32
+--- /dev/null
++++ b/gdb/aoutread.c
+@@ -0,0 +1,208 @@
++/* Read symbols from a.out files, for GDB.
++
++   Copyright (C) 2026 Free Software Foundation, Inc.
++
++   This file is part of GDB.
++
++   This program is free software; you can redistribute it and/or modify
++   it under the terms of the GNU General Public License as published by
++   the Free Software Foundation; either version 3 of the License, or
++   (at your option) any later version.
++
++   This program is distributed in the hope that it will be useful,
++   but WITHOUT ANY WARRANTY; without even the implied warranty of
++   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++   GNU General Public License for more details.
++
++   You should have received a copy of the GNU General Public License
++   along with this program.  If not, see <http://www.gnu.org/licenses/>.  */
++
++/* GDB no longer has a reader for the a.out object file format (it went
++   away with the stabs reader).  The PDP-11 toolchain still produces a.out
++   files (a.out-pdp11) and GCC for it emits no debug information, so what
++   is wanted from a file is the symbol table: the names and the addresses
++   of the functions and of the variables.  This reader makes them into
++   minimal symbols.
++
++   One more thing has to be done for the PDP-11 format.  Its header has
++   no field for the address the text is linked at: BFD gives every
++   section an address that starts from zero, while the symbols (which are
++   absolute) and the entry point are those of the link address.  When
++   the linker has defined "etext" (the end of the text), the address of
++   the text is "etext" less the size of the text; the sections are moved
++   there, in the way default_symfile_offsets does it for a relocatable
++   file.  A file linked at zero is not changed.  */
++
++#include "extract-store-integer.h"
++#include "objfiles.h"
++#include "symfile.h"
++#include "symtab.h"
++#include "minsyms.h"
++#include "exec.h"
++#include "gdb_bfd.h"
++#include "observable.h"
++
++/* The amount by which the sections of an objfile were moved from the
++   addresses BFD gave them.  */
++
++static const registry<objfile>::key<CORE_ADDR> aout_shift_key;
++
++/* The name of SYM without the leading underscore the C compiler adds.  */
++
++static const char *
++aout_symbol_name (bfd *abfd, asymbol *sym)
++{
++  const char *name = bfd_asymbol_name (sym);
++  char leading = bfd_get_symbol_leading_char (abfd);
++
++  if (leading != 0 && name[0] == leading)
++    name++;
++  return name;
++}
++
++/* Where the text is linked, when it can be told from the symbols; zero
++   if it cannot, or if BFD has the right address already.  */
++
++static CORE_ADDR
++aout_text_address (bfd *abfd)
++{
++  asection *text = bfd_get_section_by_name (abfd, ".text");
++
++  if (text == NULL || bfd_section_vma (text) != 0)
++    return 0;
++
++  gdb::span<asymbol *> syms = gdb_bfd_canonicalize_symtab (abfd);
++  for (asymbol *sym : syms)
++    {
++      const char *name = aout_symbol_name (abfd, sym);
++
++      /* "etext" with and without the underscore of the C name.  */
++      if (strcmp (name, "etext") != 0 && strcmp (name, "_etext") != 0)
++	continue;
++
++      CORE_ADDR etext = bfd_asymbol_value (sym);
++      CORE_ADDR size = bfd_section_size (text);
++
++      if (etext >= size && etext - size <= 0xffff && (etext - size) % 2 == 0)
++	return etext - size;
++    }
++  return 0;
++}
++
++/* The sym_offsets method: the default, then move the sections to the
++   address of the text.  */
++
++static void
++aout_symfile_offsets (struct objfile *objfile, const section_addr_info &addrs)
++{
++  default_symfile_offsets (objfile, addrs);
++
++  bfd *abfd = objfile->obfd.get ();
++  CORE_ADDR shift = aout_text_address (abfd);
++
++  /* Sections the user placed with add-symbol-file are not moved.  */
++  for (CORE_ADDR offset : objfile->section_offsets)
++    if (offset != 0)
++      return;
++
++  if (shift == 0)
++    return;
++
++  for (asection *sect : gdb_bfd_sections (abfd))
++    {
++      if ((bfd_section_flags (sect) & SEC_ALLOC) == 0)
++	continue;
++
++      CORE_ADDR vma = bfd_section_vma (sect) + shift;
++
++      bfd_set_section_vma (sect, vma);
++      sect->lma = vma;			/* "load" writes the sections at their LMA.  */
++      exec_set_section_address (bfd_get_filename (abfd), sect->index, vma);
++    }
++
++  aout_shift_key.emplace (objfile, shift);
++}
++
++/* The minimal symbol type of a symbol that is in section SECT.  */
++
++static enum minimal_symbol_type
++aout_msymbol_type (asection *sect, bool global)
++{
++  if (bfd_is_abs_section (sect))
++    return mst_abs;
++  if (bfd_section_flags (sect) & SEC_CODE)
++    return global ? mst_text : mst_file_text;
++  if (bfd_section_flags (sect) & SEC_LOAD)
++    return global ? mst_data : mst_file_data;
++  return global ? mst_bss : mst_file_bss;
++}
++
++/* The sym_read method: the minimal symbols from the symbol table.  */
++
++static void
++aout_symfile_read (struct objfile *objfile, symfile_add_flags symfile_flags)
++{
++  bfd *abfd = objfile->obfd.get ();
++
++  if (objfile->per_bfd->minsyms_read)
++    return;
++
++  CORE_ADDR *shift_p = aout_shift_key.get (objfile);
++  CORE_ADDR shift = shift_p != NULL ? *shift_p : 0;
++
++  minimal_symbol_reader reader (objfile);
++
++  for (asymbol *sym : gdb_bfd_canonicalize_symtab (abfd))
++    {
++      asection *sect = bfd_asymbol_section (sym);
++
++      if (sym->flags & (BSF_DEBUGGING | BSF_FILE | BSF_SECTION_SYM))
++	continue;
++      if (bfd_is_und_section (sect) || bfd_is_com_section (sect))
++	continue;
++
++      const char *name = aout_symbol_name (abfd, sym);
++
++      /* Names without a meaning for the user: empty, the assembler
++	 local labels (.L12, L12).  */
++      if (name[0] == '\0' || (name[0] == '.' && name[1] == 'L')
++	  || (name[0] == 'L' && name[1] >= '0' && name[1] <= '9'))
++	continue;
++
++      /* The linker puts the name of every object file into the table, as
++	 a local symbol at the start of its text ("t0.o").  A C name cannot
++	 have a dot.  */
++      size_t len = strlen (name);
++      if (!(sym->flags & BSF_GLOBAL) && len > 2
++	  && strcmp (name + len - 2, ".o") == 0)
++	continue;
++
++      /* Symbol values are absolute in the file; BFD adds the address of
++	 the section it now has (moved by SHIFT) to the value.  */
++      CORE_ADDR address = bfd_asymbol_value (sym) - (bfd_is_abs_section (sect)
++						     ? 0 : shift);
++
++      bool global = (sym->flags & BSF_GLOBAL) != 0;
++      enum minimal_symbol_type type = aout_msymbol_type (sect, global);
++      int index = bfd_is_abs_section (sect) ? SECT_OFF_TEXT (objfile) : sect->index;
++
++      reader.record_with_info (name, unrelocated_addr (address), type, index);
++    }
++
++  reader.install ();
++}
++
++static const struct sym_fns aout_sym_fns =
++{
++  [] (objfile *) { },		/* sym_init */
++  aout_symfile_read,		/* sym_read */
++  aout_symfile_offsets,		/* sym_offsets */
++  default_symfile_segments,	/* sym_segments */
++  default_symfile_relocate,	/* sym_relocate */
++  NULL,				/* sym_probe_fns */
++};
++
++INIT_GDB_FILE (aoutread)
++{
++  add_symtab_fns (bfd_target_aout_flavour, &aout_sym_fns);
++}
+diff --git a/gdb/configure.tgt b/gdb/configure.tgt
+index d98bc2d5e6b..87453363216 100644
+--- a/gdb/configure.tgt
++++ b/gdb/configure.tgt
+@@ -490,7 +490,7 @@ or1k-*-* | or1knd-*-*)
+ 
+ pdp11-*-*)
+ 	# Target: DEC PDP-11 (remote debugging of the cpu11 CPU replicas)
+-	gdb_target_obs="pdp11-tdep.o"
++	gdb_target_obs="pdp11-tdep.o aoutread.o"
+ 	;;
+ 
+ powerpc*-*-freebsd*)
+-- 
+2.43.0
+

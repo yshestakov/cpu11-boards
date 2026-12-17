@@ -1,0 +1,519 @@
+From ef0c65cc62d689c907abf71998930707bdc1daff Mon Sep 17 00:00:00 2001
+From: Yuriy Shestakov <165710+yshestakov@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 17:49:09 +0000
+Subject: [PATCH 2/4] gdb: add a PDP-11 target (remote debugging)
+
+Registers (r0-r5, sp, pc, ps, as in the org.gnu.gdb.pdp11.core feature),
+16 bit int and pointers, 32 bit long, the DEC floating point formats,
+software breakpoints with the BPT instruction (000003), a prologue analyser
+and an unwinder for the frame GCC builds (mov r5,-(sp); mov sp,r5).
+Disassembly comes from libopcodes.  Used with the debug stub of the cpu11
+project (cpu11_gdb.py), which speaks the remote serial protocol for the
+1801BM1, 1801BM2, 1801BM3, LSI-11, F11 and T-11 replicas.
+
+Not done: a symbol reader for a.out files (this GDB has none), inferior
+function calls, the callee saved registers in the unwinder.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ gdb/Makefile.in   |   1 +
+ gdb/configure.tgt |   5 +
+ gdb/pdp11-tdep.c  | 458 ++++++++++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 464 insertions(+)
+ create mode 100644 gdb/pdp11-tdep.c
+
+diff --git a/gdb/Makefile.in b/gdb/Makefile.in
+index 145cd265bde..4749fd1f36e 100644
+--- a/gdb/Makefile.in
++++ b/gdb/Makefile.in
+@@ -907,6 +907,7 @@ ALL_TARGET_OBS = \
+ 	obsd-tdep.o \
+ 	or1k-linux-tdep.o \
+ 	or1k-tdep.o \
++	pdp11-tdep.o \
+ 	ppc-fbsd-tdep.o \
+ 	ppc-linux-tdep.o \
+ 	ppc-netbsd-tdep.o \
+diff --git a/gdb/configure.tgt b/gdb/configure.tgt
+index b9e0f80ce6a..d98bc2d5e6b 100644
+--- a/gdb/configure.tgt
++++ b/gdb/configure.tgt
+@@ -488,6 +488,11 @@ or1k-*-* | or1knd-*-*)
+ 	gdb_target_obs="or1k-tdep.o"
+ 	;;
+ 
++pdp11-*-*)
++	# Target: DEC PDP-11 (remote debugging of the cpu11 CPU replicas)
++	gdb_target_obs="pdp11-tdep.o"
++	;;
++
+ powerpc*-*-freebsd*)
+ 	# Target: FreeBSD/powerpc
+ 	gdb_target_obs="rs6000-tdep.o ppc-sysv-tdep.o ppc64-tdep.o \
+diff --git a/gdb/pdp11-tdep.c b/gdb/pdp11-tdep.c
+new file mode 100644
+index 00000000000..abb265cb1a0
+--- /dev/null
++++ b/gdb/pdp11-tdep.c
+@@ -0,0 +1,458 @@
++/* Target-dependent code for the DEC PDP-11, for GDB.
++
++   Copyright (C) 2026 Free Software Foundation, Inc.
++
++   This file is part of GDB.
++
++   This program is free software; you can redistribute it and/or modify
++   it under the terms of the GNU General Public License as published by
++   the Free Software Foundation; either version 3 of the License, or
++   (at your option) any later version.
++
++   This program is distributed in the hope that it will be useful,
++   but WITHOUT ANY WARRANTY; without even the implied warranty of
++   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++   GNU General Public License for more details.
++
++   You should have received a copy of the GNU General Public License
++   along with this program.  If not, see <http://www.gnu.org/licenses/>.  */
++
++/* The PDP-11 is a 16-bit machine with eight general registers (R6 is the
++   stack pointer, R7 the program counter) and a processor status word.  It
++   is little endian, with 32-bit quantities stored as two 16-bit words,
++   the more significant word first.  Many of the reimplementations of the
++   CPU in the cpu11 project (1801BM1, 1801BM2, 1801BM3, LSI-11, F11, T-11)
++   can be debugged over the remote serial protocol; they report the
++   registers in a target description, see the feature
++   org.gnu.gdb.pdp11.core below.
++
++   What this port supports: registers, memory, disassembly (libopcodes),
++   software breakpoints (the BPT instruction), single stepping, symbols
++   from the a.out symbol table and a backtrace for code compiled by GCC
++   (the usual frame is built with "mov r5,-(sp); mov sp,r5").  There is
++   no source level debugging: the PDP-11 GCC emits no debug information.
++
++   Known limitations: 32-bit integers are printed with their two words in
++   the wrong order (the PDP-11 stores the high word first, GDB cannot
++   describe that); inferior function calls are not implemented; the
++   registers R2-R4 saved by a callee are not tracked by the unwinder.  */
++
++#include "extract-store-integer.h"
++#include "frame.h"
++#include "frame-unwind.h"
++#include "gdbtypes.h"
++#include "gdbcore.h"
++#include "symtab.h"
++#include "value.h"
++#include "inferior.h"
++#include "arch-utils.h"
++#include "regcache.h"
++#include "trad-frame.h"
++#include "target-descriptions.h"
++#include "osabi.h"
++#include "dis-asm.h"
++
++/* The registers, in the order of the target description.  */
++
++enum pdp11_regnum
++{
++  PDP11_R0_REGNUM = 0,
++  PDP11_R1_REGNUM,
++  PDP11_R2_REGNUM,
++  PDP11_R3_REGNUM,
++  PDP11_R4_REGNUM,
++  PDP11_R5_REGNUM,		/* The frame pointer of GCC.  */
++  PDP11_SP_REGNUM,		/* R6.  */
++  PDP11_PC_REGNUM,		/* R7.  */
++  PDP11_PS_REGNUM,		/* The processor status word.  */
++  PDP11_NUM_REGS
++};
++
++static const char *const pdp11_reg_names[PDP11_NUM_REGS] =
++{
++  "r0", "r1", "r2", "r3", "r4", "r5", "sp", "pc", "ps"
++};
++
++/* Instruction words (octal, as in the manuals) that the prologue and the
++   epilogue analysis recognizes.  */
++
++#define PDP11_INSN_SETD		0170011	/* GCC begins main with it.  */
++#define PDP11_INSN_SETI		0170002
++#define PDP11_INSN_PUSH_R5	0010546	/* mov r5,-(sp)  */
++#define PDP11_INSN_MOV_SP_R5	0010605	/* mov sp,r5  */
++#define PDP11_INSN_MOV_R5_SP	0010506	/* mov r5,sp  */
++#define PDP11_INSN_POP_R5	0012605	/* mov (sp)+,r5  */
++#define PDP11_INSN_RTS_PC	0000207	/* rts pc  */
++#define PDP11_INSN_TST_PUSH	0005746	/* tst -(sp): reserve one word  */
++#define PDP11_INSN_CMP_PUSH	0024646	/* cmp -(sp),-(sp): reserve two words  */
++#define PDP11_INSN_ADD_IMM_SP	0062706	/* add #n,sp, one more word follows  */
++#define PDP11_INSN_SUB_IMM_SP	0162706	/* sub #n,sp, one more word follows  */
++#define PDP11_INSN_PUSH_R2	0010246	/* mov r2,-(sp)  */
++#define PDP11_INSN_PUSH_R3	0010346
++#define PDP11_INSN_PUSH_R4	0010446
++
++/* The software breakpoint is BPT (000003), a one word instruction.  The
++   debugging stub of the cpu11 project reports the address of the BPT
++   itself as the program counter, so no adjustment of the PC after a
++   breakpoint is needed (the default gdbarch_decr_pc_after_break of 0).  */
++
++constexpr gdb_byte pdp11_break_insn[] = { 0x03, 0x00 };
++
++using pdp11_breakpoint = BP_MANIPULATION (pdp11_break_insn);
++
++struct pdp11_gdbarch_tdep : gdbarch_tdep_base
++{
++};
++
++/* Read the instruction word at ADDR.  */
++
++static unsigned int
++pdp11_fetch_word (struct gdbarch *gdbarch, CORE_ADDR addr)
++{
++  return read_code_unsigned_integer (addr, 2, gdbarch_byte_order (gdbarch));
++}
++
++/* What the prologue of a function looks like.  All the addresses are
++   zero when the corresponding part is missing.  */
++
++struct pdp11_prologue
++{
++  CORE_ADDR push_end = 0;	/* After "mov r5,-(sp)".  */
++  CORE_ADDR fp_end = 0;		/* After "mov sp,r5": r5 is the frame.  */
++  CORE_ADDR end = 0;		/* After the whole prologue.  */
++};
++
++/* Analyze the code at START, the first instruction of a function, and
++   return what is found there.  GCC builds the frame as
++
++	mov  r5,-(sp)
++	mov  sp,r5
++	add  #-n,sp      (or tst -(sp), or cmp -(sp),-(sp), or sub #n,sp)
++	mov  r4,-(sp)    (the callee saved registers, if used)
++
++   After the optional "setd" and "seti" that GCC writes at the start of
++   main.  Leaf functions compiled with optimization may have no frame.  */
++
++static pdp11_prologue
++pdp11_analyze_prologue (struct gdbarch *gdbarch, CORE_ADDR start)
++{
++  pdp11_prologue p;
++  CORE_ADDR addr = start;
++  unsigned int insn = pdp11_fetch_word (gdbarch, addr);
++
++  if (insn == PDP11_INSN_SETD)
++    {
++      addr += 2;
++      insn = pdp11_fetch_word (gdbarch, addr);
++    }
++  if (insn == PDP11_INSN_SETI)
++    {
++      addr += 2;
++      insn = pdp11_fetch_word (gdbarch, addr);
++    }
++
++  p.end = addr;			/* Frameless unless a frame is found.  */
++  if (insn != PDP11_INSN_PUSH_R5)
++    return p;
++
++  addr += 2;
++  p.push_end = addr;
++  insn = pdp11_fetch_word (gdbarch, addr);
++  if (insn != PDP11_INSN_MOV_SP_R5)
++    {
++      p.end = addr;
++      return p;
++    }
++
++  addr += 2;
++  p.fp_end = addr;
++
++  /* Allocation of the locals and saving of the callee saved registers.  */
++  for (;;)
++    {
++      insn = pdp11_fetch_word (gdbarch, addr);
++      if (insn == PDP11_INSN_TST_PUSH || insn == PDP11_INSN_CMP_PUSH
++	  || insn == PDP11_INSN_PUSH_R2 || insn == PDP11_INSN_PUSH_R3
++	  || insn == PDP11_INSN_PUSH_R4)
++	addr += 2;
++      else if (insn == PDP11_INSN_ADD_IMM_SP || insn == PDP11_INSN_SUB_IMM_SP)
++	addr += 4;
++      else
++	break;
++    }
++  p.end = addr;
++  return p;
++}
++
++/* Return the address after the prologue of the function that contains PC.  */
++
++static CORE_ADDR
++pdp11_skip_prologue (struct gdbarch *gdbarch, CORE_ADDR pc)
++{
++  CORE_ADDR start;
++
++  if (!find_pc_partial_function (pc, NULL, &start, NULL))
++    return pc;
++  pdp11_prologue p = pdp11_analyze_prologue (gdbarch, start);
++  return p.end > pc ? p.end : pc;
++}
++
++/* The unwinder: the frame of a function that has been entered normally,
++   or that has the standard frame, or that is a leaf without a frame.  */
++
++static struct trad_frame_cache *
++pdp11_frame_cache (const frame_info_ptr &this_frame, void **this_cache)
++{
++  struct gdbarch *gdbarch = get_frame_arch (this_frame);
++  struct trad_frame_cache *cache;
++  CORE_ADDR this_pc, start = 0, sp, fp, cfa, ret_addr;
++  bool framed, saved_fp = false;
++
++  if (*this_cache != NULL)
++    return (struct trad_frame_cache *) *this_cache;
++
++  cache = trad_frame_cache_zalloc (this_frame);
++  *this_cache = cache;
++
++  this_pc = get_frame_pc (this_frame);
++  sp = get_frame_register_unsigned (this_frame, PDP11_SP_REGNUM);
++  fp = get_frame_register_unsigned (this_frame, PDP11_R5_REGNUM);
++
++  if (!find_pc_partial_function (this_pc, NULL, &start, NULL))
++    start = 0;
++
++  pdp11_prologue p;
++  if (start != 0)
++    p = pdp11_analyze_prologue (gdbarch, start);
++
++  framed = (p.fp_end != 0);
++
++  /* Where is the return address, and what is the stack pointer after the
++     return (the value the caller sees)?  The default is a function
++     without a frame: the return address is on top of the stack.  */
++  ret_addr = sp;
++  cfa = sp + 2;
++
++  if (framed)
++    {
++      unsigned int insn = pdp11_fetch_word (gdbarch, this_pc);
++
++      if (this_pc < p.push_end)
++	{
++	  /* r5 has not been saved yet.  */
++	}
++      else if (this_pc < p.fp_end)
++	{
++	  /* r5 is saved on top of the stack, r5 is still the caller's.  */
++	  saved_fp = true;
++	  trad_frame_set_reg_addr (cache, PDP11_R5_REGNUM, sp);
++	  ret_addr = sp + 2;
++	  cfa = sp + 4;
++	}
++      else if (insn == PDP11_INSN_RTS_PC)
++	{
++	  /* The epilogue has restored r5, the return address is on top.  */
++	}
++      else if (insn == PDP11_INSN_POP_R5)
++	{
++	  /* About to restore r5 from the top of the stack.  */
++	  saved_fp = true;
++	  trad_frame_set_reg_addr (cache, PDP11_R5_REGNUM, sp);
++	  ret_addr = sp + 2;
++	  cfa = sp + 4;
++	}
++      else
++	{
++	  /* The frame is established: r5 points at the saved r5.  */
++	  saved_fp = true;
++	  trad_frame_set_reg_addr (cache, PDP11_R5_REGNUM, fp);
++	  ret_addr = fp + 2;
++	  cfa = fp + 4;
++	}
++    }
++
++  (void) saved_fp;
++  trad_frame_set_reg_addr (cache, PDP11_PC_REGNUM, ret_addr);
++  trad_frame_set_reg_value (cache, PDP11_SP_REGNUM, cfa);
++  trad_frame_set_id (cache, frame_id_build (cfa, start != 0 ? start : this_pc));
++  return cache;
++}
++
++static void
++pdp11_frame_this_id (const frame_info_ptr &this_frame, void **this_cache,
++		     struct frame_id *this_id)
++{
++  struct trad_frame_cache *cache = pdp11_frame_cache (this_frame, this_cache);
++
++  trad_frame_get_id (cache, this_id);
++}
++
++static struct value *
++pdp11_frame_prev_register (const frame_info_ptr &this_frame, void **this_cache,
++			   int regnum)
++{
++  struct trad_frame_cache *cache = pdp11_frame_cache (this_frame, this_cache);
++
++  return trad_frame_get_register (cache, this_frame, regnum);
++}
++
++static const struct frame_unwind_legacy pdp11_frame_unwind (
++  "pdp11 prologue",
++  NORMAL_FRAME,
++  FRAME_UNWIND_ARCH,
++  default_frame_unwind_stop_reason,
++  pdp11_frame_this_id,
++  pdp11_frame_prev_register,
++  NULL,
++  default_frame_sniffer,
++  NULL
++);
++
++static CORE_ADDR
++pdp11_unwind_pc (struct gdbarch *gdbarch, const frame_info_ptr &next_frame)
++{
++  return frame_unwind_register_unsigned (next_frame, PDP11_PC_REGNUM);
++}
++
++static CORE_ADDR
++pdp11_unwind_sp (struct gdbarch *gdbarch, const frame_info_ptr &next_frame)
++{
++  return frame_unwind_register_unsigned (next_frame, PDP11_SP_REGNUM);
++}
++
++/* The registers when the target gives no description.  */
++
++static const char *
++pdp11_register_name (struct gdbarch *gdbarch, int regnum)
++{
++  if (regnum >= 0 && regnum < PDP11_NUM_REGS)
++    return pdp11_reg_names[regnum];
++  return "";
++}
++
++static struct type *
++pdp11_register_type (struct gdbarch *gdbarch, int regnum)
++{
++  switch (regnum)
++    {
++    case PDP11_SP_REGNUM:
++      return builtin_type (gdbarch)->builtin_data_ptr;
++    case PDP11_PC_REGNUM:
++      return builtin_type (gdbarch)->builtin_func_ptr;
++    default:
++      return builtin_type (gdbarch)->builtin_int16;
++    }
++}
++
++/* A value is returned in r0 when it fits in a word.  Where a longer one
++   is returned is not decided by this port: the generic "structure
++   convention" answer makes GDB say that the value is unknown.  */
++
++static enum return_value_convention
++pdp11_return_value (struct gdbarch *gdbarch, struct value *function,
++		    struct type *valtype, struct regcache *regcache,
++		    gdb_byte *readbuf, const gdb_byte *writebuf)
++{
++  enum type_code code = valtype->code ();
++
++  if (code == TYPE_CODE_STRUCT || code == TYPE_CODE_UNION
++      || code == TYPE_CODE_ARRAY || valtype->length () > 2)
++    return RETURN_VALUE_STRUCT_CONVENTION;
++
++  if (readbuf != NULL)
++    {
++      gdb_byte buf[2];
++
++      regcache->cooked_read (PDP11_R0_REGNUM, buf);
++      memcpy (readbuf, buf, valtype->length ());
++    }
++  if (writebuf != NULL)
++    {
++      gdb_byte buf[2] = { 0, 0 };
++
++      memcpy (buf, writebuf, valtype->length ());
++      regcache->cooked_write (PDP11_R0_REGNUM, buf);
++    }
++  return RETURN_VALUE_REGISTER_CONVENTION;
++}
++
++static struct gdbarch *
++pdp11_gdbarch_init (struct gdbarch_info info, struct gdbarch_list *arches)
++{
++  const struct target_desc *tdesc = info.target_desc;
++  tdesc_arch_data_up tdesc_data;
++
++  /* An architecture that was made for the same information is reused.  */
++  arches = gdbarch_list_lookup_by_info (arches, &info);
++  if (arches != NULL)
++    return arches->gdbarch;
++
++  /* A target description, if there is one, must have the core feature
++     with all the registers.  */
++  if (tdesc_has_registers (tdesc))
++    {
++      const struct tdesc_feature *feature
++	= tdesc_find_feature (tdesc, "org.gnu.gdb.pdp11.core");
++
++      if (feature == NULL)
++	return NULL;
++
++      tdesc_data = tdesc_data_alloc ();
++      bool valid = true;
++      for (int i = 0; i < PDP11_NUM_REGS; i++)
++	valid &= tdesc_numbered_register (feature, tdesc_data.get (), i,
++					  pdp11_reg_names[i]);
++      if (!valid)
++	return NULL;
++    }
++
++  gdbarch *gdbarch
++    = gdbarch_alloc (&info, gdbarch_tdep_up (new pdp11_gdbarch_tdep));
++
++  /* The data model: int and pointers are 16 bits, long 32, float and
++     double use the DEC formats (the same as the VAX F and D formats).  */
++  set_gdbarch_short_bit (gdbarch, 16);
++  set_gdbarch_int_bit (gdbarch, 16);
++  set_gdbarch_long_bit (gdbarch, 32);
++  set_gdbarch_long_long_bit (gdbarch, 64);
++  set_gdbarch_float_bit (gdbarch, 32);
++  set_gdbarch_float_format (gdbarch, floatformats_vax_f);
++  set_gdbarch_double_bit (gdbarch, 64);
++  set_gdbarch_double_format (gdbarch, floatformats_vax_d);
++  set_gdbarch_long_double_bit (gdbarch, 64);
++  set_gdbarch_long_double_format (gdbarch, floatformats_vax_d);
++  set_gdbarch_ptr_bit (gdbarch, 16);
++  set_gdbarch_addr_bit (gdbarch, 16);
++
++  /* Registers.  */
++  set_gdbarch_num_regs (gdbarch, PDP11_NUM_REGS);
++  set_gdbarch_sp_regnum (gdbarch, PDP11_SP_REGNUM);
++  set_gdbarch_pc_regnum (gdbarch, PDP11_PC_REGNUM);
++  set_gdbarch_ps_regnum (gdbarch, PDP11_PS_REGNUM);
++  set_gdbarch_register_name (gdbarch, pdp11_register_name);
++  set_gdbarch_register_type (gdbarch, pdp11_register_type);
++
++  /* Breakpoints and calling convention.  */
++  set_gdbarch_breakpoint_kind_from_pc (gdbarch, pdp11_breakpoint::kind_from_pc);
++  set_gdbarch_sw_breakpoint_from_kind (gdbarch, pdp11_breakpoint::bp_from_kind);
++  set_gdbarch_return_value (gdbarch, pdp11_return_value);
++
++  /* Frames: the stack grows down.  */
++  set_gdbarch_skip_prologue (gdbarch, pdp11_skip_prologue);
++  set_gdbarch_inner_than (gdbarch, core_addr_lessthan);
++  set_gdbarch_unwind_pc (gdbarch, pdp11_unwind_pc);
++  set_gdbarch_unwind_sp (gdbarch, pdp11_unwind_sp);
++  frame_unwind_append_unwinder (gdbarch, &pdp11_frame_unwind);
++
++  if (tdesc_data != NULL)
++    tdesc_use_registers (gdbarch, tdesc, std::move (tdesc_data));
++
++  gdbarch_init_osabi (info, gdbarch);
++
++  return gdbarch;
++}
++
++INIT_GDB_FILE (pdp11_tdep)
++{
++  gdbarch_register (bfd_arch_pdp11, pdp11_gdbarch_init);
++}
+-- 
+2.43.0
+

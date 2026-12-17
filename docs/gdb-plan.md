@@ -1,6 +1,6 @@
 # GDB remote debugging of the PDP-11 SoCs: plan for review (revision 2)
 
-Status: **plan; decisions recorded in section 11; stage 1 (the host side, no hardware) is implemented, see [gdb-host.md](gdb-host.md); the module itself is not started.** Revision 2 follows the review comment on revision 1: the debug logic is a
+Status: **implemented (2026-12-17)**: the debug module works on all seven CPUs in simulation and on the QA7 ([wb-dbg.md](wb-dbg.md)), the host side is [gdb-host.md](gdb-host.md), and the PDP-11 port of GDB (C1) is [gdb-port.md](gdb-port.md); this document is the plan they were built from (some details changed, they are recorded there). Revision 2 follows the review comment on revision 1: the debug logic is a
 **module in the FPGA fabric attached to the CPU adapters**, with an RSP translator on the host in front of it, and it should
 make hardware breakpoints on memory accesses possible. Revision 1 (a monitor resident in the target's RAM) is kept as an
 alternative in [section 3](#3-approaches). The decisions this plan needs are in [section 11](#11-decisions-needed-from-you).

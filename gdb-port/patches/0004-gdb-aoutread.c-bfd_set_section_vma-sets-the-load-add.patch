@@ -1,0 +1,28 @@
+From 769cc2f672bbf115701e58c3fc1b8016a3223760 Mon Sep 17 00:00:00 2001
+From: Yuriy Shestakov <165710+yshestakov@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 18:25:30 +0000
+Subject: [PATCH 4/4] gdb/aoutread.c: bfd_set_section_vma sets the load address
+ too
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ gdb/aoutread.c | 3 +--
+ 1 file changed, 1 insertion(+), 2 deletions(-)
+
+diff --git a/gdb/aoutread.c b/gdb/aoutread.c
+index 62084793c32..d75ed38e912 100644
+--- a/gdb/aoutread.c
++++ b/gdb/aoutread.c
+@@ -115,8 +115,7 @@ aout_symfile_offsets (struct objfile *objfile, const section_addr_info &addrs)
+ 
+       CORE_ADDR vma = bfd_section_vma (sect) + shift;
+ 
+-      bfd_set_section_vma (sect, vma);
+-      sect->lma = vma;			/* "load" writes the sections at their LMA.  */
++      bfd_set_section_vma (sect, vma);	/* Sets the load address too, which "load" uses.  */
+       exec_set_section_address (bfd_get_filename (abfd), sect->index, vma);
+     }
+ 
+-- 
+2.43.0
+

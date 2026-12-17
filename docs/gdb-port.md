@@ -54,6 +54,7 @@ give a tree identical to the branch.
 | 0002 | `gdb/pdp11-tdep.c` (registers, data model, `BPT` breakpoint, prologue analyser, unwinder, return value), `configure.tgt`, `Makefile.in` |
 | 0003 | `gdb/aoutread.c`: a reader of a.out files (GDB no longer has one) |
 | 0004 | a clean-up of 0003 (`bfd_set_section_vma` sets the load address as well) |
+| 0005 | `info registers` in octal (see below) |
 
 ## A session on a board
 
@@ -85,6 +86,19 @@ Notes: GDB writes numbers in C syntax (`0x...` hex, a leading `0` octal; `0o...`
 stack must not overlap what the board keeps in RAM (the demo image keeps its interrupt vectors in 0 to 0377 octal and its code and handlers in 01000 to 01144 octal): **a stack at 0x100
 or a program on the line clock handler wrecks the board until the FPGA is reprogrammed** (this cost an afternoon, see below).
 
+## Octal
+
+GDB prints every **address** in hex whatever `set radix` says (`pc`, `sp`, the address column of `x/i`, `disassemble`, backtraces, breakpoint messages):
+this is common to all targets (`paddress()`, 429 call sites), `set radix` changes integer values only. What the port does:
+
+- `info registers` is the port's own (patch 0005): six octal digits, r0-r5 with the signed value, pc with `<symbol+offset>`, ps with the priority and the flags
+  (`ps  000045  pri 1  --Z-C`; T N Z V C). Also for `up` frames and `info registers pc r0`.
+- `gdb-port/pdp11.gdbinit` (`gdb -x gdb-port/pdp11.gdbinit prog.out`): `set radix 8`, `set remotetimeout 10`, and the commands `regs`, `psw`,
+  `stack [N]`, `words ADDR [N]`, `bytes ADDR [N]` that dump in octal (the address label of `x` stays hex; type addresses as `01000` or `0x200`).
+- Also available: `print/o $pc`, `x/4oh 01000`, `output/o`, `printf "%06o", $pc`.
+
+Making addresses octal everywhere would mean changing `paddress()` for all architectures; it was not done.
+
 ## The a.out reader
 
 GDB has had no reader for a.out since the stabs reader went. `aoutread.c` makes minimal symbols from the symbol table (the C underscore stripped, the
@@ -97,7 +111,7 @@ is left alone, and `add-symbol-file` with an address is respected.
 
 | Test | What |
 |------|------|
-| `tools/test_gdb_pdp11.py` (11 tests, skipped without the GDB / `GDB_PDP11`; the object file tests need `pdp11-aout-gcc`) | gdb against the server on the Python model: registers, disassembly, `stepi`, a software breakpoint (the word GDB writes is `000003`), a hardware watchpoint, memory; the data model sizes; the symbols and the section addresses of a linked file; `break` after the prologue; `load`; **the unwinder in four phases of a call** (entry, after the push of r5, in the body, at `rts pc`) with the stack set by hand, also the caller's SP |
+| `tools/test_gdb_pdp11.py` (14 tests; `GDB_PDP11=path` selects the GDB, otherwise `build/gdb-pdp11/obj/gdb/gdb` first, skipped without the GDB / `GDB_PDP11`; the object file tests need `pdp11-aout-gcc`) | gdb against the server on the Python model: registers, disassembly, `stepi`, a software breakpoint (the word GDB writes is `000003`), a hardware watchpoint, memory; the data model sizes; the symbols and the section addresses of a linked file; `break` after the prologue; `load`; **the unwinder in four phases of a call** (entry, after the push of r5, in the body, at `rts pc`) with the stack set by hand, also the caller's SP |
 | mutation check of `pdp11-tdep.c` / `aoutread.c` (8 mutants: the `BPT` bytes, three unwinder offsets, no prologue skip, `int` size, the text address, the markers) | all caught (two needed new assertions, one survivor was dead code that was removed) |
 | real GDB against the RTL (vm2 simulation, `wb_dbg` on the vm2 core) | the session above: breakpoint, `bt`, `finish`, `continue` |
 | real GDB on the QA7 with each CPU's bitstream: load, `break add`, `continue`, `bt`, `finish`, `continue`, `bt` | vm2 5 of 5, vm3, f11, lsi, am4, t11 3 of 3 each, vm1 6 of 6; plus the session with a watchpoint on the vm1 |

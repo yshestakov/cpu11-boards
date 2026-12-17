@@ -171,7 +171,7 @@ The DECUS docs carry a DECUS permission notice ("general permission to copy or m
 | C. a new small libc in C | a minimal libc plus an RT-11 syscall layer (EMT wrappers: `.PRINT`, `.EXIT`, `.LOOKUP`/`.ENTER`/`.READW`/`.WRITW`, `.CSISPC`, `.GTIM`, ...); math from `5,2`, `printf` algorithm from DECUS if the licence allows | smallest to a first result, grows with need | GNU-only, modern C, not source compatible with old DECUS programs |
 
 Recommendation: **C**, adding only the DECUS pieces that are needed. B is the most work for the least gain. A only if existing DECUS programs must keep building.
-Common work for every route: `crt0`, a linker script and a `.SAV` writer, own EMT request macros written from the manuals (not DEC's `SYSMAC.SML`), the `__main` stub.
+Common work for every route: `crt0`, a linker script and a `.SAV` writer, own EMT request macros written from the manuals (not DEC's `SYSMAC.SML`; the Programmer's Reference Manual is `/home/yu/work/rt11-docs/AA-H378C-TC_RT-11_Programmers_Reference_Manual_Jul84.pdf`, an OCR copy is `/home/yu/work/ocr/mineru-ocr/out/`), the `__main` stub.
 
 ### 5.3 Existing work: `yshestakov/pdp11-toolchain/hello-gcc` (analysed 2026-12-17, commit 59f44f1, Apache-2.0)
 
@@ -189,23 +189,37 @@ The first step of route C already exists in the user's repository (cloned into t
 
 **Checked here** (scratch copy): `hello.c`, `puts.s`, `crt0rt.s` compile, assemble and link with the local toolchain (`-O1 -mbm2`, `hello.out` 232 bytes of text, `-Map` works).
 Not run: `bin2load` is not installed here, and the SIMH run was not repeated.
-The EMT numbers are right (`.PRINT` 0351, `.TTYOUT` 0341, `.EXIT` 0350). The `.SAV` fields (start 040, SP 042, JSW 044, high limit 050, bitmap 0360-0377, bit 7 of byte 0360 = locations 0-0777) agree with Table 2-10 of the manual.
+The EMT numbers are right (`.PRINT` 0351, `.TTYOUT` 0341, `.EXIT` 0350, confirmed in the Programmer's Reference Manual AA-H378C-TC, `/home/yu/work/rt11-docs/`). The `.SAV` fields (start 040, SP 042, JSW 044, high limit 050, bitmap 0360-0377, bit 7 of byte 0360 = locations 0-0777) agree with Table 2-10 of the manual.
 
 Findings:
 
 1. **`lda2sav.c` swaps two header words**: it stores the constant 01000 as the start address (word 040) and takes the **transfer address of the LDA** (`hdr.adl/adh` of the last block) as the initial **SP** (word 042). It works only because the program is linked at 01000 with `start` first. The start address (040) should be the transfer address, and the SP (042) the stack top (01000 by default).
    The high limit is `512 + bytes`, which assumes one contiguous block from 01000; the bitmap uses the same size (the bit order is right).
 2. **Inline asm without a register binding**: `asm("emt 0341" : : "r"(c))` does not put `c` in r0, which the EMT requires, and declares no clobbers (r0, the carry flag). At `-O1` the compiler happens to load `movb 2(sp),r0` (seen in the disassembly), so it works by luck and can break with other flags or inlining. Bind explicitly: `register int r0 asm("r0") = c;` with the output/clobber lists (the `pdp11` constraints have no single-register letter, see `constraints.md`). `rt11_print` is declared `int` and returns nothing.
-3. **`puts`** uses `.PRINT`, which does not append a newline, unlike C `puts`.
+3. ~~`puts` uses `.PRINT`, which does not append a newline~~ **(wrong, corrected)**: per the Programmer's Reference Manual (`.PRINT`, section 2.63) an ASCIZ string **is** followed by CR/LF, only a 0200 terminator suppresses it. `puts.s` is right; the problem is the message in `hello.c`, which carries its own `\r\n` (double newline).
 4. **No `argc`/`argv`** in `crt0rt.s` (the active startup file); `crt0lda.s` passes a fixed one. A real RT-11 program gets its command line from the monitor (`.GTLIN`/`.CSISPC`), as the DECUS startup does.
 5. **No `.bss` section** in the active linker script (commented out); initialised and uninitialised data are all in the text output section. Fine for the example, but a real program needs `.bss` outside the file image and a high limit that includes it.
 6. **External tools**: `bin2load` (jguillaumes/retroutils) is not part of GNU. `objcopy -O binary` plus a header builder (what `pdp11-sav.ld` and `savbmap.c` start to do) would remove it: the header fields are constants except the bitmap and the high limit, which depend on the size (a tiny tool, or `BYTE()` expressions in the `ld` script).
 7. **SP at 01000** is the usual RT-11 default (the stack grows down into the vector/header area), but no overflow check, and the `.SAV` JSW word (044) is left 0.
 
+### 5.3.1 Fix branch (done, local, 2026-12-17)
+
+Branch `fix/hello-gcc-sav` of the clone `~/work/rt11/pdp11-toolchain`, checked out as the **git worktree `~/work/rt11/pdp11-toolchain-fix`** (the user's `master` checkout was not touched; nothing is pushed). Five commits:
+
+| Commit | Content | Checked |
+|--------|---------|---------|
+| `lda2sav`: start/SP swap, high limit | word 040 = transfer address, 042 = `-s` (01000), 050 and the bitmap from the loaded extent or `-H`; file padded to blocks | entry at 01010: old tool wrote start 01000 / SP 01010, new one 01010 / 01000; normal case identical header |
+| `rt11.h` | EMT wrappers with R0 bound (`register ... asm("r0")`, `"+r"`), clobbers `cc`, `memory`; replaces the duplicated asm in `hello.c`/`hello.h`; no `bcs .-2`; no double CR/LF | every EMT is preceded by a load of R0 at -O0, -O1, -O2, -Os |
+| `.SAV` from the a.out, `.data`/`.bss` | `lda2sav` reads the linked a.out (`-b` base); the linker script has `.text`, `.data`, `.bss`; `make hello.sav` needs only GNU tools | byte-identical to the `.LDA` route; also found: `ld` with `OUTPUT_FORMAT("binary")` gives wrong absolute relocations (7 operands off by 01000), so a direct binary output is not possible |
+| `bare/` | bare-metal hello (console CSR, `-mbm2`) and `mktape.py` (two link passes, bootstrap tape for `vm2_boot`) | **on the QA7 board with the vm2: 10 of 10 loads print `Hello, GCC world!` and `55`** (tape 189 bytes, code 152 bytes at 037514) |
+| README | the above | |
+
+Not verified: the RT-11 `.SAV` under SIMH with these changes (automating SIMH from a script did not work in this environment; the manual `make run` flow is untested), and the GCC side: this GCC places uninitialised statics in `.data`, so `.bss` is never used (a candidate change for the GCC port).
+
 ### 5.4 Revised first steps
 
-1. Fix the `.SAV` writer (start address = transfer address, SP, high limit including `.bss`), ideally as one GNU-only step without `bin2load`.
-2. Replace the inline asm by a small header `rt11.h` (`rt11_ttyout`, `rt11_print`, `rt11_exit`, ... with register bindings and clobbers), written from the Programmer's Reference Manual.
+1. ~~Fix the `.SAV` writer~~ done in the fix branch (5.3.1), GNU-only.
+2. ~~Replace the inline asm by `rt11.h`~~ done in the fix branch.
 3. Startup that gets the command line from the monitor, `.bss` handling, `puts` with a newline.
 4. Then the libc in C (route C): files first (`.LOOKUP`/`.ENTER`/`.READW`/`.WRITW`/`.CLOSE`), then `printf`, `malloc`; test each under SIMH RT-11 (the repo's `docker/` has SIMH and RT-11 images).
 5. Decide about DECUS reuse (routes A/B) only after the licence text has been read.

@@ -1,6 +1,6 @@
 # `wb_dbg`: the debug module, transport and registers (specification, stage 0)
 
-Status: **specification; the module (`lib/wb_dbg/rtl/wb_dbg.v`) is built, simulated and tested on a QA7 board on five of the seven CPUs: vm1, vm2, vm3, t11 and f11 (registers, memory, step, `BPT`, four comparators, `RUN`, `HALT` of a free running program, transport on channel 4 of the multiplexer). Not done: lsi and am4, a free-run watch by the debug interrupt, the MMU, the DE0 board.**
+Status: **specification; the module (`lib/wb_dbg/rtl/wb_dbg.v`) is built, simulated and tested on a QA7 board on all seven CPUs: vm1, vm2, vm3, lsi, am4, t11 and f11 (registers, memory, step, `BPT`, four comparators, `RUN`, `HALT` of a free running program, transport on channel 4 of the multiplexer). Not done: a free-run watch by the debug interrupt, the MMU, the DE0 board, hardware tests of more than minutes.**
 the Python model in the tests) and the future RTL. The design and the decisions are in [gdb-plan.md](gdb-plan.md); this document fixes
 the details the plan leaves open. Everything marked **to be refined in simulation** may change when the RTL meets the CPUs; the
 **transport frames and the register map** are meant to stay.
@@ -363,7 +363,7 @@ same 32 KB RAM in these SoCs and the same start from the vector 24/26 (`boot_i` 
 | a trace entry before the instruction after a line clock `RTI` (a stalled step, section "The step that did not execute") | yes, without the retry the step stalls | **yes, the same** (the step test fails without the retry) |
 | the debug interrupt, comparators, `RUN`, `RTT` with T, the window in the I/O page | work | work |
 
-(The vm2 and the t11 did not stall without the retry in the same test; the vm1 was not tried.) So the f11 behaves like the vm3 for interrupts, and differs from it only in the order of its bus cycles in a trap.
+(The vm2, vm1, t11, lsi and am4 did not stall without the retry in the same test.) So the f11 behaves like the vm3 for interrupts, and differs from it only in the order of its bus cycles in a trap.
 
 **What the f11 changed in the module.** The f11 is the first CPU that pushes **after** the vector read (the design called it `TRAP_PUSH_FIRST = 0`), and no per-CPU parameter was needed: the module remembers the two writes before the read
 of vector 14 and counts the writes between that read and the first fetch of the parked loop; with two writes the frame is those, otherwise the remembered ones. Two things depend on that order and were adapted:
@@ -377,17 +377,49 @@ the write hits of the data comparators (on a CPU that pushes first the two newes
 
 | vm1 | |
 |-----|-|
-| it starts at address 0 with **PSW 0** (the others at 340 or from a vector); reads its start options at 177716 first | the test images have code at 0, the expected start PSW of the tests is per CPU |
-| 1801BM1 has the basic instruction set; `000006` as the module's `RTT` resume works | steps, run and resume work with T; the step retry is kept (not tried without it) |
+| it starts at address 0 with PSW 340 (priority 7) and reads its start options at 177716 first | the test images have code at 0 |
+| 1801BM1 has the basic instruction set; `000006` as the module's `RTT` resume works | steps, run and resume work with T; the step does not stall without the retry |
 | microcoded, slow: 20 us a loop iteration, an interrupt needs some 10 us | the loop tests use a 200 us line clock, the harness needs timeouts in minutes (`attach_timeout`) |
-| **no interrupt was taken by a program that never executed an `RTT`/`RTI`** | see below |
 
-**An observation without a proven cause.** With a demo image that reached its loop by a `JMP` (PSW 0 from the start) the vm1 took **no interrupt at all**, neither the line clock nor the debug interrupt, in the simulation (1.3 ms) and on the board
-(18 s); with an image that reaches the loop by an `RTT` that pops PSW 0 it takes both. The reset PSW reads as 0 in a `BPT` frame, so the priority is not the reason. Whether the vm1 holds its interrupts until a PSW has been loaded by
-`RTI`/`RTT` was not established (a store to 177776 cannot be used in this SoC: the PSW is not on the bus). The module does not depend on it when it is entered by a `BPT`; **attaching with `HALT` to a vm1 program that has not executed an `RTT` or `RTI` since the reset may not work**.
+**Why the first demo image took no interrupt on the vm1.** With an image that reached its loop by a `JMP` the vm1 took **no interrupt at all**, neither the line clock nor the debug interrupt, in the simulation (1.3 ms) and on the board
+(18 s); with an image that lowers the priority by an `RTT` it takes both. The reason is simple: **the vm1 resets with PSW 340**, and the `JMP` image never lowered the priority. (This was first misread as an unexplained property of the vm1;
+the misreading came from the tests: the vm1 reaches its first `BPT` before the host has enabled the module, that `BPT` pushes `0340`, and the trap through the still-zero RAM vectors loads PSW 0, so the `BPT` the module caught later showed PSW 0.
+The test image of the vm1 now waits long enough, 128 iterations of about 21 us, for the module to be enabled before the first `BPT`, and every CPU is checked against `0340`.) A program that runs at priority 7 cannot be stopped in free run by
+the debug interrupt, on any CPU; a `RUN` can.
 
 ### What the demo images learned (all CPUs)
 
 An image that starts at priority 0 can take an interrupt that is already pending before the first instruction has set SP: on the f11 the line clock pushed onto an uninitialised stack, overwrote its own start vector at 24/26, trapped to
 4 and stayed there. **The demo images now start at priority 7, set up, and lower the priority with an `RTT`** (`CLR -(SP)`, `MOV #loop,-(SP)`, `RTT`), clear R0..R5 (a simulation reads X from a register the program never wrote, which corrupts the
 checksum of a response), and handle the line clock (vector 100: `RTI`). The bitstreams of the vm2 and vm3 that were tested earlier on the board were built with the older images (it did not matter at 50 Hz); rebuilding gives the new ones.
+
+
+### am4 and lsi (simulated and tested on the QA7 board; the module did not change)
+
+Both are LSI-11 replicas with microcode ROMs (the lsi the original DEC microcode, the am4 an "M4" re-implementation). Both start from the vector 24/26, have one vectored interrupt request line (`irq_i[7]`, which is where the priority 7 of the debug
+interrupt goes) and a 16 bit address with the I/O page; the T bit and `RTT` exist as on any LSI-11. They run the image of the vm3 unchanged.
+
+| | am4 | lsi |
+|-|-----|-----|
+| testbench `sim_<cpu>_dbg` | 115 checks | 115 checks |
+| co-simulation (5 scenarios) / loop (3 scenarios, line clock every 200 us) | pass / pass | pass / pass |
+| QA7 target | `am4_mux_debug`, 85 MHz, WNS +0.258 ns, WHS +0.044 ns, 3130 LUTs, 6 block RAMs, ROM `mc.rom` | `lsi_mux_debug`, 75 MHz, WNS +1.008 ns, WHS +0.046 ns, 3703 LUTs, 5 block RAMs, ROM `all_22b.rom` |
+| board: ID, image, halt/resume, RUN + STEP x120, GDB protocol test, soak (300 Ctrl-C, 200 breakpoints, 40 memory blocks) | all ok, 0 bad | all ok, 0 bad |
+| speed | about as fast as the vm2 | slower (a co-simulation takes about 10 times longer than the am4's) |
+
+Measured: both **push PSW, push PC, then read vectors 14 and 16**, the order of the vm2. The bus error check passes on both (they have a bus timeout, unlike the t11). The lsi reads address 4 twice during its power-up, before it
+starts from the vector 24. **Neither needs the step retry**: with the retry disabled the step test passes on both (like the vm2 and the t11).
+
+### The seven CPUs side by side (what was measured)
+
+| | start | trap order (reads of vectors / pushes) | stalled step without the retry | bus timeout | board bitstream |
+|-|-------|---------------------------------------|-------------------------------|-------------|-----------------|
+| vm1 | address 0, PSW 340 | pushes, 14, 16 | no | yes | 50 MHz |
+| vm2 | vector 0/2 | pushes, 14, 16 | no | yes | 95 MHz |
+| vm3 | vector 24/26 (26 read first) | 16, pushes, 14 | **yes** | yes | 75 MHz |
+| lsi | vector 24/26 | pushes, 14, 16 | no | yes | 75 MHz |
+| am4 | vector 24/26 | pushes, 14, 16 | no | yes | 85 MHz |
+| t11 | BSEL 5: PC = 0, PSW 340 | pushes, 14, 16 | no | **no** (every address is acknowledged) | 75 MHz |
+| f11 | vector 24/26 (24 read first) | 14, 16, **then pushes** | **yes** | yes | 100 MHz |
+
+The two CPUs that stall a step (vm3, f11) are the two with an MMU; whether that is the reason was not examined. The retry is harmless on the others and stays on for all.

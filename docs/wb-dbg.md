@@ -1,6 +1,6 @@
 # `wb_dbg`: the debug module, transport and registers (specification, stage 0)
 
-Status: **specification; the module (`lib/wb_dbg/rtl/wb_dbg.v`) is built, simulated and tested on a QA7 board on all seven CPUs: vm1, vm2, vm3, lsi, am4, t11 and f11 (registers, memory, step, `BPT`, four comparators, `RUN`, `HALT` of a free running program, transport on channel 4 of the multiplexer). Not done: a free-run watch by the debug interrupt, the MMU, the DE0 board, hardware tests of more than minutes.**
+Status: **specification; the module (`lib/wb_dbg/rtl/wb_dbg.v`) is built, simulated and tested on a QA7 board on all seven CPUs: vm1, vm2, vm3, lsi, am4, t11 and f11 (registers, memory, step, `BPT`, four comparators, `RUN`, `HALT` and data watchpoints of a free running program through the debug interrupt, transport on channel 4 of the multiplexer). Not done: the MMU, the DE0 board, hardware tests of more than minutes.**
 the Python model in the tests) and the future RTL. The design and the decisions are in [gdb-plan.md](gdb-plan.md); this document fixes
 the details the plan leaves open. Everything marked **to be refined in simulation** may change when the RTL meets the CPUs; the
 **transport frames and the register map** are meant to stay.
@@ -194,9 +194,8 @@ operand of a two word instruction is not taken for a `BPT` (tested: `MOV #3,R3`)
 
 Decisions and limits that are **not obvious**:
 
-- **A data comparator needs RUN.** There is no debug interrupt yet, so a watchpoint is evaluated at the trace entries; `cpu11_gdb.py` therefore uses `RUN`, not
-  `RESUME`, for `c` when *any* comparator (breakpoint or watchpoint) is set. This changes the plan of `gdb-plan.md`, where only breakpoints needed RUN.
-  A free running program without comparators stops only at a `BPT`; `HALT` (Ctrl-C) of it needs the debug interrupt (stage 3b).
+- **A data comparator needs RUN** (**superseded: a watchpoint also works in free run, see "Watchpoints in free run" below**). In stage 3a a watchpoint was evaluated at the trace entries and `cpu11_gdb.py` used `RUN` for `c`
+  whenever any comparator was set; an execution comparator still needs RUN.
 - **The address of a `BPT`** is reported as the PC (the frame PC - 2), in free run and in RUN, as the Python model and the stop replies assume. A host that
   continues from there executes the `BPT` again (the debugger removes it or moves the PC first); a `STEP` from there steps over the `BPT`, the stop reason is `STEP`.
 - **Hits on the trap's own pushes are dropped**: a write hit counts only when it is not one of the last two writes of the program (the frame the trace trap
@@ -423,3 +422,41 @@ starts from the vector 24. **Neither needs the step retry**: with the retry disa
 | f11 | vector 24/26 (24 read first) | 14, 16, **then pushes** | **yes** | yes | 100 MHz |
 
 The two CPUs that stall a step (vm3, f11) are the two with an MMU; whether that is the reason was not examined. The retry is harmless on the others and stays on for all.
+
+
+## Watchpoints in free run (the debug interrupt)
+
+A data comparator no longer needs the program to be stepped. In **free run** (`RESUME`, T = 0, the program at full speed) the module watches the cycles of the program; the **first** hit
+of a data comparator raises the debug interrupt (the same request as `HALT`, priority 7, vector 0310) and the CPU stops at its next instruction boundary below priority 7 with reason `WATCH`,
+`STATUS[15:8]` = the comparator and `HIT_ADDR` = the address of the cycle. `cpu11_gdb.py` uses `RESUME` for `c` when only data comparators are set and `RUN` when an **execution** comparator is set
+(a `RUN` evaluates both). The RTL: `fr_v` / `fr_idx` / `fr_addr` hold the first hit; the entry through the debug vector reports `WATCH` when `fr_v` is set and `HALT` otherwise.
+
+What decides which cycles count: the program's own cycles in the state "running" only, not those of the module, not the window and the vector reads, and **not the pushes of the debug interrupt itself**: hits are ignored from the
+request until the entry has ended (a request pending: the CPU has not taken it yet; `entering`: the request was acknowledged and the CPU pushes its frame). A hit while a request is pending is ignored: the first hit wins. This
+matters on the CPUs that acknowledge before they push (vm3, t11, am4, lsi; mutation tested), the `~dbg_irq_o` condition covers the vm2 whose pushes come before the acknowledge.
+
+**Limits.**
+- **The CPU must take the interrupt.** A program at priority 7 (inside an interrupt service routine, or one that never lowered the priority) runs on until it drops below 7, and a hit during that time is reported late. A host
+  that debugs such a program uses `cpu11_gdb.py --watch-run` (every watchpoint evaluated by stepping, slow but exact). The same holds for `HALT` / Ctrl-C of a free run.
+- **The stop is not at the store.** The CPU finishes the instruction and takes the interrupt at its own boundary; the PC is **after** the instruction that hit and **not necessarily the next one** (below). GDB reports a
+  watchpoint after the access as well, so this fits, but a program that changes `R0` in the next instruction shows the changed value.
+- **One hit per stop**: a second hit before the stop is lost (the first one is reported).
+- Read comparators count instruction fetches (no fetch indicator), as before; execution comparators are not evaluated in free run.
+- The interrupt of a stopped free run is taken with the program's PSW priority < 7; priority 6 line clock and the debug interrupt are arbitrated by the CPU.
+
+**Latency measured in the testbench loop** (write watch on `MOV R2,@#3010`; the stop PC is the instruction boundary at which the CPU took the interrupt):
+
+| | vm1 | vm2, t11, f11, am4, lsi | vm3 |
+|-|-----|--------------------------|-----|
+| instructions executed after the store | 0 | 1 | 2 |
+
+On the boards (loop `INC R0; MOV R0,@#3000; BR`) the stop PC was 1014 on the vm1 (right after the store) and 1006 on the other six (after the `BR`): one instruction later, as in the simulation, the vm3 being the exception (two later in the
+simulation).
+
+**Tests.** `sim_<cpu>_dbg` (127 checks; 125 on the t11): a write watch stops with reason 5, comparator 0, `HIT_ADDR` 3010, the loop counted once more on the second stop; a read watch on a fetch (index 1);
+a write watch on the frame of the interrupt followed by `HALT` stops with `HALT`, not `WATCH`. Co-simulation (`LoopTests.test_free_run_watchpoint_counts_every_iteration`, 12 stops with R0 +1 each) on all seven CPUs through the real
+host software. Host: the translator chooses `RESUME` for a watchpoint, `RUN` for a breakpoint or with `--watch-run` (`test_cpu11_gdb.py`). Mutation check of the new logic on the vm2 testbench: 5 of 7 mutants caught, one (the pushes of the interrupt
+counted) only on the CPUs that acknowledge first (vm3, t11, am4, lsi), one (a hit during a step) has no observable effect (the trace entry clears the request).
+
+**Board.** `tools/board_dbg_test.py [--soak]` (attach, 10 Ctrl-C stops, 5 breakpoint stops, a free run watchpoint, memory, registers; the soak: 300 Ctrl-C, 200 breakpoint stops, **100 free run watchpoint stops with R0 + 1
+each time**, 40 memory blocks) passed on **all seven CPUs** (bitstreams rebuilt with the new module): worst slack WNS / WHS in ns: vm1 +4.868 / +0.040, vm2 +0.130 / +0.032, vm3 +0.421 / +0.025, lsi +0.869 / +0.072, am4 +0.158 / +0.038, t11 +0.432 / +0.039, f11 +0.213 / +0.060, at the clocks of the earlier sections, no critical warning.

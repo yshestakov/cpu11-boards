@@ -84,8 +84,9 @@ from an earlier session). One mutation (the order of the register writes of `G`)
 `tools/test_dbg_cosim.py` runs this software (`DebugLink`, `Translator`, `GdbServer`, `RspClient`) against the real `wb_dbg` and the vm2 core in a
 simulation (`tools/dbg_cosim.py` steps `sim_vm2_dbg_cosim` and gives the link a file descriptor). Five scenarios: registers and memory at the `BPT`,
 step and free run to the next `BPT`, a hardware breakpoint (and a `000003` operand that is not a `BPT`), a write watchpoint, Ctrl-C of a RUN. They pass.
-The module reports 4 comparators in `ID`, the translator takes that number. `c` uses RUN whenever a breakpoint **or watchpoint** is set (wb-dbg.md,
-stage 3a); until the debug interrupt exists the attach needs the CPU to be at a `BPT`, and Ctrl-C of a free run without comparators does not stop it.
+The module reports 4 comparators in `ID`, the translator takes that number. `c` uses `RUN` (single stepping with compare) when an execution comparator (a hardware breakpoint) is set, and the full speed
+`RESUME` when only watchpoints are set: a hit raises the debug interrupt and stops the CPU (wb-dbg.md, "Watchpoints in free run"). `--watch-run` forces stepping for a program that runs at priority 7 and cannot take the interrupt.
+The attach and Ctrl-C use the same interrupt; `tools/board_dbg_test.py` is the test on a board.
 
 ## What stage 1 does not do
 

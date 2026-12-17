@@ -1,0 +1,95 @@
+From 49fe083d5f9815d27a42ba498bcbcc707ec0a8b9 Mon Sep 17 00:00:00 2001
+From: Yuriy Shestakov <165710+yshestakov@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 20:41:10 +0000
+Subject: [PATCH 5/5] pdp11: info registers in octal, with the signed value,
+ the pc symbol and the decoded PS
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ gdb/pdp11-tdep.c | 56 ++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 56 insertions(+)
+
+diff --git a/gdb/pdp11-tdep.c b/gdb/pdp11-tdep.c
+index abb265cb1a0..e7d18989058 100644
+--- a/gdb/pdp11-tdep.c
++++ b/gdb/pdp11-tdep.c
+@@ -51,6 +51,8 @@
+ #include "target-descriptions.h"
+ #include "osabi.h"
+ #include "dis-asm.h"
++#include "frame.h"
++#include "ui-file.h"
+ 
+ /* The registers, in the order of the target description.  */
+ 
+@@ -344,6 +346,59 @@ pdp11_register_type (struct gdbarch *gdbarch, int regnum)
+     }
+ }
+ 
++/* The registers for "info registers": in octal with six digits, as a
++   PDP-11 console shows them (the common code prints the raw value in hex
++   whatever the radix is).  r0-r5 get the signed value as well, pc the
++   symbol, and the processor status word is decoded.  */
++
++static void
++pdp11_print_one_register (struct gdbarch *gdbarch, struct ui_file *file,
++			  int regnum, struct value *val)
++{
++  gdb_printf (file, "%-4s", gdbarch_register_name (gdbarch, regnum));
++
++  if (!val->entirely_available ())
++    {
++      gdb_printf (file, "<unavailable>\n");
++      return;
++    }
++  if (val->optimized_out ())
++    {
++      gdb_printf (file, "<not saved>\n");
++      return;
++    }
++
++  unsigned int v
++    = (unsigned int) unpack_long (val->type (),
++				  val->contents_for_printing ().data ())
++      & 0xffff;
++
++  gdb_printf (file, "%06o", v);
++
++  if (regnum <= PDP11_R5_REGNUM)
++    gdb_printf (file, "  %d", (int) (short) v);
++  else if (regnum == PDP11_PC_REGNUM)
++    print_address_symbolic (gdbarch, v, file, asm_demangle, "  ");
++  else if (regnum == PDP11_PS_REGNUM)
++    gdb_printf (file, "  pri %u  %c%c%c%c%c", (v >> 5) & 7,
++		(v & 020) ? 'T' : '-', (v & 010) ? 'N' : '-',
++		(v & 004) ? 'Z' : '-', (v & 002) ? 'V' : '-',
++		(v & 001) ? 'C' : '-');
++  gdb_printf (file, "\n");
++}
++
++static void
++pdp11_print_registers_info (struct gdbarch *gdbarch, struct ui_file *file,
++			    const frame_info_ptr &frame, int regnum,
++			    bool print_all)
++{
++  for (int i = 0; i < PDP11_NUM_REGS; i++)
++    if (regnum == -1 || regnum == i)
++      pdp11_print_one_register
++	(gdbarch, file, i,
++	 value_of_register (i, get_next_frame_sentinel_okay (frame)));
++}
++
+ /* A value is returned in r0 when it fits in a word.  Where a longer one
+    is returned is not decided by this port: the generic "structure
+    convention" answer makes GDB say that the value is unknown.  */
+@@ -436,6 +491,7 @@ pdp11_gdbarch_init (struct gdbarch_info info, struct gdbarch_list *arches)
+   set_gdbarch_breakpoint_kind_from_pc (gdbarch, pdp11_breakpoint::kind_from_pc);
+   set_gdbarch_sw_breakpoint_from_kind (gdbarch, pdp11_breakpoint::bp_from_kind);
+   set_gdbarch_return_value (gdbarch, pdp11_return_value);
++  set_gdbarch_print_registers_info (gdbarch, pdp11_print_registers_info);
+ 
+   /* Frames: the stack grows down.  */
+   set_gdbarch_skip_prologue (gdbarch, pdp11_skip_prologue);
+-- 
+2.43.0
+

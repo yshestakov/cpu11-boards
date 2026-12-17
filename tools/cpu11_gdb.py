@@ -70,10 +70,11 @@ def prog_addr(phys22):
 class Translator:
     """RSP packets to the operations of the debug module. handle() is pure packet logic over the link, no sockets."""
 
-    def __init__(self, link, allow_io=False, n_cmp=4, poll=0.005, log=None, attach_timeout=2.0):
+    def __init__(self, link, allow_io=False, n_cmp=4, poll=0.005, log=None, attach_timeout=2.0, watch_via_run=False):
         self.link = link
         self.allow_io = allow_io
         self.n_cmp = n_cmp
+        self.watch_via_run = watch_via_run                # True: watchpoints are evaluated by single stepping (RUN), for a program at priority 7 that cannot take the debug interrupt
         self.attach_timeout = attach_timeout              # seconds the CPU may need to take the debug interrupt (a slow simulated CPU needs more)
         self.n_cmp_fixed = n_cmp != 4                      # a number asked for explicitly is an upper limit
         self.poll = poll
@@ -256,8 +257,8 @@ class Translator:
                 return ERR_REQUEST.encode()
         if c == "s":
             bits = dl.CTRL_STEP
-        elif any(e is not None for e in self.cmp):
-            bits = dl.CTRL_RUN                            # a breakpoint or a watchpoint is set: step and compare (docs/wb-dbg.md, 4.3)
+        elif any(e is not None and (e[0] == dl.CMP_TYPE_EXEC or self.watch_via_run) for e in self.cmp):
+            bits = dl.CTRL_RUN                            # a breakpoint (or, with watch_via_run, a watchpoint) is set: step and compare (docs/wb-dbg.md, 4.3)
         else:
             bits = dl.CTRL_RESUME
         self.link.command(dl.CTRL_ENABLE | bits)
@@ -373,6 +374,8 @@ def main(argv=None):
     ap.add_argument("--demo", action="store_true", help="use the Python model of the module instead of a board")
     ap.add_argument("--listen", default="127.0.0.1:3333", help="host:port (default 127.0.0.1:3333; there is no authentication)")
     ap.add_argument("--allow-io", action="store_true", help="allow m and M in the I/O page (reads of device registers have side effects)")
+    ap.add_argument("--watch-run", action="store_true",
+                    help="evaluate watchpoints by single stepping (slow): for a program at priority 7 that cannot take the debug interrupt")
     ap.add_argument("-v", "--verbose", action="store_true", help="log the packets to stderr")
     args = ap.parse_args(argv)
     if bool(args.dev) == bool(args.demo):
@@ -388,7 +391,7 @@ def main(argv=None):
     else:
         link = dl.DebugLink.open(args.dev)
     log = (lambda d, p: print(d, p.decode("latin-1")[:100], file=sys.stderr)) if args.verbose else None
-    srv = GdbServer(Translator(link, allow_io=args.allow_io, log=log), log=log)
+    srv = GdbServer(Translator(link, allow_io=args.allow_io, log=log, watch_via_run=args.watch_run), log=log)
     print("cpu11_gdb: listening on %s:%s%s" % (host or "127.0.0.1", port, " (demo model)" if model else ""), flush=True)
     if host in ("", "0.0.0.0", "::"):
         print("WARNING: no authentication, anyone who can reach this address controls the target", file=sys.stderr)

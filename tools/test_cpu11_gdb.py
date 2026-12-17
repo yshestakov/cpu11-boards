@@ -205,6 +205,29 @@ class RunControlTest(ServerCase):
         stop = self.client.cont()
         self.assertEqual((stop["kind"], stop["addr"]), ("awatch", 0o2000))
 
+    def test_a_watchpoint_runs_the_program_free_and_a_breakpoint_steps_it(self):
+        """A data comparator needs no stepping (the debug interrupt stops the CPU), an execution comparator does (RUN)."""
+        self.load(0o1000, [MOV_IMM_R0, 0, INC_R0, 0o010037, 0o2000, 0o000774])
+        self.goto(0o1000)
+        self.client.set_watch(0o2000, "w", 2)
+        self.client.cont()
+        self.assertEqual(self.model.mode, "free")                           # RESUME
+        self.client.clear_watch(0o2000, "w", 2)
+        self.client.set_break(0o1002)
+        self.client.set_watch(0o2000, "w", 2)
+        self.goto(0o1004)
+        self.client.cont()
+        self.assertEqual(self.model.mode, "run")                            # a breakpoint is set: RUN, the watchpoint is evaluated there too
+
+    def test_watch_run_option_forces_stepping_for_a_watchpoint(self):
+        self.tr.watch_via_run = True
+        self.load(0o1000, [MOV_IMM_R0, 0, INC_R0, 0o010037, 0o2000, 0o000774])
+        self.goto(0o1000)
+        self.client.set_watch(0o2000, "w", 2)
+        stop = self.client.cont()
+        self.assertEqual((stop["kind"], stop["addr"]), ("watch", 0o2000))
+        self.assertEqual(self.model.mode, "run")
+
     def test_read_watchpoint(self):
         self.load(0o1000, [0o013700, 0o2000, NOP, 0o000774 + 0])            # MOV @#2000,R0; NOP; BR back
         self.load(0o1006, [0o000773])

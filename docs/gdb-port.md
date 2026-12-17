@@ -33,8 +33,10 @@ Stock GDB has no PDP-11 (gdb-plan.md, section 2); this is the missing port, as f
 - **Inferior function calls** (`call f(1)`, `print f(2)`) are not implemented; a value returned by `finish` is shown only for a 16 bit result in r0.
 - The unwinder follows r5 and the return address; **the callee-saved registers r2-r4 are not tracked** (a caller's r2-r4 show the current ones).
   A function without a frame (a leaf compiled with `-O2`) is assumed to have its return address on top of the stack: wrong if it has pushed more.
-- `main` starts with `setd`/`seti` (floating point mode): a CPU without an FPU (vm1, vm2, lsi, am4, t11) traps on them. Use another name
-  for the entry (the tests use `start`) or a CPU with the FPP (f11).
+- **`main` and the FPU:** by default GCC starts `main` with `setd`/`seti` (floating point mode), which trap on a CPU without an FPU. Compile with the option
+  for the CPU: `-mbm2` for the vm2 removes them (2 occurrences in `gdb-port/example/main.c` before, 0 after); `-mbm1`, `-m40` and `-m10` also give 0 in the generated code (not run on those CPUs).
+  Verified in the RTL simulation of the vm2 with `wb_dbg`: `load`, `break add` (stops at `add+8`), `bt` (`add`, `main`), `finish`, no trap.
+- **`__main`:** `main` calls GCC's constructor hook `__main` (`jsr pc,___main`); without a definition the link fails. `gdb-port/example/main.c` defines an empty one.
 
 ## Build
 

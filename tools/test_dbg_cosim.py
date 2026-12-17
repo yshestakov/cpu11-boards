@@ -87,7 +87,7 @@ class CosimTests:
         self.assertEqual(self.link.id()["ncomp"], 4)
         r = self.client.regs()
         self.assertEqual([r[n] for n in ("r0", "r1", "r2", "r3", "r4", "r5", "sp", "pc", "ps")],
-                         [1, 2, 3, 5, 0, 4, 0o2000, 0o1040, 0 if self.cpu == "vm1" else 0o340])      # the vm1 starts with PSW 0, the others with 340
+                         [1, 2, 3, 5, 0, 4, 0o2000, 0o1040, 0o340])
         self.client.write_mem(0o3000, bytes([0x11, 0x22, 0x33, 0x44, 0x55]))
         self.assertEqual(self.client.read_mem(0o3000, 5), bytes([0x11, 0x22, 0x33, 0x44, 0x55]))
         self.assertEqual(self.client.read_mem(0o1040, 2), (0o000003).to_bytes(2, "little"))
@@ -191,6 +191,14 @@ class CosimF11Test(CosimTests, CosimCase):
     cpu = "f11"
 
 
+class CosimAm4Test(CosimTests, CosimCase):
+    cpu = "am4"
+
+
+class CosimLsiTest(CosimTests, CosimCase):
+    cpu = "lsi"
+
+
 class LoopVm2Test(LoopTests, CosimCase):
     cpu, kind = "vm2", "loop"
 
@@ -209,6 +217,14 @@ class LoopVm1Test(LoopTests, CosimCase):
 
 class LoopF11Test(LoopTests, CosimCase):
     cpu, kind = "f11", "loop"
+
+
+class LoopAm4Test(LoopTests, CosimCase):
+    cpu, kind = "am4", "loop"
+
+
+class LoopLsiTest(LoopTests, CosimCase):
+    cpu, kind = "lsi", "loop"
 
 
 if __name__ == "__main__":

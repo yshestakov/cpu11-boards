@@ -8,11 +8,7 @@
 `define WB_SOC_START 0               // the start word / BSEL of the CPU (t11: 5 = start at 0)
 `endif
 
-`ifdef WB_SOC_VM1
-`define DBG_START_PSW 16'o000000       // the vm1 starts with PSW 0 (the others with 340: the start vector, the BSEL start of the t11)
-`else
-`define DBG_START_PSW 16'o000340
-`endif
+`define DBG_START_PSW 16'o000340       // every CPU starts with priority 7 (the vm1 as well)
 
 module wb_soc_dbg_tb();
 

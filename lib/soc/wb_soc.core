@@ -211,7 +211,7 @@ filesets:
     files:
       - tst/dbg_demo_t11.mem: {file_type: mem, copyto: test.mem}
 
-  # the same for the vm1: starts at 0 with PSW 0 (flag image_dbg_demo_vm1)
+  # the same for the vm1: starts at 0 with PSW 340 (flag image_dbg_demo_vm1)
   image_dbg_demo_vm1:
     files:
       - tst/dbg_demo_vm1.mem: {file_type: mem, copyto: test.mem}
@@ -399,6 +399,72 @@ targets:
     flags: {cpu_vm2: true}
     toplevel: wb_soc_dbg_tb
     parameters: [WB_SOC_CPU=cpu_adapt_vm2]
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  sim_am4_dbg:
+    description: The debug module (DEBUG = 1) on the am4, driven by a testbench host (the image of the vm3, start vector 24/26)
+    default_tool: icarus
+    filesets: [rtl, tb_dbg, testmem_dbg_vm3]
+    flags: {cpu_am4: true}
+    toplevel: wb_soc_dbg_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_am4, 'M4_FILE_MICROM="mc.rom"']
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  sim_am4_dbg_cosim:
+    description: The debug module on the am4, stepped by a host program (co-simulation of dbg_link.py / cpu11_gdb.py with the RTL)
+    default_tool: icarus
+    filesets: [rtl, tb_dbg_cosim, testmem_dbg_vm3]
+    flags: {cpu_am4: true}
+    toplevel: wb_soc_dbg_cosim_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_am4, 'M4_FILE_MICROM="mc.rom"']
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  sim_am4_dbg_loop:
+    description: The debug module on the am4, counting loop with a line clock interrupt every 200 us, stepped by a host program
+    default_tool: icarus
+    filesets: [rtl, tb_dbg_cosim, testmem_dbg_demo_vm3]
+    flags: {cpu_am4: true}
+    toplevel: wb_soc_dbg_cosim_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_am4, WB_SOC_TICK_US=200, 'M4_FILE_MICROM="mc.rom"']
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  sim_lsi_dbg:
+    description: The debug module (DEBUG = 1) on the lsi, driven by a testbench host (the image of the vm3, start vector 24/26)
+    default_tool: icarus
+    filesets: [rtl, tb_dbg, testmem_dbg_vm3]
+    flags: {cpu_lsi: true}
+    toplevel: wb_soc_dbg_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_lsi, 'LSI11_FILE_MICROM="all_22b.rom"']
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  sim_lsi_dbg_cosim:
+    description: The debug module on the lsi, stepped by a host program (co-simulation of dbg_link.py / cpu11_gdb.py with the RTL)
+    default_tool: icarus
+    filesets: [rtl, tb_dbg_cosim, testmem_dbg_vm3]
+    flags: {cpu_lsi: true}
+    toplevel: wb_soc_dbg_cosim_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_lsi, 'LSI11_FILE_MICROM="all_22b.rom"']
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  sim_lsi_dbg_loop:
+    description: The debug module on the lsi, counting loop with a line clock interrupt every 200 us, stepped by a host program
+    default_tool: icarus
+    filesets: [rtl, tb_dbg_cosim, testmem_dbg_demo_vm3]
+    flags: {cpu_lsi: true}
+    toplevel: wb_soc_dbg_cosim_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_lsi, WB_SOC_TICK_US=200, 'LSI11_FILE_MICROM="all_22b.rom"']
     tools:
       icarus:
         iverilog_options: [-g2005]

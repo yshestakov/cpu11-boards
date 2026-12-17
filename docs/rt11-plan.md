@@ -144,9 +144,75 @@ option for the RT-11 flow (ELF only for debug builds, `objcopy -O binary`). Firs
 Both want a better object format layer in binutils, but they are **separate**: the ELF/DWARF work serves debugging of GCC code; the `.OBJ`/`.OLB` backend serves
 reuse of existing RT-11 binaries. Neither needs the other; the ELF target is the larger one, the `.OBJ` reader the cheaper one but gated by the ABI check.
 
-## 5. Questions for the decision
+## 5. Building RT-11 applications with the GNU toolchain only
 
-- Is reuse of existing RT-11 libraries (SYSLIB, DECUS C) a goal (the binary interface of DECUS C is compatible, the names need a mapping), or is MACRO-11 + `macro11`/`link11` enough where RT-11 services are needed?
+Goal: write and build RT-11 programs with `pdp11-aout-gcc`/`as`/`ld`/`objcopy` only (no `macro11`/`link11`). Question raised: is porting DECUS C to GCC feasible?
+
+### 5.1 What DECUS C consists of (survey of `/home/yu/work/decus-C`)
+
+| Directory | Content | Needed? |
+|-----------|---------|---------|
+| `5,3` | the compiler and the assembler (`cc000..`, `as0..`; 32k lines of MACRO-11) | no, GCC replaces them |
+| `5,4` | runtime support: `csv$`/`cret$`, long arithmetic, `alloc` (90 files, about 7k lines of MACRO-11) | partly (libgcc has the long arithmetic) |
+| `5,5` | the I/O library: stdio, files, `printf` (92 files, about 16k lines of MACRO-11) | yes, this is the library |
+| `5,2` | the math library in C (51 `.c` files) | reusable as it is |
+| `5,7` | the RSX/VMS side (`qio`) | no |
+
+The library is almost all assembler (about 23k lines in 182 files), conditional on the target (`5,5/rt11.mac` sets `RSX = 0`, `C$$EIS`, ...): many `.if`/`.iif`/`.iff`,
+37 macros, RT-11 monitor macros (`.mcall`, `.csispc`, `.gtim`, ...). The installed toolchain has no C library (`#include <stdio.h>` fails).
+The DECUS docs carry a DECUS permission notice ("general permission to copy or modify, but not for profit ..."): **read the exact text before reusing any DECUS code**.
+
+### 5.2 Three routes
+
+| Route | What | Effort | Result |
+|-------|------|--------|--------|
+| A. keep the MACRO-11 sources | build the library once with `macro11`, bring `.OBJ`/`.OLB` into the GNU link (BFD reader, or a script converting `.OBJ` to a.out `.o`); names as in 2.2 | medium, no library code rewritten | full DECUS compatibility incl. headers; not GNU-only (`macro11` builds the library once) |
+| B. translate the sources to gas syntax | a MACRO-11 to gas translator for the directive subset used (1-2k lines); gas lacks `.iif`/`.ift`/`.iff` and the `.mcall` system macros | large: 23k lines to translate and debug | GNU-only build of the same library |
+| C. a new small libc in C | a minimal libc plus an RT-11 syscall layer (EMT wrappers: `.PRINT`, `.EXIT`, `.LOOKUP`/`.ENTER`/`.READW`/`.WRITW`, `.CSISPC`, `.GTIM`, ...); math from `5,2`, `printf` algorithm from DECUS if the licence allows | smallest to a first result, grows with need | GNU-only, modern C, not source compatible with old DECUS programs |
+
+Recommendation: **C**, adding only the DECUS pieces that are needed. B is the most work for the least gain. A only if existing DECUS programs must keep building.
+Common work for every route: `crt0`, a linker script and a `.SAV` writer, own EMT request macros written from the manuals (not DEC's `SYSMAC.SML`), the `__main` stub.
+
+### 5.3 Existing work: `yshestakov/pdp11-toolchain/hello-gcc` (analysed 2026-12-17, commit 59f44f1, Apache-2.0)
+
+The first step of route C already exists in the user's repository (cloned into the scratch area; `hello-gas` is the same in assembler).
+
+| File | Role |
+|------|------|
+| `Makefile` | `pdp11-aout-gcc -O1 -mbm2 -c`; `pdp11-aout-as`; `pdp11-aout-ld -T pdp11-aout.ld` -> a.out; `bin2load` -> `.LDA`; `lda2sav` -> `.SAV`; `objcopy` -> ihex/srec/bin; `rt11dsk` puts the `.SAV` on a disk image; SIMH boots RT-11 (`run-sav.ini`, 11/45 or 11/05) |
+| `pdp11-aout.ld` | a.out-pdp11 output at 01000, `.text`, `.rodata` and `.data` in one output section, `STARTUP(crt0rt.o)`, entry `start` |
+| `crt0rt.s` / `crt0lda.s` | `start`: `mov $01000,sp`, `.PRINT` debug text (`mov $msg,r0; emt 0351`), `jsr pc,_main`, `.EXIT` (`emt 0350`); defines the empty `___main` (the hook discussed in 2.2); `crt0lda.s` also builds `argc`/`argv`/`env` |
+| `hello.c`, `hello.h` | `main` using `.TTYOUT` (`emt 0341`, `bcs .-2`) and `.PRINT` (`emt 0351`) through inline asm |
+| `puts.s`, `putconch.s` | `_puts` via `.PRINT`; `_putconch` writes the console CSR/BUF registers directly (bare metal) |
+| `lda2sav.c` | reads the `.LDA` blocks (checks the checksums), builds the `.SAV`: block 0 header, bitmap at 0360, start 01000, high limit |
+| `savbmap.c`, `pdp11-sav.ld` | an alternative: `objcopy -O binary` image with a `.savhdr` section at 0 and the bitmap written by `savbmap` (unfinished: `savhdr.o` and its rule are missing) |
+
+**Checked here** (scratch copy): `hello.c`, `puts.s`, `crt0rt.s` compile, assemble and link with the local toolchain (`-O1 -mbm2`, `hello.out` 232 bytes of text, `-Map` works).
+Not run: `bin2load` is not installed here, and the SIMH run was not repeated.
+The EMT numbers are right (`.PRINT` 0351, `.TTYOUT` 0341, `.EXIT` 0350). The `.SAV` fields (start 040, SP 042, JSW 044, high limit 050, bitmap 0360-0377, bit 7 of byte 0360 = locations 0-0777) agree with Table 2-10 of the manual.
+
+Findings:
+
+1. **`lda2sav.c` swaps two header words**: it stores the constant 01000 as the start address (word 040) and takes the **transfer address of the LDA** (`hdr.adl/adh` of the last block) as the initial **SP** (word 042). It works only because the program is linked at 01000 with `start` first. The start address (040) should be the transfer address, and the SP (042) the stack top (01000 by default).
+   The high limit is `512 + bytes`, which assumes one contiguous block from 01000; the bitmap uses the same size (the bit order is right).
+2. **Inline asm without a register binding**: `asm("emt 0341" : : "r"(c))` does not put `c` in r0, which the EMT requires, and declares no clobbers (r0, the carry flag). At `-O1` the compiler happens to load `movb 2(sp),r0` (seen in the disassembly), so it works by luck and can break with other flags or inlining. Bind explicitly: `register int r0 asm("r0") = c;` with the output/clobber lists (the `pdp11` constraints have no single-register letter, see `constraints.md`). `rt11_print` is declared `int` and returns nothing.
+3. **`puts`** uses `.PRINT`, which does not append a newline, unlike C `puts`.
+4. **No `argc`/`argv`** in `crt0rt.s` (the active startup file); `crt0lda.s` passes a fixed one. A real RT-11 program gets its command line from the monitor (`.GTLIN`/`.CSISPC`), as the DECUS startup does.
+5. **No `.bss` section** in the active linker script (commented out); initialised and uninitialised data are all in the text output section. Fine for the example, but a real program needs `.bss` outside the file image and a high limit that includes it.
+6. **External tools**: `bin2load` (jguillaumes/retroutils) is not part of GNU. `objcopy -O binary` plus a header builder (what `pdp11-sav.ld` and `savbmap.c` start to do) would remove it: the header fields are constants except the bitmap and the high limit, which depend on the size (a tiny tool, or `BYTE()` expressions in the `ld` script).
+7. **SP at 01000** is the usual RT-11 default (the stack grows down into the vector/header area), but no overflow check, and the `.SAV` JSW word (044) is left 0.
+
+### 5.4 Revised first steps
+
+1. Fix the `.SAV` writer (start address = transfer address, SP, high limit including `.bss`), ideally as one GNU-only step without `bin2load`.
+2. Replace the inline asm by a small header `rt11.h` (`rt11_ttyout`, `rt11_print`, `rt11_exit`, ... with register bindings and clobbers), written from the Programmer's Reference Manual.
+3. Startup that gets the command line from the monitor, `.bss` handling, `puts` with a newline.
+4. Then the libc in C (route C): files first (`.LOOKUP`/`.ENTER`/`.READW`/`.WRITW`/`.CLOSE`), then `printf`, `malloc`; test each under SIMH RT-11 (the repo's `docker/` has SIMH and RT-11 images).
+5. Decide about DECUS reuse (routes A/B) only after the licence text has been read.
+
+## 6. Questions for the decision
+
+- Is reuse of existing RT-11 libraries (SYSLIB, DECUS C) a goal (the binary interface of DECUS C is compatible, the names need a mapping), or is a new libc (5.2, route C) enough, or is MACRO-11 + `macro11`/`link11` enough where RT-11 services are needed?
 - Is source level debugging worth the ELF/DWARF effort, or is machine level debugging (what works today, [gdb-port.md](gdb-port.md)) enough?
 - Which binutils base: the user's clone (2.43.1) or upstream master (the GDB work is on master)?
 - Where do the patches live (the same local-only policy as the GDB port)?

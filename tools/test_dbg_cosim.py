@@ -119,12 +119,14 @@ class CosimTests:
         self.assertEqual(self.client.regs()["pc"], 0o1126)
 
     def test_write_watchpoint(self):
-        self.goto(0o1100)
+        self.goto(0o1100, ps=0)                              # priority 0: the debug interrupt of a free-run watchpoint can be taken
         self.client.set_watch(0o3010, "w", 2)
         stop = self.client.cont(timeout=240)
         self.assertEqual((stop["signal"], stop["kind"], stop["addr"]), (5, "watch", 0o3010))
         r = self.client.regs()
-        self.assertEqual((r["pc"], r["r2"]), (0o1114, 1))
+        # the watchpoint runs the program free: the debug interrupt stops it at the CPU's own instruction boundary, 0 to 2 instructions after the store
+        self.assertIn(r["pc"], (0o1114, 0o1116, 0o1106))
+        self.assertEqual(r["r2"], 1)
 
     def test_ctrl_c_stops_a_run(self):
         self.goto(0o1140)                                  # BR .
@@ -168,6 +170,20 @@ class LoopTests:
             r = self.client.regs()
             self.assertEqual((stop["signal"], r["pc"]), (5, expect[i % 3]), "step %d: pc %o" % (i, r["pc"]))
             self.assertEqual(r["ps"] & 0o340, 0, "the program's priority is back after step %d" % i)
+
+    def test_free_run_watchpoint_counts_every_iteration(self):
+        """A write watchpoint at the counter: the program runs free (no stepping), the debug interrupt stops it after the store."""
+        self.client.set_watch(0o3000, "w", 2)
+        prev = None
+        for i in range(12):
+            stop = self.client.cont(timeout=240)
+            r = self.client.regs()
+            self.assertEqual((stop["signal"], stop["kind"], stop["addr"]), (5, "watch", 0o3000), "stop %d" % i)
+            self.assertTrue(r["pc"] in (0o1014, 0o1006, 0o1010, 0o1016), "stop %d: the PC %o is not just after the store" % (i, r["pc"]))
+            if prev is not None:
+                self.assertEqual(r["r0"] & 0xFFFF, (prev + 1) & 0xFFFF, "stop %d: R0 %o after %o" % (i, r["r0"], prev))
+            prev = r["r0"]
+        self.assertEqual(self.link.status()["reason"], 5)
 
     def test_ctrl_c_of_a_free_run_in_the_loop(self):
         for i in range(10):

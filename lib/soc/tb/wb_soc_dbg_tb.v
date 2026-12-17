@@ -509,6 +509,45 @@ begin
    rd_reg(8'h02); check("step after a debug interrupt", (v >> 2) & 7, 2);
    rd_reg(8'h03); check("step after a debug interrupt: PC", v, 16'o1204);
 
+   // ---- watchpoints in free run: a hit raises the debug interrupt (priority 0 program) ----
+   wr_reg(8'h10, 32'o3010); wr_reg(8'h11, 32'h13);           // comparator 0: write at 3010
+   wr_reg(8'h04, 32'd0);                                    // PSW 0: the debug interrupt is taken
+   wr_reg(8'h03, 32'o1100);
+   wr_reg(8'h01, 32'd5);                                    // ENABLE | RESUME: free run, no stepping
+   wait_parked;
+   rd_reg(8'h02); check("free run watch: reason", (v >> 2) & 7, 5); check("free run watch: index", (v >> 8) & 255, 0);
+   rd_reg(8'h20); check("free run watch: HIT_ADDR", v, 16'o3010);
+   // the CPU takes the debug interrupt at its own instruction boundary: right after the write (vm1: 1114), one instruction later (1116: vm2, t11, f11,
+   // am4, lsi) or two later (1106, after DEC and the loop branch: vm3); never before the write
+   rd_reg(8'h03); check("free run watch: PC is after the write, within two instructions", (v == 16'o1114) || (v == 16'o1116) || (v == 16'o1106), 1);
+   rd_reg(8'h0A); check("free run watch: R2", v, 1);
+   wr_reg(8'h01, 32'd5);                                    // continue: the second loop
+   wait_parked;
+   rd_reg(8'h02); check("second free run watch: reason", (v >> 2) & 7, 5);
+   rd_reg(8'h0A); check("second free run watch: R2", v, 2);
+   rd_mem(22'o3010, 8'd2); check("free run: the watched word", {rb[3], rb[2]}, 2);
+   // a read comparator on an instruction fetch (there is no fetch indicator)
+   wr_reg(8'h11, 32'h0);
+   wr_reg(8'h12, 32'o1106); wr_reg(8'h13, 32'h15);          // comparator 1: read at 1106
+   wr_reg(8'h04, 32'd0);
+   wr_reg(8'h03, 32'o1100);
+   wr_reg(8'h01, 32'd5);
+   wait_parked;
+   rd_reg(8'h02); check("free run read watch: reason", (v >> 2) & 7, 5); check("free run read watch: index", (v >> 8) & 255, 1);
+   rd_reg(8'h20); check("free run read watch: address", v, 16'o1106);
+   wr_reg(8'h13, 32'h0);
+   // the pushes of the debug interrupt itself are not hits: a write watch on the frame, a HALT must stop with HALT
+   rd_reg(8'h05);
+   wr_reg(8'h10, (v & 32'hFFFC) - 32'd4); wr_reg(8'h11, 32'h23);   // write, 4 bytes at SP-4 (the frame of the next interrupt)
+   wr_reg(8'h04, 32'd0);
+   wr_reg(8'h03, 32'o1204);                                 // the spin loop
+   wr_reg(8'h01, 32'd5);
+   #30000;
+   wr_reg(8'h01, 32'd3);                                    // ENABLE | HALT
+   wait_parked;
+   rd_reg(8'h02); check("a watch on the interrupt frame: the stop is a HALT", (v >> 2) & 7, 1);
+   wr_reg(8'h11, 32'h0);
+
    if (errors == 0)
       $display("PASS: %0d checks", checks);
    else

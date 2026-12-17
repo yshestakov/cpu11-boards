@@ -19,7 +19,10 @@
 // the sticky hit of the data comparators (cycles of the program that passed through the module) and either stops, or resumes by itself.
 // A BPT in the program is told from a trace entry by the word at the previous PC (read through the master port).
 //
-// Not in this stage: the debug interrupt (HALT of a free running program), TRAP_PUSH_FIRST = 0. Without RUN the module starts to debug
+// Free run (RESUME): a data comparator hit raises the debug interrupt (priority 7), the CPU stops at the next instruction boundary below priority 7
+// with reason WATCH; execution comparators need RUN.
+//
+// Not in this stage: Without RUN the module starts to debug
 // at the first BPT of the program. The transport is a byte stream (frames of docs/wb-dbg.md section 2).
 //______________________________________________________________________________
 //
@@ -162,6 +165,10 @@ reg [1:0]   rs;                                    // RUN state
 localparam [1:0] RS_IDLE = 2'd0, RS_EVAL = 2'd1, RS_BPTW = 2'd2, RS_STALL = 2'd3;
 reg [7:0]   hit_idx;                               // comparator that stopped the CPU
 reg [21:0]  hit_addr;
+reg         fr_v;                                  // free run: a data comparator has fired and the debug interrupt is on its way
+reg [1:0]   fr_idx;
+reg [21:0]  fr_addr;
+reg         entering;                              // the debug interrupt has been acknowledged: its own pushes are not the program's cycles
 reg [21:0]  cmp_addr [0:N_CMP-1];
 reg [7:0]   cmp_ctrl [0:N_CMP-1];                  // bit 0 enable, 2:1 type (0 exec, 1 write, 2 read, 3 access), 7:4 log2 of the length
 reg         sticky_v;                              // a data comparator matched a cycle of the program
@@ -329,7 +336,7 @@ begin
       pend <= PEND_READ; maddr <= 22'd0; mcnt <= 8'd0; mi <= 8'd0; mgo <= 1'b0; mdone <= 1'b0; merr <= 1'b0; mrd <= 16'd0;
       mtimeout <= 1'b0; mwait <= 1'b0; bus_owned <= 1'b0; m_cyc <= 1'b0; m_adr <= 22'd0; m_dat <= 16'd0; m_we <= 1'b0; m_sel <= 2'd0;
       tx_data_o <= 8'd0; tx_valid_o <= 1'b0;
-      dbg_irq_o <= 1'b0; run_active <= 1'b0; halt_flag <= 1'b0; prev_pc <= 16'd0; first_entry <= 1'b0; tent_pc <= 16'd0; tent_psw <= 16'd0; tent_sp <= 16'd0; via_dbg <= 1'b0; vec_writes <= 2'd0; step_pc <= 16'd0; pair_cnt <= 3'd0; prev_w <= 1'b0; step_stall <= 1'b0; rs <= RS_IDLE; hit_idx <= 8'd0; hit_addr <= 22'd0;
+      dbg_irq_o <= 1'b0; run_active <= 1'b0; halt_flag <= 1'b0; prev_pc <= 16'd0; first_entry <= 1'b0; tent_pc <= 16'd0; tent_psw <= 16'd0; tent_sp <= 16'd0; via_dbg <= 1'b0; vec_writes <= 2'd0; step_pc <= 16'd0; pair_cnt <= 3'd0; prev_w <= 1'b0; step_stall <= 1'b0; rs <= RS_IDLE; hit_idx <= 8'd0; hit_addr <= 22'd0; fr_v <= 1'b0; fr_idx <= 2'd0; fr_addr <= 22'd0; entering <= 1'b0;
       sticky_v <= 1'b0; sticky_idx <= 2'd0; sticky_a <= 22'd0; wh0_v <= 1'b0; wh1_v <= 1'b0; wh0_idx <= 2'd0; wh1_idx <= 2'd0;
       wh0_a <= 22'd0; wh1_a <= 22'd0;
       for (ci = 0; ci < N_CMP; ci = ci + 1)
@@ -365,6 +372,15 @@ begin
          prev_w <= cpu_we_i;
          if (cpu_we_i & prev_w & (pair_cnt != 3'd7))
             pair_cnt <= pair_cnt + 3'd1;                  // the second of two writes in a row: a trap or interrupt entry
+      end
+
+      // free run: the first data comparator hit raises the debug interrupt (the instruction ends, the interrupt is taken below priority 7)
+      if (dbg_iack_i)
+         entering <= 1'b1;
+      if (ev_ack & ~local_hit & (cs == CS_PASS) & enable & ~run_active & ~step_flag & ~dbg_irq_o & ~entering & any_data_hit & ~fr_v)
+      begin
+         fr_v <= 1'b1; fr_idx <= data_idx; fr_addr <= cpu_adr_i;
+         dbg_irq_o <= 1'b1;
       end
 
       // hits of the data comparators: a read is a hit at once, a write only when it is not one of the last two writes of the
@@ -425,9 +441,17 @@ begin
             frame_psw <= f_psw;
             psw_reg   <= f_psw & 16'o177757;       // the T bit is the debugger's business
             pc_reg    <= f_pc;
+            fr_v <= 1'b0; entering <= 1'b0;
             if (via_dbg)
-            begin                                  // the debug interrupt: the PC is the one to continue at
-               reason  <= REASON_HALT; hit_idx <= 8'd0;
+            begin                                  // the debug interrupt: the PC is the one to continue at; a data comparator or the host asked for it
+               if (fr_v)
+               begin
+                  reason <= REASON_WATCH; hit_idx <= {6'd0, fr_idx}; hit_addr <= fr_addr;
+               end
+               else
+               begin
+                  reason <= REASON_HALT; hit_idx <= 8'd0;
+               end
             end
             else if (~step_flag)
             begin                                  // free run: a BPT, reported at its own address
@@ -635,7 +659,7 @@ begin
                if ((wval[2] | wval[3] | wval[4]) & parked)
                begin
                   step_flag <= wval[3] | wval[4];
-                  run_active <= wval[4]; halt_flag <= 1'b0; prev_pc <= pc_reg; first_entry <= wval[4]; step_pc <= pc_reg; pair_cnt <= 3'd0;
+                  run_active <= wval[4]; halt_flag <= 1'b0; prev_pc <= pc_reg; first_entry <= wval[4]; step_pc <= pc_reg; pair_cnt <= 3'd0; fr_v <= 1'b0;
                   sticky_v <= 1'b0; wh0_v <= 1'b0; wh1_v <= 1'b0;
                   if (sp_set_v)
                   begin

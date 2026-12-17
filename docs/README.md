@@ -10,6 +10,7 @@ Wishbone peripheral library and board support for the PDP-11 CPU replicas of
 | [bootloader.md](bootloader.md) | the PDP-11 bootstrap loader, the paper tape reader on channel 1, start conventions, tape format, `--lda` |
 | [reset-control.md](reset-control.md) | `wb_rst` and the supervisor reset requests, reset sequence, start address and boot mode |
 | [host-tools.md](host-tools.md) | `tools/cpu11_mux.py`, the host side of the multiplexer |
+| [rt11-plan.md](rt11-plan.md) | notes for a decision: RT-11 `.OBJ`/`.OLB` formats and linking with RT-11 libraries (DECUS C) in binutils, ELF/DWARF for source level debugging (nothing implemented) |
 | [gdb-port.md](gdb-port.md) | the PDP-11 port of GDB (C1): what it does, how to build it (`gdb-port/build.sh`), a session on a board, the a.out reader, tests, what does not work |
 | [gdb-host.md](gdb-host.md) | the host side of the GDB work (stage 1): RSP server, light client, the Python model of the module, tests, how to try it with `--demo` |
 | [wb-dbg.md](wb-dbg.md) | **specification**: the debug module's transport frames, commands and registers (nothing implemented) |

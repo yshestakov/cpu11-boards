@@ -7,6 +7,7 @@ symbol and load tests also need pdp11-aout-gcc and pdp11-aout-ld. Skipped withou
 Run: .venv/bin/python -m unittest tools/test_gdb_pdp11.py -v
 """
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -65,7 +66,7 @@ class RemoteTest(unittest.TestCase):
         out = gdb(["-ex", self.target, "-ex", "show architecture", "-ex", "info registers", "-ex", "x/6i 01000", "-ex", "kill"])
         self.assertIn('currently "pdp11"', out)
         for reg in ("r0", "r5", "sp", "pc", "ps"):
-            self.assertRegex(out, r"\n%s +0x" % reg)
+            self.assertRegex(out, r"\n%s +[0-7]{6}\b" % reg)
         self.assertIn("mov\t$0, r0", out)
         self.assertIn("inc\tr0", out)
         self.assertIn("mov\tr0, *$2000", out)
@@ -74,15 +75,15 @@ class RemoteTest(unittest.TestCase):
     def test_single_step_changes_the_registers(self):
         out = gdb(["-ex", self.target] + self.START + ["-ex", "info registers pc r0", "-ex", "stepi", "-ex", "info registers pc r0",
                                                           "-ex", "stepi", "-ex", "info registers pc r0", "-ex", "kill"])
-        self.assertRegex(out, r"pc +0x200 .*\nr0 +0x5 ")                 # as set
-        self.assertRegex(out, r"pc +0x204 .*\nr0 +0x0 ")                 # after MOV #0,R0
-        self.assertRegex(out, r"pc +0x206 .*\nr0 +0x1 ")                 # after INC R0
+        self.assertRegex(out, r"pc +001000\nr0 +000005 ")                # as set
+        self.assertRegex(out, r"pc +001004\nr0 +000000 ")                # after MOV #0,R0
+        self.assertRegex(out, r"pc +001006\nr0 +000001 ")                # after INC R0
 
     def test_software_breakpoint_and_continue(self):
         out = gdb(["-ex", self.target] + self.START + ["-ex", "break *01006", "-ex", "continue", "-ex", "info registers pc r0", "-ex", "delete", "-ex", "kill"])
         self.assertIn("Breakpoint 1 at 0x206", out)
         self.assertRegex(out, r"Breakpoint 1, 0x0*206")
-        self.assertRegex(out, r"pc +0x206 .*\nr0 +0x1 ")
+        self.assertRegex(out, r"pc +001006\nr0 +000001 ")
 
     def test_the_breakpoint_instruction_is_bpt(self):
         """With always-inserted the breakpoint is in memory: the word GDB wrote is 000003 (the model would stop at any illegal opcode)."""
@@ -95,6 +96,24 @@ class RemoteTest(unittest.TestCase):
         self.assertIn("Hardware watchpoint 1: *(short*)02000", out)
         self.assertIn("Old value = 0", out)
         self.assertIn("New value = 1", out)
+
+    def test_info_registers_is_octal_with_the_signed_value_and_the_decoded_psw(self):
+        out = gdb(["-ex", self.target, "-ex", "set $r0 = 0144306", "-ex", "set $r1 = 7", "-ex", "set $ps = 0x35", "-ex", "set $sp = 01000",
+                   "-ex", "info registers", "-ex", "info registers ps", "-ex", "kill"])
+        self.assertRegex(out, r"\nr0 +144306 +-14138\n")                # six octal digits, then the value as a signed number
+        self.assertRegex(out, r"\nr1 +000007 +7\n")
+        self.assertRegex(out, r"\nsp +001000\n")
+        self.assertRegex(out, r"\nps +000045 +pri 1 +--Z-C\n")         # 0x35 written; the model keeps no T bit: 045 = priority 1, Z and C
+        self.assertEqual(len(re.findall(r"\nps +000045", out)), 2)      # also for "info registers ps" alone
+        self.assertNotIn("0x0", out.split("\nr0")[1].split("Kill")[0]) # no hex in the register lines
+
+    def test_the_gdbinit_helpers(self):
+        out = gdb(["-x", os.path.join(ROOT, "gdb-port/pdp11.gdbinit"), "-ex", self.target, "-ex", "set *(short*)01000 = 0123456",
+                   "-ex", "set $sp = 01000", "-ex", "stack 2", "-ex", "words 01000 1", "-ex", "bytes 01000 2", "-ex", "psw", "-ex", "kill"])
+        self.assertRegex(out, r"0x200:\t0123456\t")                     # stack: octal words after the hex address label
+        self.assertEqual(len(re.findall(r"0x200:\t0123456", out)), 2)    # stack and words
+        self.assertRegex(out, r"0x200:\t056\t0247\n")                   # bytes: 0123456 = 0xa72e, low byte first: 056, 0247
+        self.assertRegex(out, r"\nps +0000?\d* +pri \d +[-TNZVC]{5}")
 
     def test_memory_write_and_read(self):
         out = gdb(["-ex", self.target, "-ex", "set *(short*)03000 = 0x1234", "-ex", "print/x *(short*)03000", "-ex", "kill"])
@@ -142,6 +161,19 @@ class ObjectFileTest(unittest.TestCase):
         self.assertRegex(out, r"Breakpoint 2 at 0x10[0-9a-f]{2}")
         self.assertIn("add + 20 in section .text", out)
 
+    def test_info_registers_shows_the_symbol_of_the_pc(self):
+        model, fd = dbg_model.DebugModel.create()
+        try:
+            tr = cpu11_gdb.Translator(dl.DebugLink(fd, reg_timeout=0.3, mem_timeout=0.5), poll=0.002)
+            srv = cpu11_gdb.GdbServer(tr)
+            port, ready = [], threading.Event()
+            threading.Thread(target=srv.serve_forever, args=("127.0.0.1", 0, lambda p: (port.append(p), ready.set())), daemon=True).start()
+            ready.wait(5)
+            out = gdb([self.exe, "-ex", "target remote 127.0.0.1:%d" % port[0], "-ex", "set $pc = 0x1008", "-ex", "info registers pc", "-ex", "kill"])
+            self.assertRegex(out, r"\npc +010010 +<add\+8>\n")            # 0x1008 = 010010, eight bytes into add
+        finally:
+            model.close()
+
     def test_unwinder_in_every_phase_of_a_call(self):
         """bt of add (called by start at 0x103e, return address 0x1042) with the registers and the stack set by hand: at the first
         instruction, after "mov r5,-(sp)", in the body (r5 is the frame), and at "rts pc" after the frame was removed."""
@@ -166,8 +198,8 @@ class ObjectFileTest(unittest.TestCase):
                 self.assertRegex(out, r"#0 +0x0*10[0-9a-f]{2} in add \(\)", name)
                 self.assertRegex(out, r"#1 +0x0*1042 in start \(\)", name)
                 out = gdb(base + cmds[:-2] + ["-ex", "up", "-ex", "info registers sp pc", "-ex", "kill"])
-                self.assertRegex(out, r"\nsp +0x3f6 ", name)                          # the caller's SP: above the return address
-                self.assertRegex(out, r"\npc +0x1042 ", name)
+                self.assertRegex(out, r"\nsp +001766\b", name)                          # the caller's SP: above the return address
+                self.assertRegex(out, r"\npc +010102 +<start\+30>", name)
         finally:
             model.close()
 

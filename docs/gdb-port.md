@@ -36,6 +36,7 @@ Stock GDB has no PDP-11 (gdb-plan.md, section 2); this is the missing port, as f
 - **`main` and the FPU:** by default GCC starts `main` with `setd`/`seti` (floating point mode), which trap on a CPU without an FPU. Compile with the option
   for the CPU: `-mbm2` for the vm2 removes them (2 occurrences in `gdb-port/example/main.c` before, 0 after); `-mbm1`, `-m40` and `-m10` also give 0 in the generated code (not run on those CPUs).
   Verified in the RTL simulation of the vm2 with `wb_dbg`: `load`, `break add` (stops at `add+8`), `bt` (`add`, `main`), `finish`, no trap.
+  Also on the QA7 board with the vm2 bitstream (2026-12-17, by hand): the same session, plus `watch *(short*)&counter` (old/new `0 -> 1`, `1 -> 3`, stop at 0x1028, one instruction after the store).
 - **`__main`:** `main` calls GCC's constructor hook `__main` (`jsr pc,___main`); without a definition the link fails. `gdb-port/example/main.c` defines an empty one.
 
 ## Build

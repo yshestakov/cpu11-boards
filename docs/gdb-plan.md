@@ -267,7 +267,7 @@ flowchart LR
     S2["Stage 2<br/>wb_dbg RTL on the vm2:<br/>entry, registers, memory,<br/>step, resume (simulation)"]
     S3["Stage 3<br/>breakpoints, watchpoints,<br/>Ctrl-C (simulation),<br/>then the QA7 board"]
     S4["Stage 4<br/>per CPU simulation:<br/>vm1, vm3, lsi, am4, f11, t11"]
-    S5["Stage 5 (separate)<br/>GDB port or own client"]
+    S5["Stage 5 (done)<br/>GDB port (C1)"]
     S1 --> S2 --> S3 --> S4
     S1 -.-> S5
 ```
@@ -278,7 +278,7 @@ flowchart LR
 | 2 | `wb_dbg` (window, overlay, capture, injection, master port), a testbench with a host model of the transport on `wb_soc` + vm2: `?`, `g`, `G`, `m`, `M`, `s` over 3 instructions, resume | all checks pass on the vm2; the only RAM the debugging changes is the trap frame below the program's SP; a read of an unmapped address returns an error, not a hang |
 | 3 | comparators and step-and-compare, watchpoints, the debug interrupt, then `DEBUG` in the QA7 target `vm2_dbg`, channel 4, the bridge default 5, the board | breakpoints, watchpoints and Ctrl-C work on the board with the vm2 |
 | 4 | the per CPU checks of section 7, one simulation per CPU, then a board run where a bitstream exists | every CPU passes the trap / `RTT` / step / memory test |
-| 5 | decision of section 2 (C1 or C2) | separate plan |
+| 5 | decision of section 2 (C1 or C2) | **done (2026-12-17)**: C1, the PDP-11 port of GDB, see [gdb-port.md](gdb-port.md) |
 
 I would ask before programming a board. Tests that need no hardware: framing, every handler, the model, the simulations.
 

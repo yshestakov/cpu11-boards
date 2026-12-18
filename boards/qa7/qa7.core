@@ -48,6 +48,14 @@ targets:
 
   # vm2 at 95 MHz with the bootstrap loader in the RAM and the PC11 reader on channel 1: serve a tape with
   # tools/cpu11_mux.py run ... --lda lib/soc/tst/boot_test.tape, the PDP-11 starts the loader after a reset
+  # vm2 with the debug module (docs/wb-dbg.md) on channel 4 and a counting loop at priority 0 to attach to:
+  # tools/cpu11_mux.py run --channels 5 ..., tools/cpu11_gdb.py --dev <channel 4>, tools/cpu11_dbg.py
+  vm2_mux_dbg:
+    <<: *default
+    description: VM2 SoC at 95 MHz with the debug module on channel 4 of the link, counting loop in the RAM
+    flags: {cpu_vm2: true, image_dbg_demo_vm2: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, QA7_CPU_ID=2, QA7_PLL=qa7_pll95, CONFIG_PLL_95=true, QA7_SYS_CLOCK=95000000, QA7_LINK_BAUD=922000, QA7_DEBUG=1]
+
   vm2_boot:
     <<: *default
     description: VM2 SoC at 95 MHz, bootstrap loader image, PC11 reader on channel 1 of the link
@@ -62,12 +70,32 @@ targets:
     flags: {cpu_vm3: true, image_vm3: true}
     parameters: [WB_SOC_CPU=cpu_adapt_vm3, QA7_CPU_ID=3, QA7_PLL=qa7_pll75, CONFIG_PLL_75=true, QA7_SYS_CLOCK=75000000, QA7_LINK_BAUD=925000, QA7_MEM_AW=14, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=1]
 
+  # vm3 at 75 MHz with the debug module on channel 4 and the counting loop (start vector 24/26)
+  vm3_mux_dbg:
+    <<: *default
+    description: VM3 SoC at 75 MHz with the debug module on channel 4 of the link, counting loop in the RAM
+    flags: {cpu_vm3: true, image_dbg_demo_vm3: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm3, QA7_CPU_ID=3, QA7_PLL=qa7_pll75, CONFIG_PLL_75=true, QA7_SYS_CLOCK=75000000, QA7_LINK_BAUD=925000, QA7_MEM_AW=14, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=1, QA7_DEBUG=1]
+
   # am4 at 85 MHz (as the old soc_qa7), 16 KB RAM; 85 MHz / 921600 = 92.2, floor 92, the real rate is 923913 baud (+0.25 %)
   am4_mux:
     <<: *default
     description: AM4 SoC at 85 MHz, console over the multiplexed link
     flags: {cpu_am4: true, image_am4: true}
     parameters: [WB_SOC_CPU=cpu_adapt_am4, QA7_CPU_ID=7, QA7_PLL=qa7_pll85, CONFIG_PLL_85=true, QA7_SYS_CLOCK=85000000, QA7_LINK_BAUD=921600, 'M4_FILE_MICROM="mc.rom"']
+
+  # am4 (85 MHz) and lsi (75 MHz) with the debug module on channel 4 and the counting loop of the vm3 (start vector 24/26)
+  am4_mux_debug:
+    <<: *default
+    description: AM4 SoC at 85 MHz with the debug module on channel 4 of the link, counting loop in the RAM
+    flags: {cpu_am4: true, image_dbg_demo_vm3: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_am4, QA7_CPU_ID=7, QA7_PLL=qa7_pll85, CONFIG_PLL_85=true, QA7_SYS_CLOCK=85000000, QA7_LINK_BAUD=921600, QA7_DEBUG=1, 'M4_FILE_MICROM="mc.rom"']
+
+  lsi_mux_debug:
+    <<: *default
+    description: LSI-11 SoC at 75 MHz with the debug module on channel 4 of the link, counting loop in the RAM
+    flags: {cpu_lsi: true, image_dbg_demo_vm3: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_lsi, QA7_CPU_ID=4, QA7_PLL=qa7_pll75, CONFIG_PLL_75=true, QA7_SYS_CLOCK=75000000, QA7_LINK_BAUD=925000, QA7_DEBUG=1, 'LSI11_FILE_MICROM="all_22b.rom"']
 
   # vm3 and am4 with the bootstrap loader image and the PC11 reader on channel 1 (see vm2_boot);
   # the vm3 loader is at the top of 32 KB: serve lib/soc/tst/boot_test32.tape, the am4 one boot_test.tape
@@ -91,6 +119,13 @@ targets:
     flags: {cpu_f11: true, image_f11: true}
     parameters: [WB_SOC_CPU=cpu_adapt_f11, QA7_CPU_ID=6, QA7_PLL=qa7_pll100, CONFIG_PLL_100=true, QA7_SYS_CLOCK=100000000, QA7_LINK_BAUD=925000, QA7_MEM_AW=14, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=0, 'F11_FILE_MICROM_000="000.rom"', 'F11_FILE_MICROM_001="001.rom"', 'F11_FILE_MICROM_002="002.rom"']
 
+  # f11 with the debug module on channel 4 and the counting loop of the vm3 (start vector 24/26)
+  f11_mux_debug:
+    <<: *default
+    description: F11 SoC at 100 MHz with the debug module on channel 4 of the link, counting loop in the RAM
+    flags: {cpu_f11: true, image_dbg_demo_vm3: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_f11, QA7_CPU_ID=6, QA7_PLL=qa7_pll100, CONFIG_PLL_100=true, QA7_SYS_CLOCK=100000000, QA7_LINK_BAUD=925000, QA7_MEM_AW=14, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=0, QA7_DEBUG=1, 'F11_FILE_MICROM_000="000.rom"', 'F11_FILE_MICROM_001="001.rom"', 'F11_FILE_MICROM_002="002.rom"']
+
   f11_boot:
     <<: *default
     description: F11 SoC at 100 MHz, bootstrap loader image (32 KB layout), PC11 reader on channel 1
@@ -111,6 +146,20 @@ targets:
     description: T-11 SoC at 75 MHz, console over the multiplexed link, UART state on the panel LEDs 8..14 (debugging)
     flags: {cpu_t11: true, image_t11: true}
     parameters: [WB_SOC_CPU=cpu_adapt_t11, QA7_CPU_ID=5, QA7_PLL=qa7_pll75, CONFIG_PLL_75=true, QA7_SYS_CLOCK=75000000, QA7_LINK_BAUD=925000, QA7_CPU_REGS=2, QA7_ACK_UNMAPPED=1, QA7_START=5, QA7_PANEL_DEBUG=1]
+
+  # t11 at 75 MHz with the debug module on channel 4 and the counting loop (BSEL 5: starts at 0, an RTT lowers the priority)
+  t11_mux_debug:
+    <<: *default
+    description: T-11 SoC at 75 MHz with the debug module on channel 4 of the link, counting loop in the RAM
+    flags: {cpu_t11: true, image_dbg_demo_t11: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_t11, QA7_CPU_ID=5, QA7_PLL=qa7_pll75, CONFIG_PLL_75=true, QA7_SYS_CLOCK=75000000, QA7_LINK_BAUD=925000, QA7_CPU_REGS=2, QA7_ACK_UNMAPPED=1, QA7_START=5, QA7_DEBUG=1]
+
+  # vm1 at 50 MHz with the debug module on channel 4 (the first vm1 board target; the vm1 starts at 0 with PSW 340)
+  vm1_mux_debug:
+    <<: *default
+    description: VM1 SoC at 50 MHz with the debug module on channel 4 of the link, counting loop in the RAM
+    flags: {cpu_vm1: true, image_dbg_demo_vm1: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm1, QA7_CPU_ID=1, QA7_PLL=qa7_pll50, CONFIG_PLL_50=true, QA7_SYS_CLOCK=50000000, QA7_LINK_BAUD=925000, QA7_CPU_REGS=1, QA7_DEBUG=1]
 
   # the t11 boot test program ends in WAIT: serve lib/soc/tst/boot_test_wait.tape (see docs/bootloader.md)
   t11_boot:
@@ -141,6 +190,10 @@ targets:
     parameters: [WB_SOC_CPU=cpu_adapt_vm2, QA7_CPU_ID=2, QA7_PLL=qa7_pll105, CONFIG_PLL_105=true, QA7_SYS_CLOCK=105000000, QA7_LINK_BAUD=922000, QA7_NO_SW2=true]
 
 parameters:
+  QA7_DEBUG:
+    datatype: int
+    description: 1 - the debug module (wb_dbg) on channel 4 of the link
+    paramtype: vlogdefine
   QA7_PANEL_DEBUG:
     datatype: int
     description: 1 - 7 more LEDs on the panel show the state of the console UART (debugging)
@@ -196,6 +249,10 @@ parameters:
   QA7_GPIO_SEL:
     datatype: int
     description: Address bit that selects display register 1
+    paramtype: vlogdefine
+  CONFIG_PLL_50:
+    datatype: bool
+    description: Enables the module qa7_pll50 in xpll.v
     paramtype: vlogdefine
   CONFIG_PLL_75:
     datatype: bool

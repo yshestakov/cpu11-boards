@@ -44,6 +44,9 @@
 `ifndef QA7_START
 `define QA7_START 0                 // start word of the CPU (ext_una); t11: BSEL pins, 5 = start at address 0
 `endif
+`ifndef QA7_DEBUG
+`define QA7_DEBUG 0                  // 1 - the debug module of the PDP-11 (docs/wb-dbg.md) on channel 4 of the link
+`endif
 `ifndef QA7_PANEL
 `define QA7_PANEL 1                  // 1 - virtual GPIO panel on channel 3 (6 keys: SW1..SW5 of the daughter board, SW2 of the core board)
 `endif
@@ -134,6 +137,7 @@ wb_soc #(
    .SYSCLK(SYSCLK),
    .BAUD_RATE(115200),
    .MUX(1),
+   .DEBUG(`QA7_DEBUG),
    .PANEL(`QA7_PANEL),
    .PANEL_DEBUG(`QA7_PANEL_DEBUG),
    .PANEL_KEYS(6),
@@ -190,6 +194,7 @@ wb_soc #(
    .mux_rx_drops_o(),
    .mux_tx_drops_o(),
 
+   .dbg_rx_data_i(8'h00), .dbg_rx_valid_i(1'b0), .dbg_tx_ready_i(1'b1),       // the debug module is on the link (channel 4)
    .panel_keys_i(panel_keys_i),
    .panel_keys_o(panel_keys_o),
 

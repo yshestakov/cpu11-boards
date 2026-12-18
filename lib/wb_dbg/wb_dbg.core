@@ -1,0 +1,24 @@
+CAPI=2:
+name: yshestakov:wb:wb_dbg:0.1.0
+description: Debug module of the PDP-11 SoCs (registers and memory of a parked CPU over a byte stream; docs/wb-dbg.md). Stage 2 - BPT, step, no comparators
+
+filesets:
+  rtl:
+    files:
+      - rtl/wb_dbg.v
+    file_type: verilogSource
+
+targets:
+  default: &default
+    filesets: [rtl]
+    toplevel: wb_dbg
+
+  lint:
+    <<: *default
+    description: Elaborate the component alone
+    default_tool: icarus
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+# vim: set ts=2 sw=2 et:

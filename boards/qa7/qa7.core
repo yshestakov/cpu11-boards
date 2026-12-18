@@ -161,6 +161,13 @@ targets:
     flags: {cpu_vm1: true, image_dbg_demo_vm1: true}
     parameters: [WB_SOC_CPU=cpu_adapt_vm1, QA7_CPU_ID=1, QA7_PLL=qa7_pll50, CONFIG_PLL_50=true, QA7_SYS_CLOCK=50000000, QA7_LINK_BAUD=925000, QA7_CPU_REGS=1, QA7_DEBUG=1]
 
+  # vm1 at 100 MHz with the debug module (50 MHz of vm1_mux_debug was a first, conservative choice; 125 MHz fails by 0.5-0.7 ns in wb_dbg, see docs/wb-dbg.md)
+  vm1_mux_debug_100:
+    <<: *default
+    description: VM1 SoC at 100 MHz with the debug module on channel 4 of the link, counting loop in the RAM
+    flags: {cpu_vm1: true, image_dbg_demo_vm1: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm1, QA7_CPU_ID=1, QA7_PLL=qa7_pll100, CONFIG_PLL_100=true, QA7_SYS_CLOCK=100000000, QA7_LINK_BAUD=925000, QA7_CPU_REGS=1, QA7_DEBUG=1]
+
   # the t11 boot test program ends in WAIT: serve lib/soc/tst/boot_test_wait.tape (see docs/bootloader.md)
   t11_boot:
     <<: *default

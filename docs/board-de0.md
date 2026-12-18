@@ -12,9 +12,9 @@ through a USB-RS232 adapter (PL2303) at 460800 baud. How to build: see "Build wi
 
 | Path | Content |
 |------|---------|
-| `boards/de0/de0.core` | the core `yshestakov:boards:de0`, targets `vm2_mux` (100 MHz), `vm2_mux_50` (50 MHz), `vm2_mux_dbg` (100 MHz with the debug module), `sim_vm2` |
+| `boards/de0/de0.core` | the core `yshestakov:boards:de0`, targets `vm2_mux` (100 MHz), `vm2_mux_50` (50 MHz), `vm2_mux_dbg` (100 MHz with the debug module), `vm2_mux_120` and `vm2_mux_dbg_110` (the fastest that met timing, with the Quartus speed options), `sim_vm2` |
 | `boards/de0/rtl/de0_top.v` | the top, the port names of `xen/de0/rtl/de0_top.v` of cpu11 for the ports it uses |
-| `boards/de0/rtl/de0_pll.v` | the four PLL modules (`de0_pll50/66/75/100`), Altera MegaWizard output copied unchanged from `xen/de0/rtl/de0_alib.v` of cpu11 |
+| `boards/de0/rtl/de0_pll.v` | the PLL modules: `de0_pll50/66/75/100`, Altera MegaWizard output copied unchanged from `xen/de0/rtl/de0_alib.v` of cpu11, and `de0_pll110` and `de0_pll120` (the 100 MHz module with other `altpll` ratios: 11/5 and 12/5, clk1 phase shifted by half a period) |
 | `boards/de0/syn/de0_pins.tcl` | pin locations, I/O standards and fitter options: the lines of `xen/de0/syn/de0.qsf` for these ports (60 pins), plus `RESERVE_ALL_UNUSED_PINS "AS INPUT TRI-STATED"` so the unused SDRAM, flash, VGA, SD and GPIO pins are not driven |
 | `boards/de0/syn/de0.sdc` | clocks (`derive_pll_clocks`, `derive_clock_uncertainty`), false paths for the switches, buttons and the UART |
 | `boards/de0/tb/` | `de0_pll_model.v` (stand-in PLLs for the simulation) and `de0_tb.v` |
@@ -105,6 +105,30 @@ watchpoint, 64 bytes of memory, a register write), and a GDB session shows the a
 The long run `tools/board_dbg_test.py --soak` (2026-12-18, 2 minutes) passes too: 300 Ctrl-C stops at random moments (0 bad), 200 breakpoint stops (0 bad), 100 free-run write watchpoint stops with R0 +1 each time (0 bad), 40 random memory blocks of 1..1024 bytes (0 bad).
 A GDB session with a program compiled by `pdp11-aout-gcc` 15.2.0 (`gdb-port/example/main.c`, `-mbm2`): `load` at 0x1000, `break add` (stops at `add+8`), `bt`, `finish`, `watch *(short*)&counter` (0 to 1, 1 to 3, 3 to 6) all work.
 
+## Clocks above 100 MHz
+
+Worst setup slack (ns, slow 85 C model; the minimum over all analyses incl. hold is in brackets where it differs), Quartus II 13.0sp1, EP3C16F484C6 (speed grade 6).
+The vm2 closes timing at 100 MHz with the default options (+0.263 ns plain, +0.349 ns with `wb_dbg`) but not much above; with the options of `syn/de0_speed.tcl`
+(`OPTIMIZATION_TECHNIQUE SPEED`, physical synthesis of combinational logic, register duplication and retiming with extra effort, maximum router effort, `speed` fileset)
+it goes much higher:
+
+| Clock | PLL | plain, default options | plain, speed options | with `wb_dbg`, default | with `wb_dbg`, speed options |
+|-------|-----|------------------------|----------------------|------------------------|------------------------------|
+| 100 MHz | `de0_pll100` | +0.263 | | +0.349 | |
+| 105 MHz | 21/10 | -0.160 | +0.141 | +0.036 | +0.129 |
+| 110 MHz | 11/5 | -0.486 | +0.172 | -0.648 | **+0.134** |
+| 115 MHz | 23/10 | | +0.135 | | -0.376 |
+| 120 MHz | 12/5 | -1.266 | **+0.128** | -1.578 | |
+| 125 MHz | 5/2 | -2.062 | -0.198 | -1.704 | |
+| 133 MHz | 8/3 | | -1.076 | | |
+
+Targets (the others were experiments and are not kept): **`vm2_mux_120`** (3444 logic elements, 22 %, +0.128 ns) and **`vm2_mux_dbg_110`** (8118 logic elements, 53 %, +0.134 ns),
+both with the speed options; the rebuild of the cleaned targets gave the same numbers. The margin is thin (0.13 ns) and the compile takes longer; any change of the RTL can move it.
+On the board (2026-12-18): `vm2_mux_120`: `tools/board_link_test.py` passes all 9 checks (100 digits of PI), `cpu11_panel.py info` reports `system clock 120 MHz`;
+`vm2_mux_dbg_110`: `tools/board_dbg_test.py --soak` passes (300 Ctrl-C stops, 200 breakpoint stops, 100 free-run watch stops, 40 memory blocks: 0 bad).
+Link: 120 MHz gives divisor 260 (461538 baud, +0.16 %), 110 MHz divisor 239 (460251 baud, -0.12 %).
+The `wb_dbg` costs 10 MHz here (120 to 110), as it costs clock on the QA7 for the vm1 and f11 ([board-qa7.md](board-qa7.md)).
+
 ## What was checked
 
 | Check | Result |
@@ -123,9 +147,9 @@ Not checked: the physical switches and buttons and the 7-segment digits (only wh
 
 - **Which CPUs.** Only the vm2 is a target. The other adapters work with the generic RAM, but vm1, vm3 and f11 had vendor
   RAM primitives in the original DE0 project (`*_alib.v`); a Quartus run has to show whether the inferred RAM is enough.
-- **Timing.** The vm2 meets 100 MHz on the speed grade 6 device (+0.263 ns, 85 C model), so the fallback `vm2_mux_50` is not needed. The SDC
-  (`derive_pll_clocks`, `derive_clock_uncertainty`, false paths for switches, buttons and UART) went through TimeQuest without unconstrained clocks; whether
-  a higher clock closes was not tried.
+- **Timing.** The vm2 meets 100 MHz on the speed grade 6 device (+0.263 ns, 85 C model), so the fallback `vm2_mux_50` is not needed, and 120 MHz with the speed options
+  (see "Clocks above 100 MHz"). The SDC (`derive_pll_clocks`, `derive_clock_uncertainty`, false paths for switches, buttons and UART) went through TimeQuest without unconstrained clocks.
+  Fitter seeds and other CPUs were not tried.
 - **Quartus version.** The original project is a Quartus II 12.1 one, this build used 13.0sp1. `$readmemh` initialises the inferred RAM
   through generated `.mif` files, checked against `test.mem` (see above); a newer Quartus (Prime Lite) was not tried.
 - **The 7-segment display on the panel** (see [panel.md](panel.md)).

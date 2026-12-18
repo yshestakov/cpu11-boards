@@ -22,6 +22,11 @@ filesets:
     file_type: verilogSource
     depend: ["yshestakov:wb:wb_soc"]
 
+  # Quartus options for speed (experiments above 100 MHz)
+  speed:
+    files:
+      - syn/de0_speed.tcl: {file_type: tclSource}
+
   pll:
     files:
       - rtl/de0_pll.v
@@ -76,6 +81,22 @@ targets:
     description: VM2 SoC at 100 MHz with the debug module on channel 4 of the link, counting loop in the RAM
     flags: {cpu_vm2: true, image_dbg_demo_vm2: true}
     parameters: [WB_SOC_CPU=cpu_adapt_vm2, DE0_CPU_ID=2, DE0_PLL=de0_pll100, DE0_SYS_CLOCK=100000000, DE0_LINK_BAUD=460800, DE0_DEBUG=1, WB_MEM_BYTE_LANES=true]
+
+  # vm2 at 120 MHz with the Quartus speed options of syn/de0_speed.tcl (setup slack at the 85 C model: see docs/board-de0.md); link divisor 260, 461538 baud (+0.16 %)
+  vm2_mux_120:
+    <<: *default
+    description: VM2 SoC at 120 MHz, speed options
+    filesets: [rtl, pll, constraints, speed]
+    flags: {cpu_vm2: true, image_vm2: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, DE0_CPU_ID=2, DE0_PLL=de0_pll120, DE0_SYS_CLOCK=120000000, DE0_LINK_BAUD=461538, WB_MEM_BYTE_LANES=true]
+
+  # vm2 at 110 MHz with the debug module with the Quartus speed options of syn/de0_speed.tcl (setup slack at the 85 C model: see docs/board-de0.md); link divisor 239, 460251 baud (-0.12 %)
+  vm2_mux_dbg_110:
+    <<: *default
+    description: VM2 SoC at 110 MHz with the debug module, speed options
+    filesets: [rtl, pll, constraints, speed]
+    flags: {cpu_vm2: true, image_dbg_demo_vm2: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, DE0_CPU_ID=2, DE0_PLL=de0_pll110, DE0_SYS_CLOCK=110000000, DE0_LINK_BAUD=460251, DE0_DEBUG=1, WB_MEM_BYTE_LANES=true]
 
   # Simulation of the whole top with the stand-in PLL, the pins as a user sees them
   sim_vm2:

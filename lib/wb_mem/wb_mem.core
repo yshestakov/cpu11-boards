@@ -9,10 +9,17 @@ filesets:
     file_type: verilogSource
     depend: [yshestakov:wb:wb_common]
 
+  tb:
+    files:
+      - tb/wb_mem_tb.v
+      - tb/wb_mem_tb.mem: {file_type: user, copyto: wb_mem_tb.mem}
+    file_type: verilogSource
+
 targets:
   default: &default
     filesets: [rtl]
     toplevel: wb_mem
+    parameters: [WB_MEM_BYTE_LANES]
 
   lint:
     <<: *default
@@ -21,5 +28,31 @@ targets:
     tools:
       icarus:
         iverilog_options: [-g2005]
+
+  # wb_mem against a behavioural model: random reads and writes with byte enables, the image
+  sim:
+    description: Simulate wb_mem (the default implementation) against a model
+    default_tool: icarus
+    filesets: [rtl, tb]
+    toplevel: wb_mem_tb
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  sim_byte_lanes:
+    description: The same with WB_MEM_BYTE_LANES (byte lanes as two arrays, for Quartus II 13.0)
+    default_tool: icarus
+    filesets: [rtl, tb]
+    toplevel: wb_mem_tb
+    parameters: [WB_MEM_BYTE_LANES=true]
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+parameters:
+  WB_MEM_BYTE_LANES:
+    datatype: bool
+    description: Byte lanes as two byte-wide arrays; Quartus II 13.0 infers a block RAM with byte enables only in this style (without it the RAM is built from logic elements)
+    paramtype: vlogdefine
 
 # vim: set ts=2 sw=2 et:

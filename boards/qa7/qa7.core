@@ -84,6 +84,22 @@ targets:
     flags: {cpu_vm3: true, image_dbg_demo_vm3: true}
     parameters: [WB_SOC_CPU=cpu_adapt_vm3, QA7_CPU_ID=3, QA7_PLL=qa7_pll80, CONFIG_PLL_80=true, QA7_SYS_CLOCK=80000000, QA7_LINK_BAUD=919000, QA7_MEM_AW=14, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=1, QA7_DEBUG=1]
 
+  # vm3 at 85 MHz (the clock of the original project, which misses the timing by 0.1 ns with the default strategy)
+  # with the strategy Performance_NetDelay_low (syn/impl_strategy_100.tcl); 85 MHz / 921600 = 92.2, divisor 92, 923913 baud (+0.25 %)
+  vm3_mux_85n:
+    <<: *default
+    description: VM3 SoC at 85 MHz, strategy NetDelay_low, console over the multiplexed link
+    filesets: [rtl, constraints_100]
+    flags: {cpu_vm3: true, image_vm3: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm3, QA7_CPU_ID=3, QA7_PLL=qa7_pll85, CONFIG_PLL_85=true, QA7_SYS_CLOCK=85000000, QA7_LINK_BAUD=921600, QA7_MEM_AW=14, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=1]
+
+  vm3_mux_dbg_85n:
+    <<: *default
+    description: VM3 SoC at 85 MHz, strategy NetDelay_low, with the debug module on channel 4 of the link
+    filesets: [rtl, constraints_100]
+    flags: {cpu_vm3: true, image_dbg_demo_vm3: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm3, QA7_CPU_ID=3, QA7_PLL=qa7_pll85, CONFIG_PLL_85=true, QA7_SYS_CLOCK=85000000, QA7_LINK_BAUD=921600, QA7_MEM_AW=14, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=1, QA7_DEBUG=1]
+
   # vm3 at 75 MHz with the debug module on channel 4 and the counting loop (start vector 24/26)
   vm3_mux_dbg:
     <<: *default

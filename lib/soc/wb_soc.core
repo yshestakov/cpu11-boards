@@ -194,6 +194,11 @@ filesets:
     files:
       - tst/am4.mem: {file_type: mem, copyto: test.mem}
 
+  # the lsi test program (the same image as the simulation sim_lsi), for a board build (flag image_lsi)
+  image_lsi:
+    files:
+      - tst/lsi.mem: {file_type: mem, copyto: test.mem}
+
   # the same image for a board build (flag image_vm2): Vivado reads it with $readmemh as a memory file
   # a counting loop at priority 0 for the debug module on a board: R0 counts, MOV R0,@#3000 (flag image_dbg_demo_vm2);
   # the 50 Hz line clock interrupt (vector 100) is served by an RTI, a bus error trap (vector 4) stops in a loop
@@ -220,10 +225,15 @@ filesets:
     files:
       - tst/vm2.mem: {file_type: mem, copyto: test.mem}
 
+  # the vm1 test program (the same image as the simulation sim_vm1), for a board build (flag image_vm1)
+  image_vm1:
+    files:
+      - tst/vm1.mem: {file_type: mem, copyto: test.mem}
+
 targets:
   default:
     filesets: [rtl]
-    filesets_append: ["image_vm2? (image_vm2)", "image_dbg_demo_vm2? (image_dbg_demo_vm2)", "image_dbg_demo_vm3? (image_dbg_demo_vm3)", "image_dbg_demo_t11? (image_dbg_demo_t11)", "image_dbg_demo_vm1? (image_dbg_demo_vm1)", "image_boot_vm2? (image_boot_vm2)", "image_vm3? (image_vm3)", "image_am4? (image_am4)", "image_boot_vm3? (image_boot_vm3)", "image_boot_am4? (image_boot_am4)", "image_f11? (image_f11)", "image_t11? (image_t11)", "image_boot_f11? (image_boot_f11)", "image_boot_t11? (image_boot_t11)"]
+    filesets_append: ["image_vm2? (image_vm2)", "image_vm1? (image_vm1)", "image_dbg_demo_vm2? (image_dbg_demo_vm2)", "image_dbg_demo_vm3? (image_dbg_demo_vm3)", "image_dbg_demo_t11? (image_dbg_demo_t11)", "image_dbg_demo_vm1? (image_dbg_demo_vm1)", "image_boot_vm2? (image_boot_vm2)", "image_vm3? (image_vm3)", "image_am4? (image_am4)", "image_lsi? (image_lsi)", "image_boot_vm3? (image_boot_vm3)", "image_boot_am4? (image_boot_am4)", "image_f11? (image_f11)", "image_t11? (image_t11)", "image_boot_f11? (image_boot_f11)", "image_boot_t11? (image_boot_t11)"]
     toplevel: wb_soc
     parameters: [WB_SOC_CPU]
 

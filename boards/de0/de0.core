@@ -69,6 +69,14 @@ targets:
     flags: {cpu_vm2: true, image_vm2: true}
     parameters: [WB_SOC_CPU=cpu_adapt_vm2, DE0_CPU_ID=2, DE0_PLL=de0_pll50, DE0_SYS_CLOCK=50000000, DE0_LINK_BAUD=458000, WB_MEM_BYTE_LANES=true]
 
+  # vm2 at 100 MHz with the debug module on channel 4 of the link (GDB through tools/cpu11_gdb.py, docs/wb-dbg.md): the counting loop of the
+  # debug demo image runs in the RAM; the bridge needs --channels 5
+  vm2_mux_dbg:
+    <<: *default
+    description: VM2 SoC at 100 MHz with the debug module on channel 4 of the link, counting loop in the RAM
+    flags: {cpu_vm2: true, image_dbg_demo_vm2: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, DE0_CPU_ID=2, DE0_PLL=de0_pll100, DE0_SYS_CLOCK=100000000, DE0_LINK_BAUD=460800, DE0_DEBUG=1, WB_MEM_BYTE_LANES=true]
+
   # Simulation of the whole top with the stand-in PLL, the pins as a user sees them
   sim_vm2:
     description: 'Simulate the DE0 top (vm2, 100 MHz): banner, panel INFO, switches and buttons, reset by BUTTON0 and by a virtual key'
@@ -105,6 +113,10 @@ parameters:
   DE0_READER:
     datatype: int
     description: 1 - PC11 paper tape reader on channel 1
+    paramtype: vlogdefine
+  DE0_DEBUG:
+    datatype: int
+    description: 1 - debug module wb_dbg on channel 4 of the link (docs/wb-dbg.md)
     paramtype: vlogdefine
   DE0_START:
     datatype: int

@@ -22,11 +22,14 @@
 //   LED0..LED7 are the status LEDs of the SoC, LED8 and LED9 show BUTTON1 and BUTTON2.
 //
 // Macros (set by de0.core): DE0_PLL (module name of the PLL from de0_pll.v), DE0_SYS_CLOCK (Hz), DE0_LINK_BAUD,
-// DE0_CPU_ID, DE0_START, DE0_MEM_AW, DE0_GPIO_ADDR / _AMASK / _SEL, DE0_CPU_REGS, DE0_ACK_UNMAPPED, DE0_READER, DE0_PANEL.
+// DE0_CPU_ID, DE0_START, DE0_MEM_AW, DE0_GPIO_ADDR / _AMASK / _SEL, DE0_CPU_REGS, DE0_ACK_UNMAPPED, DE0_READER, DE0_PANEL, DE0_DEBUG.
 //______________________________________________________________________________
 //
 `ifndef DE0_READER
 `define DE0_READER 0
+`endif
+`ifndef DE0_DEBUG
+`define DE0_DEBUG 0                 // 1 - the debug module of the PDP-11 (docs/wb-dbg.md) on channel 4 of the link (5 channels)
 `endif
 `ifndef DE0_MEM_AW
 `define DE0_MEM_AW 13               // RAM size, address width in words: 13 - 16 KB, 14 - 32 KB
@@ -138,6 +141,7 @@ wb_soc #(
    .SYSCLK(SYSCLK),
    .BAUD_RATE(115200),
    .MUX(1),
+   .DEBUG(`DE0_DEBUG),
    .PANEL(`DE0_PANEL),
    .PANEL_KEYS(13),
    .PANEL_XLEDS(2),

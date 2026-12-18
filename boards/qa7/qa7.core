@@ -30,6 +30,12 @@ filesets:
       - syn/qa7.xdc: {file_type: xdc}
       - syn/impl_strategy_100.tcl: {file_type: tclSource}
 
+  # Performance_ExtraTimingOpt (experiments)
+  constraints_extra:
+    files:
+      - syn/qa7.xdc: {file_type: xdc}
+      - syn/impl_strategy_extra.tcl: {file_type: tclSource}
+
 targets:
   default: &default
     filesets: [rtl, constraints]
@@ -248,6 +254,35 @@ targets:
     flags: {cpu_vm2: true, image_vm2: true}
     parameters: [WB_SOC_CPU=cpu_adapt_vm2, QA7_CPU_ID=2, QA7_PLL=qa7_pll105, CONFIG_PLL_105=true, QA7_SYS_CLOCK=105000000, QA7_LINK_BAUD=922000, QA7_NO_SW2=true]
 
+  # f11 at 110 MHz, with wb_dbg (best clock that met timing, tested on the board); divisor 119, 924370 baud (+0.30 %)
+  f11_mux_dbg_110:
+    <<: *default
+    description: F11 SoC at 110 MHz with the debug module on channel 4
+    flags: {cpu_f11: true, image_dbg_demo_vm3: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_f11, QA7_CPU_ID=6, QA7_PLL=qa7_pll110, CONFIG_PLL_110=true, QA7_SYS_CLOCK=110000000, QA7_LINK_BAUD=924369, QA7_MEM_AW=14, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=0, QA7_DEBUG=1, 'F11_FILE_MICROM_000="000.rom"', 'F11_FILE_MICROM_001="001.rom"', 'F11_FILE_MICROM_002="002.rom"']
+
+  # am4 at 90 MHz (best clock that met timing, tested on the board); divisor 98, 918367 baud (-0.35 %)
+  am4_mux_90:
+    <<: *default
+    description: AM4 SoC at 90 MHz, console over the multiplexed link
+    flags: {cpu_am4: true, image_am4: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_am4, QA7_CPU_ID=7, QA7_PLL=qa7_pll90, CONFIG_PLL_90=true, QA7_SYS_CLOCK=90000000, QA7_LINK_BAUD=918367, 'M4_FILE_MICROM="mc.rom"']
+
+  # am4 at 90 MHz, strategy ExtraTimingOpt, with wb_dbg (best clock that met timing, tested on the board); divisor 98, 918367 baud (-0.35 %)
+  am4_mux_dbg_90x:
+    <<: *default
+    description: AM4 SoC at 90 MHz, strategy ExtraTimingOpt with the debug module on channel 4
+    filesets: [rtl, constraints_extra]
+    flags: {cpu_am4: true, image_dbg_demo_vm3: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_am4, QA7_CPU_ID=7, QA7_PLL=qa7_pll90, CONFIG_PLL_90=true, QA7_SYS_CLOCK=90000000, QA7_LINK_BAUD=918367, QA7_DEBUG=1, 'M4_FILE_MICROM="mc.rom"']
+
+  # f11 at 115 MHz (best clock that met timing, tested on the board); divisor 125, 920000 baud (-0.17 %)
+  f11_mux_115:
+    <<: *default
+    description: F11 SoC at 115 MHz, console over the multiplexed link
+    flags: {cpu_f11: true, image_f11: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_f11, QA7_CPU_ID=6, QA7_PLL=qa7_pll115, CONFIG_PLL_115=true, QA7_SYS_CLOCK=115000000, QA7_LINK_BAUD=920000, QA7_MEM_AW=14, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=0, 'F11_FILE_MICROM_000="000.rom"', 'F11_FILE_MICROM_001="001.rom"', 'F11_FILE_MICROM_002="002.rom"']
+
 parameters:
   QA7_DEBUG:
     datatype: int
@@ -320,6 +355,18 @@ parameters:
   CONFIG_PLL_80:
     datatype: bool
     description: Enables the module qa7_pll80 in xpll.v
+    paramtype: vlogdefine
+  CONFIG_PLL_110:
+    datatype: bool
+    description: Enables the module qa7_pll110 in xpll.v
+    paramtype: vlogdefine
+  CONFIG_PLL_90:
+    datatype: bool
+    description: Enables the module qa7_pll90 in xpll.v
+    paramtype: vlogdefine
+  CONFIG_PLL_115:
+    datatype: bool
+    description: Enables the module qa7_pll115 in xpll.v
     paramtype: vlogdefine
   CONFIG_PLL_85:
     datatype: bool

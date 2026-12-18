@@ -102,7 +102,8 @@ Quartus II 13.0sp1 (2026-12-18): 7743 logic elements (50 %), 135168 memory bits 
 minimum slack over all analyses +0.119 ns. On the board: `tools/board_dbg_test.py` passes (attach, 10 Ctrl-C stops, 5 breakpoint stops with R0 counting, a free-run write
 watchpoint, 64 bytes of memory, a register write), and a GDB session shows the architecture `pdp11`, the registers in octal, the disassembly of the loop (`inc r0`,
 `mov r0,*$3000`, `br`), `stepi`, `break *01010` with `continue` (R0 +1 at each stop), `watch *(short*)03000` (old and new value at each stop), memory and register writes.
-The long `--soak` run was not made on this board.
+The long run `tools/board_dbg_test.py --soak` (2026-12-18, 2 minutes) passes too: 300 Ctrl-C stops at random moments (0 bad), 200 breakpoint stops (0 bad), 100 free-run write watchpoint stops with R0 +1 each time (0 bad), 40 random memory blocks of 1..1024 bytes (0 bad).
+A GDB session with a program compiled by `pdp11-aout-gcc` 15.2.0 (`gdb-port/example/main.c`, `-mbm2`): `load` at 0x1000, `break add` (stops at `add+8`), `bt`, `finish`, `watch *(short*)&counter` (0 to 1, 1 to 3, 3 to 6) all work.
 
 ## What was checked
 

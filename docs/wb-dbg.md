@@ -460,3 +460,30 @@ counted) only on the CPUs that acknowledge first (vm3, t11, am4, lsi), one (a hi
 
 **Board.** `tools/board_dbg_test.py [--soak]` (attach, 10 Ctrl-C stops, 5 breakpoint stops, a free run watchpoint, memory, registers; the soak: 300 Ctrl-C, 200 breakpoint stops, **100 free run watchpoint stops with R0 + 1
 each time**, 40 memory blocks) passed on **all seven CPUs** (bitstreams rebuilt with the new module): worst slack WNS / WHS in ns: vm1 +4.868 / +0.040, vm2 +0.130 / +0.032, vm3 +0.421 / +0.025, lsi +0.869 / +0.072, am4 +0.158 / +0.038, t11 +0.432 / +0.039, f11 +0.213 / +0.060, at the clocks of the earlier sections, no critical warning.
+
+## The vm1 clock: 50 MHz was a first choice, 100 MHz works (2026-12-18)
+
+`vm1_mux_debug` was the first vm1 target on this board and used 50 MHz (the original cpu11 project builds the vm1 at 125 MHz). Nothing measured 50 MHz as a limit,
+so the clock was raised with the same SoC and debug module (QA7, Vivado 2023.2, strategy `Performance_ExplorePostRoutePhysOpt`):
+
+| Clock | Target | WNS / WHS (ns) | Critical path | Result |
+|-------|--------|----------------|---------------|--------|
+| 50 MHz | `vm1_mux_debug` | +4.868 / +0.040 | | all board tests pass |
+| **100 MHz** | `vm1_mux_debug_100` | **+0.367 / +0.036** (0 failing endpoints) | `cpu/wb_ios_reg` -> `dbg/sticky_a_reg` CE, 9.3 ns, 76 % routing | **board test and soak pass** (300 Ctrl-C stops, 200 breakpoint stops, 100 free run watch stops, 40 memory blocks: 0 bad) |
+| 125 MHz | (removed) | -0.735 / +0.035 (110 failing) | `cpu/wb_adr_reg[15]` -> `dbg/wh0_v_reg` D, 8.6 ns | fails |
+| 125 MHz, strategy of the 100 MHz targets | (removed) | -0.495 / +0.071 (99 failing) | `dbg/cmp_ctrl_reg` -> `dbg/wh0_v_reg` D | fails |
+
+**The speed scales with the clock.** The demo loop (`inc r0`, a few instructions) was measured on the board through the debug interface: stop, read R0, run for a fixed time, stop,
+read R0 again (two durations, so the stop latency cancels; short runs, because R0 is 16 bits wide): **1,000,000 iterations/s at 50 MHz, 1,999,000 at 100 MHz**, so the vm1 runs clock for clock
+(50 clocks per iteration), nothing in the SoC slows it down.
+
+**What limits the clock is the debug module, not the vm1.** The failing and the tightest paths are all in `wb_dbg`: the address comparators (`wh0_v`: the write-hit flag of
+comparator 0, fed from the CPU's `wb_adr` and the comparator registers) and the `sticky_a` enable. The original project, which has no debug module, met 125 MHz. The ceiling with the
+current RTL is about 105 MHz (9.3 ns path); 125 MHz would need the comparator path pipelined (one more clock of latency in the hit detection, which changes the stop position and so needs the
+simulation and the board regression again). Not done.
+
+**vm1 at 125 MHz without the debug module** (target `vm1_mux`, the vm1 test program as image: flag `image_vm1`, new in `wb_soc.core`; the clock of the original cpu11 project):
+WNS +0.054 ns, WHS +0.060 ns, 0 failing endpoints, no critical warning; the critical path is inside the vm1 (`mj_reg`). The margin is thin. On the QA7 board `tools/board_link_test.py` passes
+(echo of 20000 random bytes, warm and power reset over the link, the PI program with 30 and with 200 digits). This confirms that the limit above is the debug module.
+
+Not rebuilt at the new clock: the other CPUs (they keep the clocks of the earlier sections).

@@ -70,6 +70,36 @@ targets:
     flags: {cpu_vm3: true, image_vm3: true}
     parameters: [WB_SOC_CPU=cpu_adapt_vm3, QA7_CPU_ID=3, QA7_PLL=qa7_pll75, CONFIG_PLL_75=true, QA7_SYS_CLOCK=75000000, QA7_LINK_BAUD=925000, QA7_MEM_AW=14, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=1]
 
+  # vm3 at 80 MHz (experiment: 85 MHz of the original project misses the timing by 0.1 ns, 75 MHz is the usual one);
+  # 80 MHz / 919000 = 87.05, divisor 87, the real link rate is 919540 baud (-0.22 %)
+  vm3_mux_80:
+    <<: *default
+    description: VM3 SoC at 80 MHz, console over the multiplexed link
+    flags: {cpu_vm3: true, image_vm3: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm3, QA7_CPU_ID=3, QA7_PLL=qa7_pll80, CONFIG_PLL_80=true, QA7_SYS_CLOCK=80000000, QA7_LINK_BAUD=919000, QA7_MEM_AW=14, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=1]
+
+  vm3_mux_dbg_80:
+    <<: *default
+    description: VM3 SoC at 80 MHz with the debug module on channel 4 of the link, counting loop in the RAM
+    flags: {cpu_vm3: true, image_dbg_demo_vm3: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm3, QA7_CPU_ID=3, QA7_PLL=qa7_pll80, CONFIG_PLL_80=true, QA7_SYS_CLOCK=80000000, QA7_LINK_BAUD=919000, QA7_MEM_AW=14, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=1, QA7_DEBUG=1]
+
+  # vm3 at 85 MHz (the clock of the original project, which misses the timing by 0.1 ns with the default strategy)
+  # with the strategy Performance_NetDelay_low (syn/impl_strategy_100.tcl); 85 MHz / 921600 = 92.2, divisor 92, 923913 baud (+0.25 %)
+  vm3_mux_85n:
+    <<: *default
+    description: VM3 SoC at 85 MHz, strategy NetDelay_low, console over the multiplexed link
+    filesets: [rtl, constraints_100]
+    flags: {cpu_vm3: true, image_vm3: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm3, QA7_CPU_ID=3, QA7_PLL=qa7_pll85, CONFIG_PLL_85=true, QA7_SYS_CLOCK=85000000, QA7_LINK_BAUD=921600, QA7_MEM_AW=14, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=1]
+
+  vm3_mux_dbg_85n:
+    <<: *default
+    description: VM3 SoC at 85 MHz, strategy NetDelay_low, with the debug module on channel 4 of the link
+    filesets: [rtl, constraints_100]
+    flags: {cpu_vm3: true, image_dbg_demo_vm3: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm3, QA7_CPU_ID=3, QA7_PLL=qa7_pll85, CONFIG_PLL_85=true, QA7_SYS_CLOCK=85000000, QA7_LINK_BAUD=921600, QA7_MEM_AW=14, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=1, QA7_DEBUG=1]
+
   # vm3 at 75 MHz with the debug module on channel 4 and the counting loop (start vector 24/26)
   vm3_mux_dbg:
     <<: *default
@@ -83,6 +113,21 @@ targets:
     description: AM4 SoC at 85 MHz, console over the multiplexed link
     flags: {cpu_am4: true, image_am4: true}
     parameters: [WB_SOC_CPU=cpu_adapt_am4, QA7_CPU_ID=7, QA7_PLL=qa7_pll85, CONFIG_PLL_85=true, QA7_SYS_CLOCK=85000000, QA7_LINK_BAUD=921600, 'M4_FILE_MICROM="mc.rom"']
+
+  # lsi with the debug module at 85 MHz, the clock of lsi_mux (experiment: is the 75 MHz of lsi_mux_debug a limit?)
+  lsi_mux_debug_85:
+    <<: *default
+    description: LSI-11 SoC at 85 MHz with the debug module on channel 4 of the link, counting loop in the RAM
+    flags: {cpu_lsi: true, image_dbg_demo_vm3: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_lsi, QA7_CPU_ID=4, QA7_PLL=qa7_pll85, CONFIG_PLL_85=true, QA7_SYS_CLOCK=85000000, QA7_LINK_BAUD=921600, QA7_DEBUG=1, 'LSI11_FILE_MICROM="all_22b.rom"']
+
+  # lsi at 85 MHz as in the original cpu11 project, no debug module, the lsi test program, console over the link
+  # (85 MHz / 921600 = 92.2, floor 92, the real rate is 923913 baud, +0.25 %)
+  lsi_mux:
+    <<: *default
+    description: LSI-11 SoC at 85 MHz, console over the multiplexed link (no debug module)
+    flags: {cpu_lsi: true, image_lsi: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_lsi, QA7_CPU_ID=4, QA7_PLL=qa7_pll85, CONFIG_PLL_85=true, QA7_SYS_CLOCK=85000000, QA7_LINK_BAUD=921600, 'LSI11_FILE_MICROM="all_22b.rom"']
 
   # am4 (85 MHz) and lsi (75 MHz) with the debug module on channel 4 and the counting loop of the vm3 (start vector 24/26)
   am4_mux_debug:
@@ -160,6 +205,20 @@ targets:
     description: VM1 SoC at 50 MHz with the debug module on channel 4 of the link, counting loop in the RAM
     flags: {cpu_vm1: true, image_dbg_demo_vm1: true}
     parameters: [WB_SOC_CPU=cpu_adapt_vm1, QA7_CPU_ID=1, QA7_PLL=qa7_pll50, CONFIG_PLL_50=true, QA7_SYS_CLOCK=50000000, QA7_LINK_BAUD=925000, QA7_CPU_REGS=1, QA7_DEBUG=1]
+
+  # vm1 at 125 MHz as in the original cpu11 project, no debug module, the vm1 test program, console over the link
+  vm1_mux:
+    <<: *default
+    description: VM1 SoC at 125 MHz, console over the multiplexed link (no debug module)
+    flags: {cpu_vm1: true, image_vm1: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm1, QA7_CPU_ID=1, QA7_PLL=qa7_pll125, CONFIG_PLL_125=true, QA7_SYS_CLOCK=125000000, QA7_LINK_BAUD=925000, QA7_CPU_REGS=1]
+
+  # vm1 at 100 MHz with the debug module (50 MHz of vm1_mux_debug was a first, conservative choice; 125 MHz fails by 0.5-0.7 ns in wb_dbg, see docs/wb-dbg.md)
+  vm1_mux_debug_100:
+    <<: *default
+    description: VM1 SoC at 100 MHz with the debug module on channel 4 of the link, counting loop in the RAM
+    flags: {cpu_vm1: true, image_dbg_demo_vm1: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm1, QA7_CPU_ID=1, QA7_PLL=qa7_pll100, CONFIG_PLL_100=true, QA7_SYS_CLOCK=100000000, QA7_LINK_BAUD=925000, QA7_CPU_REGS=1, QA7_DEBUG=1]
 
   # the t11 boot test program ends in WAIT: serve lib/soc/tst/boot_test_wait.tape (see docs/bootloader.md)
   t11_boot:
@@ -258,6 +317,10 @@ parameters:
     datatype: bool
     description: Enables the module qa7_pll75 in xpll.v
     paramtype: vlogdefine
+  CONFIG_PLL_80:
+    datatype: bool
+    description: Enables the module qa7_pll80 in xpll.v
+    paramtype: vlogdefine
   CONFIG_PLL_85:
     datatype: bool
     description: Enables the module qa7_pll85 in xpll.v
@@ -277,6 +340,10 @@ parameters:
   CONFIG_PLL_100:
     datatype: bool
     description: Enables the module qa7_pll100 in xpll.v
+    paramtype: vlogdefine
+  CONFIG_PLL_125:
+    datatype: bool
+    description: Enables the module qa7_pll125 in xpll.v
     paramtype: vlogdefine
   WB_SOC_CPU:
     datatype: str

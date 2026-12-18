@@ -7,9 +7,50 @@ daughter board (LEDs, buttons, 3 seven-segment digits, CP2102 USB-UART). The pin
 | File | Origin |
 |------|--------|
 | `rtl/qa7_top.v` | new, based on `xen/qa7/rtl/qa7_top.v` of cpu11 (same ports) |
-| `rtl/xpll.v` | copied unchanged from cpu11 (MMCM wrappers for 50 .. 200 MHz, one per `CONFIG_PLL_n` macro) |
+| `rtl/xpll.v` | copied from cpu11 (MMCM wrappers for 50 .. 200 MHz, one per `CONFIG_PLL_n` macro); `qa7_pll80` (VCO 1000 MHz, divide 12.5) was added here |
 | `syn/qa7.xdc` | copied unchanged from cpu11 (pins, clock, config voltage) |
 | `syn/impl_strategy.tcl` | copied from cpu11: Vivado strategy `Performance_ExplorePostRoutePhysOpt` |
+
+## Clocks of the seven CPUs (summary)
+
+The clock of each target is one of the MMCM wrappers of `xpll.v` (50 MHz oscillator in). The table gives, for each CPU, the **highest clock at which a target of this
+repository met timing and was tested on the board**, without and with the debug module [`wb_dbg`](wb-dbg.md) (`QA7_DEBUG=1`). Slack is the Vivado 2023.2 setup (WNS) / hold (WHS) slack
+of the routed design in ns; all targets have 0 failing endpoints and no critical warning.
+
+| CPU | without `wb_dbg`: clock, target | WNS / WHS | with `wb_dbg`: clock, target | WNS / WHS | Clock of the original cpu11 project (`xen/qa7`) |
+|-----|---------------------------------|-----------|------------------------------|-----------|---------------------------------------------|
+| vm1 | **125 MHz**, `vm1_mux` | +0.054 / +0.060 | **100 MHz**, `vm1_mux_debug_100` (50 MHz: `vm1_mux_debug`) | +0.367 / +0.036 (50 MHz: +4.868 / +0.040) | 125 MHz |
+| vm2 | **100 MHz**, `vm2_mux_100` (recommended 95 MHz, `vm2_mux`) | +0.031 / +0.047 (95 MHz: +0.145 / +0.081) | **95 MHz**, `vm2_mux_dbg` | +0.130 / +0.032 | 105 MHz |
+| vm3 | **85 MHz**, `vm3_mux_85n` (strategy `Performance_NetDelay_low`; 80 MHz: `vm3_mux_80`, 75 MHz: `vm3_mux`) | +0.152 / +0.055 (80 MHz: +0.054 / +0.031, 75 MHz: +0.679 / +0.047) | **85 MHz**, `vm3_mux_dbg_85n` (80 MHz: `vm3_mux_dbg_80`, 75 MHz: `vm3_mux_dbg`) | +0.106 / +0.025 (80 MHz: +0.148 / +0.040, 75 MHz: +0.421 / +0.025) | 85 MHz (misses the timing by 0.1 ns with FuseSoC and the default strategy, 75 MHz is used) |
+| lsi | **85 MHz**, `lsi_mux` | +0.455 / +0.053 | **85 MHz**, `lsi_mux_debug_85` (75 MHz: `lsi_mux_debug`) | +0.175 / +0.023 (75 MHz: +0.869 / +0.072) | 85 MHz |
+| am4 | **85 MHz**, `am4_mux` | +0.465 / +0.072 | **85 MHz**, `am4_mux_debug` | +0.158 / +0.038 | 85 MHz |
+| t11 | **75 MHz**, `t11_mux` | +0.739 / +0.069 | **75 MHz**, `t11_mux_debug` | +0.432 / +0.039 | (new target, 75 MHz) |
+| f11 | **100 MHz**, `f11_mux` | +0.420 / +0.024 | **100 MHz**, `f11_mux_debug` | +0.213 / +0.060 | 100 MHz |
+
+Boot variants (`*_boot`, bootstrap loader and reader) have the clock of the plain target of the CPU. Hardware tests of every target in the table: the link test
+(`tools/board_link_test.py`) for the plain ones, `tools/board_dbg_test.py` (soak for the vm1 at 100 MHz and the others) for the ones with `wb_dbg`; see the sections below and in [wb-dbg.md](wb-dbg.md).
+
+**This is the best clock tried, not the maximum of the CPU.** For vm3, lsi, am4, t11 and f11 the clock is the one of the original project (or a lower one) and nothing higher was built here. What was tried above these clocks:
+
+| CPU, variant | Clock | Result |
+|--------------|-------|--------|
+| vm1, without `wb_dbg` | 125 MHz | met (critical path in the vm1 core, `mj_reg`, thin margin: 54 ps) |
+| vm1, with `wb_dbg` | 125 MHz | **not met**: -0.735 ns (default strategy), -0.495 ns (`Performance_NetDelay_low`); the path is in `wb_dbg` (the write-watch comparator, `wh0_v_reg`). 100 MHz met. The ceiling with the present RTL is about 105 MHz |
+| vm2, without `wb_dbg` | 100 MHz | met only with the strategy `Performance_NetDelay_low` (+0.031 ns; the default strategy gives -0.096 ns), see "Target `vm2_mux_100`" |
+| vm2, without `wb_dbg` | 105 MHz | **not met**, by 7 ps after a one-gate change (`vm2_mux_105`, `vm2_mux_105_nosw2`) |
+| vm3, without `wb_dbg` | 85 MHz | **not met** with the default strategy, by 0.1 ns (the original project, built with FuseSoC); **met with `Performance_NetDelay_low`** (+0.152 ns, and +0.106 ns with `wb_dbg`); 80 MHz with the default strategy: met (+0.054 ns) |
+
+Notes:
+
+- **The speed of a CPU follows the clock.** The vm1 demo loop runs 1,000,000 iterations/s at 50 MHz and 1,999,000 at 100 MHz (measured on the board).
+- **The slack at a clock does not tell the highest clock.** The vm1 had +4.868 ns at 50 MHz, which would suggest about 66 MHz, and it closes timing at 100 MHz (the tools stop optimising when
+  the constraint is met). The only way to know is to build at the higher clock.
+- **`wb_dbg` costs clock on the vm1 only** (125 to 100 MHz, measured: it fails at 125 MHz). For the lsi (85 MHz) and the vm3 (85 MHz, strategy `NetDelay_low`) it was tried at the clock of the plain target and met timing, with a
+  smaller slack (lsi +0.455 to +0.175, vm3 +0.152 to +0.106); for the vm2, am4, t11 and f11 the clock with it is the same as without it (vm2 +0.145 to +0.130, am4 +0.465 to +0.158, f11 +0.420 to +0.213).
+  The slack is not monotonic: the plain vm3 at 80 MHz has less slack (+0.054) than the one with `wb_dbg` (+0.148), the tools stop optimising when the constraint is met; the strategy matters as much as the clock (vm3 at 85 MHz: -0.1 ns with the default one, met with `NetDelay_low`).
+  Whether the vm2, am4, t11 and f11 would close timing at a higher clock than listed was not tried.
+- The link divisor follows from `QA7_SYS_CLOCK` and `QA7_LINK_BAUD` (see the sections below); every clock in the table gives a rate within 0.5 % of 921600 baud (80 MHz: `QA7_LINK_BAUD=919000`, divisor 87, 919540 baud, -0.22 %).
+- Tests on the board for the entries added on 2026-12-18: `lsi_mux`, `vm3_mux_80` and `vm3_mux_85n` `tools/board_link_test.py` (echo of 20000 random bytes, warm and power reset, PI with 30, 100 digits), `lsi_mux_debug_85`, `vm3_mux_dbg_80`, `vm3_mux_dbg_85n` and `vm1_mux_debug_100` `tools/board_dbg_test.py --soak` (0 bad).
 
 ## Target `vm2_mux`
 

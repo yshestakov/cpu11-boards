@@ -8,8 +8,8 @@ description: Terasic DE0 board (Cyclone III EP3C16) with the wb_soc PDP-11 SoC, 
 #
 #   fusesoc --config fusesoc.conf run --build-root <dir> --target=vm2_mux yshestakov:boards:de0
 #
-# Quartus is NOT installed on the development machine yet: the targets were checked with --setup (project files),
-# and the top was simulated with a stand-in PLL (target sim_vm2), never compiled by Quartus and never on the board.
+# The vm2 target was compiled and timed with Quartus II 13.0sp1 (2026-12-18, see docs/board-de0.md: it needs WB_MEM_BYTE_LANES and
+# syn/de0_quartus.tcl), the top was simulated with a stand-in PLL (target sim_vm2); it was never on the board.
 #
 # The link to the host is the RS-232 connector of the board at 460800 baud (the level shifter of the board is specified to
 # 460 kbit/s), the host needs a USB-RS232 adapter. See docs/board-de0.md. The memory image is read with $readmemh from the
@@ -30,6 +30,7 @@ filesets:
   constraints:
     files:
       - syn/de0_pins.tcl: {file_type: tclSource}
+      - syn/de0_quartus.tcl: {file_type: tclSource}
       - syn/de0.sdc: {file_type: SDC}
 
   # simulation only: stand-in PLLs and the test bench of the whole top
@@ -53,12 +54,12 @@ targets:
         family: Cyclone III
         device: EP3C16F484C6
 
-  # vm2 at 100 MHz (the clock of the original DE0 target, not verified by a Quartus run)
+  # vm2 at 100 MHz (the clock of the original DE0 target; Quartus 13.0sp1: setup slack +0.263 ns, 3106 logic elements)
   vm2_mux:
     <<: *default
     description: VM2 SoC at 100 MHz, console and panel over the RS-232 link
     flags: {cpu_vm2: true, image_vm2: true}
-    parameters: [WB_SOC_CPU=cpu_adapt_vm2, DE0_CPU_ID=2, DE0_PLL=de0_pll100, DE0_SYS_CLOCK=100000000, DE0_LINK_BAUD=460800]
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, DE0_CPU_ID=2, DE0_PLL=de0_pll100, DE0_SYS_CLOCK=100000000, DE0_LINK_BAUD=460800, WB_MEM_BYTE_LANES=true]
 
   # the same at 50 MHz, in case 100 MHz does not close timing on the speed grade 6 device
   # DE0_LINK_BAUD 458000: 50 MHz / 458000 = 109.2, floor 109, the real rate is 458716 baud, 0.45 % from 460800
@@ -66,7 +67,15 @@ targets:
     <<: *default
     description: VM2 SoC at 50 MHz, console and panel over the RS-232 link
     flags: {cpu_vm2: true, image_vm2: true}
-    parameters: [WB_SOC_CPU=cpu_adapt_vm2, DE0_CPU_ID=2, DE0_PLL=de0_pll50, DE0_SYS_CLOCK=50000000, DE0_LINK_BAUD=458000]
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, DE0_CPU_ID=2, DE0_PLL=de0_pll50, DE0_SYS_CLOCK=50000000, DE0_LINK_BAUD=458000, WB_MEM_BYTE_LANES=true]
+
+  # vm2 at 100 MHz with the debug module on channel 4 of the link (GDB through tools/cpu11_gdb.py, docs/wb-dbg.md): the counting loop of the
+  # debug demo image runs in the RAM; the bridge needs --channels 5
+  vm2_mux_dbg:
+    <<: *default
+    description: VM2 SoC at 100 MHz with the debug module on channel 4 of the link, counting loop in the RAM
+    flags: {cpu_vm2: true, image_dbg_demo_vm2: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, DE0_CPU_ID=2, DE0_PLL=de0_pll100, DE0_SYS_CLOCK=100000000, DE0_LINK_BAUD=460800, DE0_DEBUG=1, WB_MEM_BYTE_LANES=true]
 
   # Simulation of the whole top with the stand-in PLL, the pins as a user sees them
   sim_vm2:
@@ -104,6 +113,10 @@ parameters:
   DE0_READER:
     datatype: int
     description: 1 - PC11 paper tape reader on channel 1
+    paramtype: vlogdefine
+  DE0_DEBUG:
+    datatype: int
+    description: 1 - debug module wb_dbg on channel 4 of the link (docs/wb-dbg.md)
     paramtype: vlogdefine
   DE0_START:
     datatype: int

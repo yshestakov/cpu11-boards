@@ -187,6 +187,19 @@ begin
 end
 endfunction
 
+function [143:0] stat_value(input integer upto);        // the statistics record (0xFE, the type 0xB1, 36 nibbles 0xB0|n, 0xFF) in pan[]: its 144 bits, x if there is none
+   integer q, n;
+   reg     open;
+   reg [143:0] v;
+begin
+   stat_value = {144{1'bx}}; open = 0; n = 0; v = 0;
+   for (q = 0; q < upto; q = q + 1)
+      if (pan[q] == 8'hFE) begin open = 1; n = 0; v = 0; end
+      else if (pan[q] == 8'hFF) begin if (open && n == 37) stat_value = v; open = 0; end
+      else if (open && pan[q][7:4] == 4'hB) begin if (n > 0) v = {v[139:0], pan[q][3:0]}; else if (pan[q][3:0] != 4'd1) open = 0; n = n + 1; end
+end
+endfunction
+
 function [3:0] last_nib(input integer cls, input integer nn, input integer upto);   // last value of a nibble in pan[]
    integer q;
 begin
@@ -203,8 +216,8 @@ begin
    repeat (2000) @(posedge clk);
    $display("banner 1 on the link at %0t, the host selects the panel channel", $time);
    host_byte(ESC); host_byte(8'h83);                    // channel 3
-   host_byte(8'h81); host_byte(8'h80);                  // INFO, all nibbles
-   #600000;
+   host_byte(8'h81); host_byte(8'h80); host_byte(8'h82);   // INFO, all nibbles, the statistics
+   #2500000;
    pan_decode(0);
    expect(got_info[1] && info_v[1] == 8, "INFO: 8 LEDs");
    expect(got_info[2] && info_v[2] == 6, "INFO: 6 keys");
@@ -212,6 +225,7 @@ begin
    expect(got_info[5] && info_v[5] == 10, "INFO: 100 MHz");
    expect(got_info[6] && info_v[6] == 1, "INFO: board 1 (qa7)");
    expect(rec_value(pan_n) == 10000, "INFO: clock record 100.00 MHz");
+   expect(stat_value(pan_n) === {32'h00000A01, 32'h00000064, 32'h00000007, 32'h00000000, 16'h0039}, "INFO: statistics record");
    expect(mem_value(pan_n) == 10404, "INFO: memory record, block RAM 16 KB (MEM_AW 13), the window is all of it");
    expect(last_nib(1, 0, pan_n) === 4'h0 && last_nib(1, 1, pan_n) === 4'h0, "key nibbles reported, none pressed");
    // the LEDs: bits 0..6 are steady at this point, bit 7 follows the console interrupt
@@ -249,6 +263,8 @@ wb_soc #(
    .PANEL_KEYS(6),
    .PANEL_CPU_ID(2),
    .PANEL_BOARD_ID(1),
+   .PANEL_STAT_TYPE(1),
+   .PANEL_STAT_NIBBLES(36),
    .LINK_BAUD(LINK_BAUD)
 ) dut
 (
@@ -279,6 +295,7 @@ wb_soc #(
    .ch2_rx_ready_i(1'b1), .ch2_tx_data_i(8'h00), .ch2_tx_valid_i(1'b0),
 
    .panel_keys_i(6'b000000),
+   .panel_stat_i({112'd0, 32'h00000A01, 32'h00000064, 32'h00000007, 32'h00000000, 16'h0039}),
    .panel_keys_o(panel_keys_o),
 
    .tty_end(tty_end),

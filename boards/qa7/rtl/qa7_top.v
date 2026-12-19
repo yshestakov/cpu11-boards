@@ -67,6 +67,9 @@
 `define QA7_MEM_EXT 1
 `define QA7_MEM_TYPE 3              // reported by the panel: DDR3, 256 MB = 2**18 KB (MT41J128M16)
 `define QA7_MEM_KB_LOG2 18
+`define QA7_STAT_TYPE 1             // the panel reports the cache counters of wb_ddr3 (statistics record type 1, 36 nibbles, docs/panel.md)
+`define QA7_STAT_NIBBLES 36
+`define QA7_PANEL_STAT {112'd0, cnt_hit, cnt_miss, cnt_evict, cnt_slow, lat_max}
 `ifndef QA7_DDR3_CACHE_AW
 `define QA7_DDR3_CACHE_AW 11        // lines of the cache: 2**11 = 2048 lines of 16 bytes = 32 KB
 `endif
@@ -83,6 +86,9 @@
 `define QA7_MEM_EXT 0
 `define QA7_MEM_TYPE 0              // block RAM (the panel computes the size from QA7_MEM_AW)
 `define QA7_MEM_KB_LOG2 0
+`define QA7_STAT_TYPE 0
+`define QA7_STAT_NIBBLES 0
+`define QA7_PANEL_STAT 256'd0
 `endif
 
 module qa7_top
@@ -170,7 +176,8 @@ wire        clk200, pll200_locked;
 qa7_pll200 pll200 (.inclk0(qa7_clock_50), .c0(clk200), .c1(), .locked(pll200_locked));   // 200 MHz for the MIG
 
 wire        ui_clk, ui_rst, ddr3_calib;
-wire [31:0] cnt_hit, cnt_miss, cnt_evict;
+wire [31:0] cnt_hit, cnt_miss, cnt_evict, cnt_slow;
+wire [15:0] lat_max;
 wb_ddr3_mig #(.ADDR_W(22), .CACHE_AW(`QA7_DDR3_CACHE_AW), .PRELOAD_LINES(`QA7_DDR3_IMG_LINES), .ACK_HOLD(`QA7_DDR3_ACK_HOLD), .IMG_WIDE(1), .MEMF("test128.mem")) ddr3
 (
    .ddr3_dq(ddr3_dq), .ddr3_dqs_n(ddr3_dqs_n), .ddr3_dqs_p(ddr3_dqs_p), .ddr3_addr(ddr3_addr), .ddr3_ba(ddr3_ba),
@@ -180,7 +187,7 @@ wb_ddr3_mig #(.ADDR_W(22), .CACHE_AW(`QA7_DDR3_CACHE_AW), .PRELOAD_LINES(`QA7_DD
    .ui_clk(ui_clk), .ui_rst(ui_rst), .init_calib_complete(ddr3_calib),
    .wb_adr_i(mem_adr), .wb_dat_i(mem_dat_w), .wb_dat_o(mem_dat_r), .wb_cyc_i(mem_cyc), .wb_we_i(mem_we),
    .wb_sel_i(mem_sel), .wb_stb_i(mem_stb), .wb_ack_o(mem_ack),
-   .cnt_hit(cnt_hit), .cnt_miss(cnt_miss), .cnt_evict(cnt_evict)
+   .cnt_hit(cnt_hit), .cnt_miss(cnt_miss), .cnt_evict(cnt_evict), .lat_max(lat_max), .cnt_slow(cnt_slow)
 );
 
 qa7_ui_pll #(.DIV(`QA7_DDR3_DIV)) uipll (.clk_in(ui_clk), .c0(sys_clk_p), .c1(sys_clk_n), .locked(sys_plock));   // the clock of the SoC
@@ -225,6 +232,8 @@ wb_soc #(
    .MEM_EXT(`QA7_MEM_EXT),
    .MEM_TYPE(`QA7_MEM_TYPE),
    .MEM_KB_LOG2(`QA7_MEM_KB_LOG2),
+   .PANEL_STAT_TYPE(`QA7_STAT_TYPE),
+   .PANEL_STAT_NIBBLES(`QA7_STAT_NIBBLES),
    .GPIO_ADDR(`QA7_GPIO_ADDR),
    .GPIO_AMASK(`QA7_GPIO_AMASK),
    .GPIO_SEL(`QA7_GPIO_SEL),
@@ -276,6 +285,7 @@ wb_soc #(
 
    .dbg_rx_data_i(8'h00), .dbg_rx_valid_i(1'b0), .dbg_tx_ready_i(1'b1),       // the debug module is on the link (channel 4)
    .panel_keys_i(panel_keys_i),
+   .panel_stat_i(`QA7_PANEL_STAT),
    .panel_keys_o(panel_keys_o),
 
    .tty_end(tty_end),

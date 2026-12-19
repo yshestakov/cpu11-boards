@@ -200,6 +200,7 @@ wb_soc #(
 
    .panel_xleds_i({2'b00, keys_eff[12], keys_eff[11]}),   // LED8, LED9 show BUTTON1, BUTTON2
    .panel_keys_i(keys_b),
+   .panel_stat_i(256'd0),
    .panel_keys_o(keys_eff),
 
    .tty_end(tty_end),

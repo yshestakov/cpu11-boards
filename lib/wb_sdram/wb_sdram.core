@@ -1,0 +1,47 @@
+CAPI=2:
+name: yshestakov:wb:wb_sdram:0.1.0
+description: Wishbone slave (16-bit) in front of the OpenCores memory controller mc_top with one SDRAM chip, for the RAM window of wb_soc (MEM_EXT = 1)
+
+# The controller is the core yshestakov:ip:mem_ctrl (library mem_ctrl of fusesoc.conf, branch fusesoc of https://github.com/yshestakov/mem_ctrl.git).
+# wb_sdram writes its registers after the reset, copies a program image into the SDRAM and then sets ready_o (wire it to ext_ready of wb_soc);
+# WIDE = 0 is one 16-bit chip (DE0), WIDE = 1 a 32-bit memory (the SDRAM in the package of the GW2AR-18 of the Tang Nano 20K).
+# The Wishbone clock of the controller is 2x the clock of the SoC, the memory clock is the clock of the SoC (the controller's rule, mc_doc.pdf 2.9).
+#
+#   fusesoc --config fusesoc.conf run --target=sim yshestakov:wb:wb_sdram     # against the Micron models, about a minute in Icarus
+
+filesets:
+  rtl:
+    files:
+      - rtl/wb_sdram.v
+    file_type: verilogSource
+    depend: ["yshestakov:ip:mem_ctrl"]
+
+  tb:
+    files:
+      - tb/wb_sdram_tb.v
+      - tb/wb_sdram_tb.mem: {file_type: user, copyto: wb_sdram_tb.mem}
+    file_type: verilogSource
+
+targets:
+  default: &default
+    filesets: [rtl]
+    toplevel: wb_sdram
+    flags: {sdram_models: true}
+
+  lint:
+    <<: *default
+    description: Elaborate the wrapper with the controller
+    default_tool: icarus
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  sim:
+    <<: *default
+    description: Testbench against the Micron SDRAM models (one 16-bit chip and a 32-bit chip)
+    filesets: [rtl, tb]
+    default_tool: icarus
+    toplevel: wb_sdram_tb
+    tools:
+      icarus:
+        iverilog_options: [-g2005]

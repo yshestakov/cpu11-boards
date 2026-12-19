@@ -42,6 +42,56 @@ filesets:
     files:
       - syn/nano20k_sdram_test_cache_54.v: {file_type: verilogSource}
 
+  # the SDRAM as the RAM of the CPU (macro NANO20K_SDRAM): the clocks, wb_sdram with the controller, the bring-up pll
+  sdram_soc:
+    files:
+      - rtl/nano20k_sdram_pll.v
+    file_type: verilogSource
+    depend: ["yshestakov:wb:wb_sdram"]
+
+  # sdram filesets begin
+  defs_vm2_sdram_27:
+    files:
+      - syn/nano20k_vm2_sdram_27.v: {file_type: verilogSource}
+
+  defs_vm2_sdram_mem_27:
+    files:
+      - syn/nano20k_vm2_sdram_mem_27.v: {file_type: verilogSource}
+
+  defs_vm3_sdram_27:
+    files:
+      - syn/nano20k_vm3_sdram_27.v: {file_type: verilogSource}
+
+  defs_vm3_sdram_mmu_27:
+    files:
+      - syn/nano20k_vm3_sdram_mmu_27.v: {file_type: verilogSource}
+
+  defs_f11_sdram_27:
+    files:
+      - syn/nano20k_f11_sdram_27.v: {file_type: verilogSource}
+
+  defs_f11_sdram_mmu_27:
+    files:
+      - syn/nano20k_f11_sdram_mmu_27.v: {file_type: verilogSource}
+
+  defs_vm1_sdram_27:
+    files:
+      - syn/nano20k_vm1_sdram_27.v: {file_type: verilogSource}
+
+  defs_lsi_sdram_27:
+    files:
+      - syn/nano20k_lsi_sdram_27.v: {file_type: verilogSource}
+
+  defs_am4_sdram_27:
+    files:
+      - syn/nano20k_am4_sdram_27.v: {file_type: verilogSource}
+
+  defs_t11_sdram_27:
+    files:
+      - syn/nano20k_t11_sdram_27.v: {file_type: verilogSource}
+
+  # sdram filesets end
+
   # ladder filesets begin
   defs_vm2_49_5:
     files:
@@ -492,12 +542,72 @@ targets:
     filesets: [defs_sdram_test_54, rtl_sdram, constraints]
     toplevel: nano20k_sdram
 
-  # the same with the write-back cache of wb_sdram (8 KB, lines of 16 bytes)
-  sdram_test_cache_54:
+  # the CPUs with the RAM in the SDRAM (embedded SDRAM + OpenCores controller + write-back cache, docs/mem_ctrl.md): the program is copied from test.mem into the SDRAM at the
+  # start, the CPU waits for it; panel LED8..11: an access of more than 40 clocks, the longest access over 50 and 63 clocks of the SoC, SDRAM ready. The SoC runs on the
+  # memory clock (27 MHz), the controller at 54 MHz: with the SoC on the clock of the controller (49.5 MHz) the vm2 printed nothing, its bus timer (51 clocks) is
+  # shorter than a miss behind a write-back
+  # sdram targets begin
+  vm2_sdram_27:
     <<: *default
-    description: SDRAM bring-up at 54 MHz with the write-back cache, host memory test over the USB UART
-    filesets: [defs_sdram_test_cache_54, rtl_sdram, constraints]
-    toplevel: nano20k_sdram
+    description: VM2 SoC at 27 MHz (the memory clock) with the RAM in the embedded SDRAM, the test program (PI)
+    filesets: [defs_vm2_sdram_27, rtl, sdram_soc, constraints]
+    flags: {cpu_vm2: true, image_vm2: true}
+
+  vm2_sdram_mem_27:
+    <<: *default
+    description: VM2 SoC at 27 MHz (the memory clock) with the RAM in the embedded SDRAM, the memory test (a pattern over 8 KB .. 56 KB)
+    filesets: [defs_vm2_sdram_mem_27, rtl, sdram_soc, constraints]
+    flags: {cpu_vm2: true, image_vm2_memtest: true}
+
+  vm3_sdram_27:
+    <<: *default
+    description: VM3 SoC at 27 MHz (the memory clock) with the RAM in the embedded SDRAM, the test program (PI), a 2 MB RAM window
+    filesets: [defs_vm3_sdram_27, rtl, sdram_soc, constraints]
+    flags: {cpu_vm3: true, image_vm3: true}
+
+  vm3_sdram_mmu_27:
+    <<: *default
+    description: VM3 SoC at 27 MHz (the memory clock) with the RAM in the embedded SDRAM, the 22-bit MMU memory test over 64 KB .. 2 MB
+    filesets: [defs_vm3_sdram_mmu_27, rtl, sdram_soc, constraints]
+    flags: {cpu_vm3: true, image_vm3_mmutest: true}
+
+  f11_sdram_27:
+    <<: *default
+    description: F11 SoC at 27 MHz (the memory clock) with the RAM in the embedded SDRAM, the test program (PI), a 2 MB RAM window
+    filesets: [defs_f11_sdram_27, rtl, sdram_soc, constraints]
+    flags: {cpu_f11: true, image_f11: true}
+
+  f11_sdram_mmu_27:
+    <<: *default
+    description: F11 SoC at 27 MHz (the memory clock) with the RAM in the embedded SDRAM, the 22-bit MMU memory test over 64 KB .. 2 MB
+    filesets: [defs_f11_sdram_mmu_27, rtl, sdram_soc, constraints]
+    flags: {cpu_f11: true, image_vm3_mmutest: true}
+
+  vm1_sdram_27:
+    <<: *default
+    description: VM1 SoC at 27 MHz (the memory clock) with the RAM in the embedded SDRAM, the test program (PI)
+    filesets: [defs_vm1_sdram_27, rtl, sdram_soc, constraints]
+    flags: {cpu_vm1: true, image_vm1: true}
+
+  lsi_sdram_27:
+    <<: *default
+    description: LSI SoC at 27 MHz (the memory clock) with the RAM in the embedded SDRAM, the test program (PI)
+    filesets: [defs_lsi_sdram_27, rtl, sdram_soc, constraints]
+    flags: {cpu_lsi: true, image_lsi: true}
+
+  am4_sdram_27:
+    <<: *default
+    description: AM4 SoC at 27 MHz (the memory clock) with the RAM in the embedded SDRAM, the test program (PI)
+    filesets: [defs_am4_sdram_27, rtl, sdram_soc, constraints]
+    flags: {cpu_am4: true, image_am4: true}
+
+  t11_sdram_27:
+    <<: *default
+    description: T11 SoC at 27 MHz (the memory clock) with the RAM in the embedded SDRAM, the test program
+    filesets: [defs_t11_sdram_27, rtl, sdram_soc, constraints]
+    flags: {cpu_t11: true, image_t11: true}
+
+  # sdram targets end
 
   # Board test (2026-12-19): link test 9/9 with --chunk 32 (a build before the key fix of nano20k_top.v: Fmax 54.2 MHz, S1 was wired to the
   # halt key). The same target with the keys fixed and place_option 1, route_option 2 builds with Fmax 54.3 MHz (+0.3 MHz, not run on the board).

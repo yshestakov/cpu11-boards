@@ -3,7 +3,7 @@
 Goal: more RAM for the PDP-11 CPUs on the QMTech QA7 (`QM_XC7A35T_DDR3`), above all for the vm3 and f11 with their MMU (22-bit physical address, 4 MB),
 where the block RAM allows only 16 to 32 KB. Plan and decisions: the milestones M0 to M4 below.
 
-**Status (2026-12-19): M0 to M4 (f11) are done: the bridge works in xsim against the real MIG and DDR3 model, the whole 256 MB passes the tests on the QA7 board, and the vm3 and the f11 run from the DDR3 and test 2 MB of it through their 22-bit MMUs.** The vm2, the am4 and the lsi run from the DDR3 too (at 50 MHz, no MMU). The vm1 and the t11 are not done.
+**Status (2026-12-19): M0 to M4 (f11) are done: the bridge works in xsim against the real MIG and DDR3 model, the whole 256 MB passes the tests on the QA7 board, and the vm3 and the f11 run from the DDR3 and test 2 MB of it through their 22-bit MMUs.** The vm2, the am4, the lsi and the vm1 run from the DDR3 too (at 50 MHz, no MMU). The t11 is not done.
 
 ## The memory
 
@@ -63,6 +63,7 @@ The rest could be a backing store for emulated disks (not planned yet).
 | `boards/qa7/qa7.core`: targets `f11_ddr3`, `f11_ddr3_mmu`, `f11_ddr3_mmu_50` | M4: the f11 with a 2 MB RAM window in the DDR3 at 100 MHz (PI program / MMU test), and the MMU test at 50 MHz |
 | `boards/qa7/qa7.core`: targets `vm2_ddr3`, `vm2_ddr3_mem`; `lib/soc/tst/vm2_memtest.s`, `.mem` | M4: the vm2 with the RAM in the DDR3 at 50 MHz (PI program / memory test) |
 | `boards/qa7/qa7.core`: targets `am4_ddr3`, `am4_ddr3_mem` | M4: the am4 with the RAM in the DDR3 at 50 MHz (PI program / the memory test of the vm2) |
+| `boards/qa7/qa7.core`: targets `vm1_ddr3`, `vm1_ddr3_mem`; `lib/soc/tst/vm1_memtest.s`, `.mem` | M4: the vm1 with the RAM in the DDR3 at 50 MHz (PI program / memory test) |
 | `boards/qa7/qa7.core`: targets `lsi_ddr3`, `lsi_ddr3_mem` | M4: the lsi with the RAM in the DDR3 at 50 MHz (PI program / the memory test of the vm2) |
 
 The Xilinx testbench (clocks, reset, wire delays and the Micron DDR3 model) is example code of the generated MIG and is **not kept in the repository**: `mk_tb.py` patches it at run time.
@@ -238,6 +239,12 @@ the memory test of the vm2 (`vm2_memtest.s`, it works on any CPU without an MMU:
 image 16 KB. PI, 600 digits: **194 ticks** at 50 MHz with the DDR3, 120 ticks at 85 MHz with the block RAM (204 scaled to 50 MHz): no slower. The link test passes and the memory test (`vm2_memtest.s`) prints **`MWVOK` on 4 runs of 4**, after a
 simulation in the lsi SoC. Build WNS +0.758 ns, WHS +0.008 ns (the smallest hold slack of the DDR3 builds, still met).
 
+### The vm1
+
+`vm1_ddr3` and `vm1_ddr3_mem`. The vm1 has no MMU; its bus timer counts 56 to 63 clocks (`bus_timer` in `vm1_wb.v`), so the SoC runs at **50 MHz** (timer at least 1.12 us). It needs `QA7_CPU_REGS=1` (register 177716). The vm1 executes at
+address 0 after the reset, so the memory test has its own start (`lib/soc/tst/vm1_memtest.s`: `jmp @#start` at 0, otherwise the program of the vm2). PI, 600 digits: **394 ticks** at 50 MHz with the DDR3, 167 ticks at 125 MHz with the block RAM
+(418 scaled to 50 MHz): no slower. The link test passes, the memory test prints **`MWVOK` on 4 runs of 4** (simulated in the vm1 SoC first). Build WNS +0.906 ns, WHS +0.017 ns.
+
 ## Milestones
 
 | | Content | State |
@@ -246,7 +253,7 @@ simulation in the lsi SoC. Build WNS +0.758 ns, WHS +0.008 ns (the smallest hold
 | M1 | the bridge and its simulation against the real MIG, DDR3 model | **done** (this document) |
 | M2 | a board target without a CPU: MIG + bridge + a host master on the link (`wb_hostmem`, not the `wb_dbg` window), the 200 MHz MMCM, throughput and the memory test | **done on the board** |
 | M3 | the vm3 with 2 MB through the bridge: `wb_soc` memory port, SoC clock `ui_clk` / 2, the reset held until the calibration, PI time against the block RAM, the MMU memory test | **done on the board** (cache counters on the panel and a window up to 4 MB: not done) |
-| M4 | the f11 (done on the board, with the bus timer caveat above), the vm2, the am4 and the lsi (done at 50 MHz) and the other CPUs (vm1, t11: not started) | f11, vm2, am4, lsi **done**, the others open |
+| M4 | the f11 (done on the board, with the bus timer caveat above), the vm2, the am4, the lsi and the vm1 (done at 50 MHz) and the t11 (not started) | f11, vm2, am4, lsi, vm1 **done**, the t11 open |
 
 ## Open points
 

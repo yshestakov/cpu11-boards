@@ -23,6 +23,21 @@ filesets:
     files:
       - syn/nano20k_vm2_54.v: {file_type: verilogSource}
 
+  # the SDRAM bring-up (no CPU): wb_sdram (OpenCores mc_top) + wb_hostmem + the link, see docs/mem_ctrl.md
+  rtl_sdram:
+    files:
+      - rtl/nano20k_sdram_test.v
+      - rtl/nano20k_sdram_pll.v
+    file_type: verilogSource
+    depend:
+      - yshestakov:wb:wb_sdram
+      - yshestakov:wb:wb_hostmem
+      - yshestakov:wb:wb_uart_mux
+
+  defs_sdram_test_54:
+    files:
+      - syn/nano20k_sdram_test_54.v: {file_type: verilogSource}
+
   # ladder filesets begin
   defs_vm2_49_5:
     files:
@@ -465,6 +480,13 @@ targets:
     filesets: [rtl, constraints]
     default_tool: icarus     # only so that FuseSoC writes the EDAM file and the sources, see gw_project.py
     toplevel: nano20k
+
+  # SDRAM bring-up of the embedded SDRAM (no CPU): tools/ddr3_test.py --id SD --clock 54 --mem-bytes 0x400000 on channel 0 of the link
+  sdram_test_54:
+    <<: *default
+    description: SDRAM bring-up at 54 MHz, host memory test over the USB UART
+    filesets: [defs_sdram_test_54, rtl_sdram, constraints]
+    toplevel: nano20k_sdram
 
   # Board test (2026-12-19): link test 9/9 with --chunk 32 (a build before the key fix of nano20k_top.v: Fmax 54.2 MHz, S1 was wired to the
   # halt key). The same target with the keys fixed and place_option 1, route_option 2 builds with Fmax 54.3 MHz (+0.3 MHz, not run on the board).

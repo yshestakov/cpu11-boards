@@ -1,19 +1,19 @@
 # Sipeed Tang Nano 20K (`boards/nano20k`)
 
 The Tang Nano 20K (Gowin GW2AR-LV18QN88C8/I7, GW2A-18, 20736 LUT4, 46 BSRAM of 18 Kb) with the generic `wb_soc`: a PDP-11 CPU (all seven, each without and with the debug module
-`wb_dbg`: vm2 is the best explored, the others are at 54 MHz), the console, the virtual GPIO panel and the other channels over one serial link on the USB UART of the on-board BL616.
+`wb_dbg`: vm2 is the best explored, the others at 54 to 85.5 MHz), the console, the virtual GPIO panel and the other channels over one serial link on the USB UART of the on-board BL616.
 
 **Status (2026-12-19): the vm2 runs on the board at 60.75 MHz** (`vm2_mux_60_75`). Built with the Gowin IDE 1.9.8 (`gw_sh`), loaded into the
 SRAM with `openFPGALoader`, link test `tools/board_link_test.py --chunk 32` 9/9 (PI program on the PDP-11, echo of 20000 random bytes,
-warm and power reset over the link). **The other six CPUs (vm1, vm3, lsi, t11, f11, am4) also pass the link test 9/9 at 54 MHz**
-(`<cpu>_mux_54`, see "The other six CPUs"). **All seven also run with `wb_dbg`** (`<cpu>_mux_dbg_54`): `tools/board_dbg_test.py --soak` passes 11/11 on each and a GDB session works (see "The debug
+warm and power reset over the link). **The other six CPUs (vm1, vm3, lsi, t11, f11, am4) also pass the link test 9/9 at 54 MHz and at their best clock** (vm1 85.5, f11 75.6, lsi 72, t11 58.5, am4 58.5, vm3 54 MHz;
+see "The other six CPUs"). **All seven also run with `wb_dbg`** (`<cpu>_mux_dbg_54`): `tools/board_dbg_test.py --soak` passes 11/11 on each and a GDB session works (see "The debug
 module and GDB"). The buttons and the LEDs were not tried on this board (see the last section).
 
 ## What is where
 
 | Path | Content |
 |------|---------|
-| `boards/nano20k/nano20k.core` | the core `yshestakov:boards:nano20k`: `vm2_mux_54` and the clock ladder `vm2_mux_<MHz>` (`.` is `_`), and `<cpu>_mux_<MHz>` for vm1, vm3, lsi, t11, f11, am4 at 40.5, 49.5 and 54 MHz, and `<cpu>_mux_dbg_<MHz>` (with `wb_dbg`) for all seven at 49.5 and 54 MHz |
+| `boards/nano20k/nano20k.core` | the core `yshestakov:boards:nano20k`: `vm2_mux_54` and the clock ladder `vm2_mux_<MHz>` (`.` is `_`), and `<cpu>_mux_<MHz>` for vm1, vm3, lsi, t11, f11, am4 at 40.5 to 90 MHz (the clock ladders), and `<cpu>_mux_dbg_<MHz>` (with `wb_dbg`) for all seven at 49.5 and 54 MHz |
 | `boards/nano20k/nano20k_defs.core` | the macros that the library files need before they are parsed: `WB_MEM_BYTE_LANES`, and per CPU (flag `cpu_<cpu>`) `WB_SOC_CPU` and the ROM file names (`syn/nano20k_early_<cpu>.v`); `gw_project.py` puts these files first |
 | `boards/nano20k/rtl/nano20k_top.v` | the top: PLL, the `wb_soc`, two buttons as panel keys, six LEDs |
 | `boards/nano20k/rtl/nano20k_pll.v` | the `rPLL` (27 MHz in), `clk_n` is the inverted `clk_p` |
@@ -122,36 +122,46 @@ The limit is the set of half-cycle paths of the vm2 (rising to falling edge of t
 
 ## The other six CPUs
 
-Targets `<cpu>_mux_<MHz>` at 40.5, 49.5 and 54 MHz (the macros and the settings are those of the DE0 targets of the same CPU: `image_<cpu>`, 32 KB RAM and the GPIO
-addresses of the vm3 and f11, `CPU_REGS` 1 for the vm1, `CPU_REGS` 2, `ACK_UNMAPPED` 1 and start word 5 for the t11). All with place algorithm 1 and route
-algorithm 2, no clock search. The vm1 uses the generic register RAM (no `ram_vendor`, no `de0_vm1_vcram.v` as on the DE0: the Gowin tool takes it as it is and the vm1 runs).
-Fmax of the system clock in MHz (**pass: at or above the clock**), logic (LUT4 + ALU) in brackets:
+Targets `<cpu>_mux_<MHz>` (the macros and the settings are those of the DE0 targets of the same CPU: `image_<cpu>`, 32 KB RAM and the GPIO
+addresses of the vm3 and f11, `CPU_REGS` 1 for the vm1, `CPU_REGS` 2, `ACK_UNMAPPED` 1 and start word 5 for the t11), all with place algorithm 1 and route
+algorithm 2, one build per clock. The vm1 uses the generic register RAM (no `ram_vendor`, no `de0_vm1_vcram.v` as on the DE0: the Gowin tool takes it as it is and the vm1 runs).
 
-| CPU | 40.5 MHz | 49.5 MHz | 54 MHz |
-|-----|----------|----------|--------|
-| vm1 | 81.0 (2414) | 83.3 (2406) | 83.5 (2497) |
-| vm3 | 44.8 (4295) | 49.505 (4330, +0.005) | 54.3 (4249) |
-| lsi | 67.5 (2352) | 66.3 (2363) | 70.9 (2408) |
-| t11 | 59.2 (2305) | 56.7 (2386) | 61.2 (2296) |
-| f11 | 75.1 (3994) | 75.2 (4039) | 76.7 (4150) |
-| am4 | 61.6 (1641) | 60.7 (1654) | 60.0 (1676) |
+### The clock ladders
 
-All 18 pass the timing analysis (the vm3 with the least margin: +4.3 MHz at 40.5, +0.005 at 49.5 and +0.3 at 54 MHz). The f11 and the vm3 are the
-biggest (about 20 % of the LUTs). Unlike the DE0 (where the am4 was the slowest CPU) the **vm1 has the most margin** here and the vm3 the least.
+Fmax of the system clock in MHz from the timing analysis of each build, per target clock. **Pass: Fmax at or above the clock**; failing builds are marked `(fail)`,
+the **best** build (the highest clock that passes) is in bold:
 
-**Board test at 54 MHz** (`<cpu>_mux_54`, link divisor 58, `tools/board_link_test.py --chunk 32`, the t11 with `--program t11`; the panel reports the CPU):
+| CPU | clock: Fmax |
+|-----|-------------|
+| vm1 | 40.5: 81.0, 49.5: 83.3, 54: 83.5, 63: 81.5, 67.5: 82.1, 72: 78.7, 75.6: 75.7, 81: 81.9, **85.5: 85.6**, 90: 80.8 (fail) |
+| vm3 | 40.5: 44.8, 49.5: 49.5, **54: 54.3**, 58.5: 52.5 (fail), 60.75: 51.0 (fail), 63: 60.3 (fail) |
+| lsi | 40.5: 67.5, 49.5: 66.3, 54: 70.9, 58.5: 69.9, 60.75: 63.7, 63: 70.0, 67.5: 72.5, **72: 72.2**, 75.6: 74.6 (fail) |
+| t11 | 40.5: 59.2, 49.5: 56.7, 54: 61.2, **58.5: 59.0**, 60.75: 58.6 (fail), 63: 59.6 (fail), 67.5: 61.0 (fail), 72: 63.2 (fail) |
+| f11 | 40.5: 75.1, 49.5: 75.2, 54: 76.7, 60.75: 70.1, 63: 75.2, 67.5: 68.2, 72: 78.0, **75.6: 76.0**, 81: 78.8 (fail), 85.5: 81.1 (fail) |
+| am4 | 40.5: 61.6, 49.5: 60.7, 54: 60.0, **58.5: 60.0**, 60.75: 54.2 (fail), 63: 55.5 (fail), 67.5: 60.6 (fail), 72: 61.0 (fail) |
 
-| CPU | Link test | Panel |
-|-----|-----------|-------|
-| vm1 | 9/9 | board 3, CPU vm1 |
-| vm2 | 9/9 (`vm2_mux_54` before the button fix; `vm2_mux_60_75` at 60.75 MHz) | board 3, CPU vm2 |
-| vm3 | 9/9 | board 3, CPU vm3 |
-| lsi | 9/9 | board 3, CPU lsi |
-| t11 | 9/9 | board 3, CPU t11 |
-| f11 | 9/9 | board 3, CPU f11 |
-| am4 | 9/9 | board 3, CPU am4 |
+Targets above the best clock: the vm1 fails at 90 MHz (80.8), the f11 at 81 and 85.5, the lsi at 75.6, the t11 at every clock from 60.75 to 72 MHz, the am4 at every clock from 60.75 to 72 MHz, the vm3 at 58.5, 60.75 and 63.
+As on the vm2 the fitter is noisy: the Fmax does not follow the clock (the vm1 gets 85.6 at 85.5 MHz but 75.7 at 75.6; the t11 passes at 58.5 and fails at 60.75, 63, 67.5 and 72).
+The vm3 gains nothing over the first pass (54 MHz, +0.3). The f11 and the vm3 are the biggest (about 20 % of the LUTs); unlike the DE0 (where the am4 was the slowest CPU) the
+**vm1 is the fastest** here and the vm3 the slowest.
 
-(The panel line says "system clock 50 MHz" for 54 MHz: the clock field has steps of 5 MHz.) The vm3 at 54 MHz has +0.3 MHz of margin, so it is the first build to check again after any change.
+### The best builds on the board
+
+Link test `tools/board_link_test.py --chunk 32` (the t11 with `--program t11`), the panel reports the CPU. Margin: Fmax minus the clock.
+
+| CPU | Target | Clock, MHz | Link divisor | Fmax, MHz | Margin, MHz | LUT | Link test |
+|-----|--------|------------|--------------|-----------|-------------|-----|-----------|
+| vm1 | `vm1_mux_85_5` | 85.5 | 92 | 85.64 | +0.14 | 2525 | 9/9 |
+| f11 | `f11_mux_75_6` | 75.6 | 82 | 76.03 | +0.43 | 4102 | 9/9 |
+| lsi | `lsi_mux_72` | 72 | 78 | 72.23 | +0.23 | 2335 | 9/9 |
+| t11 | `t11_mux_58_5` | 58.5 | 63 | 59.04 | +0.54 | 2294 | 9/9 |
+| am4 | `am4_mux_58_5` | 58.5 | 63 | 59.98 | +1.48 | 1639 | 9/9 |
+| vm3 | `vm3_mux_54` | 54 | 58 | 54.29 | +0.29 | 4249 | 9/9 |
+
+(The vm2 is in its own section: `vm2_mux_60_75`, 60.75 MHz, 9/9.) The panel rounds the clock down in steps of 5 MHz (85.5 MHz shows as 85, 75.6 as 75, 72 as 70, 58.5 as 55, 54 as 50).
+The builds with the least margin are the vm1 at 85.5 MHz (+0.14) and the lsi at 72 MHz (+0.23): they are the first to check again after any change.
+
+The first pass of the other six CPUs, **`<cpu>_mux_54` for each**, also passes the link test 9/9 (vm1, vm3, lsi, t11, f11, am4; link divisor 58).
 
 ## The debug module and GDB
 
@@ -214,13 +224,13 @@ The link divisor is chosen so that the FPGA is **not slower** than the host (a s
 | UART loopback through the FPGA (`tx = rx`), 921600 baud | exact |
 | `vm2_mux_54` (before the button fix): link test with `--chunk 32` | 9/9 |
 | `vm2_mux_60_75`: link test with `--chunk 32` | 9/9; the panel reports board 3, vm2, 60 MHz, 8 LEDs, 5 keys |
-| `vm1/vm3/lsi/t11/f11/am4_mux_54`: link test with `--chunk 32` | 9/9 each (see "The other six CPUs") |
+| `vm1/vm3/lsi/t11/f11/am4_mux_54`: link test with `--chunk 32` | 9/9 each; and the best builds, vm1 85.5, f11 75.6, lsi 72, t11 58.5, am4 58.5 MHz: 9/9 each (see "The other six CPUs") |
 | `<cpu>_mux_dbg_54` for the seven CPUs: `board_dbg_test.py --soak` and a GDB session | 11/11 each, 0 bad in the soak; GDB stops, shows the registers and steps (see "The debug module and GDB") |
-| `gw_sh` build of `vm2_mux_54`, the 11 ladder targets and the 18 targets of the other six CPUs and the 14 debug targets | all build (about 45 s to 1 min each, up to 6 in parallel) |
+| `gw_sh` build of `vm2_mux_54`, the 11 ladder targets and the 51 targets of the other six CPUs (18 first-pass, 33 clock search) and the 14 debug targets | all build (about 45 s to 1 min each, up to 6 in parallel) |
 
 ## Not done
 
-- A clock search for the other six CPUs and for the debug targets (only 40.5, 49.5 and 54 MHz were built; the debug targets only at 49.5 and 54).
+- A clock search for the debug targets (only 49.5 and 54 MHz were built); the other six CPUs were searched with one set of place and route options only (no option sweep as for the vm2).
 - GDB with a compiled program (only the demo loop) on any CPU of this board.
 - The buttons S1/S2 and the LEDs were not tried (S1 was wired to the wrong panel key in the first build and is fixed in the sources; no board test after the fix).
 - No long run; no check of the physical pin of the UART beyond the link test (it works).

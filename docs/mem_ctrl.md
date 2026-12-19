@@ -1,7 +1,7 @@
 # Adapting `freecores/mem_ctrl` and giving it FuseSoC metadata
 
 The notes began on 2026-12-19 as a hand-over (what was looked at, what was not verified). **Status (2026-12-19, later): the controller has a FuseSoC core, simulates in Icarus, the Wishbone wrapper
-`lib/wb_sdram` (with an optional write-back cache) passes its testbench against the Micron SDRAM models (one 16-bit chip and a 32-bit chip), and the SDRAM in the package of the Tang Nano 20K passes the memory suite on the board, without and with the cache (no CPU yet; the DE0 is not tried).** What was done and found is in section 6; sections 1 to 5 are the original plan and
+`lib/wb_sdram` (with an optional write-back cache) passes its testbench against the Micron SDRAM models (one 16-bit chip and a 32-bit chip), and the SDRAM in the package of the Tang Nano 20K passes the memory suite on the board, without and with the cache (a vm2 runs its memory test from it with the bus grant; the DE0 is not tried).** What was done and found is in section 6; sections 1 to 5 are the original plan and
 are kept where they still apply (the items marked **(check)** that section 6 answers are marked **(answered in 6)**).
 
 ## 1. What it is, and what it is not for
@@ -189,5 +189,15 @@ The target `sdram_test_cache_54` of `boards/nano20k` has the cache (512 lines of
 Sequential reads, what a CPU fetching code does, are 2.4 times faster; the hit loop of the simulation (3 to 4 clocks) is not in the table. The cost is the patterns without any locality: a write that misses allocates a line (fill, and later the write-back of the victim), 1.6 us per word
 instead of 0.18 us, and sequential writes are 12 % slower. The counters of the run: 3.67 M hits, 1.18 M misses, 0.59 M write-backs; the longest access was 154 clocks (the queue of a miss behind a write-back), 389401 accesses took more than 62 clocks (of about 4.8 M).
 A CPU program has locality, but how a real load fares against the bus timers (51 to 64 clocks) is only known by running a CPU from it.
+
+**A PDP-11 CPU running from the SDRAM (Tang Nano 20K, 2026-12-19).** `nano20k_top.v` with the macro `NANO20K_SDRAM`: `wb_soc` with `MEM_EXT = 1`, `wb_sdram` (cache 8 KB, lines of 16 bytes) as the RAM, `ext_ready` held low until the SDRAM is initialised and the program image (`IMG_WORDS` words of `test.mem`) has been copied into it, panel LED8 to LED11
+(an access of more than 40 clocks, the longest access over 50 and over 63 clocks of the SoC, SDRAM ready). Generated targets `<cpu>_sdram_27` (`gen_targets.py`): the controller at 54 MHz, the memory clock and the SoC at 27 MHz (`NANO20K_SOC_HALF`), link divisor 29.
+- **vm2, the SoC on the clock of the controller (49.5 MHz), no grant: the console is silent** (the panel shows an access of over 50 clocks; the bus timer of the vm2 is 51 clocks and a miss behind a write-back takes more).
+- **vm2, the SoC on the memory clock (27 MHz), no grant:** the PI program passes the link test 9/9, the memory test (`lib/soc/tst/vm2_memtest.s`) prints `M` and stops (a bus timeout in the write pass, the longest access over 50 clocks again).
+- **The grant of the CPUs (`wbm_gnt_i`) is the right fix** (the author of `cpu11` pointed to it): vm1, vm2, vm3, lsi, f11 and am4 count their bus timer only while `wbm_stb_o & wbm_gnt_i` (the interrupt vector cycle is not gated); the t11 has no bus timer. The adapters of this repository tied it to 1; they now have a port `bus_gnt_i`
+  and `wb_soc` has a parameter `MEM_GNT` (with `MEM_EXT = 1`): the grant is low while a request to the external RAM is outstanding (`mem_cyc_o & mem_stb_o & ~mem_ack_i`), so the timer of the CPU stands still while the SDRAM is busy, whatever the latency (the I/O page and the registers keep their bus timeout). **With it the vm2 memory test passes from the SDRAM, 4 runs of 4 (`MWVOK`).**
+  A CPU can then run at any clock, the SoC no longer has to be slower than the controller for the sake of its bus timer.
+- **Not tested on the board:** the other nine targets (`vm2_sdram_27` PI again with the grant, `vm3`, `f11`, `vm1`, `lsi`, `am4`, `t11` PI programs and the `vm3` and `f11` MMU memory tests over a 2 MB window) were built with the grant (all meet timing, Fmax of the 54 MHz clock 63 to 86 MHz) but not loaded.
+`tools/board_console_check.py` resets the CPU over the link and checks the console text (`--expect MWVOK`).
 
 **Decisions taken** (against the open questions of section 3): the VLNV is `yshestakov:ip:mem_ctrl`; the repository root is the core root; the licence is left as in the file headers (the core file says so, the field was not set to an SPDX id); the alternatives of section 1 were not evaluated, because the controller works.

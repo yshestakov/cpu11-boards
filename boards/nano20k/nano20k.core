@@ -69,6 +69,80 @@ filesets:
       - syn/nano20k_vm2_90.v: {file_type: verilogSource}
 
   # ladder filesets end
+  # cpus filesets begin
+  defs_vm1_40_5:
+    files:
+      - syn/nano20k_vm1_40_5.v: {file_type: verilogSource}
+
+  defs_vm1_49_5:
+    files:
+      - syn/nano20k_vm1_49_5.v: {file_type: verilogSource}
+
+  defs_vm1_54:
+    files:
+      - syn/nano20k_vm1_54.v: {file_type: verilogSource}
+
+  defs_vm3_40_5:
+    files:
+      - syn/nano20k_vm3_40_5.v: {file_type: verilogSource}
+
+  defs_vm3_49_5:
+    files:
+      - syn/nano20k_vm3_49_5.v: {file_type: verilogSource}
+
+  defs_vm3_54:
+    files:
+      - syn/nano20k_vm3_54.v: {file_type: verilogSource}
+
+  defs_lsi_40_5:
+    files:
+      - syn/nano20k_lsi_40_5.v: {file_type: verilogSource}
+
+  defs_lsi_49_5:
+    files:
+      - syn/nano20k_lsi_49_5.v: {file_type: verilogSource}
+
+  defs_lsi_54:
+    files:
+      - syn/nano20k_lsi_54.v: {file_type: verilogSource}
+
+  defs_t11_40_5:
+    files:
+      - syn/nano20k_t11_40_5.v: {file_type: verilogSource}
+
+  defs_t11_49_5:
+    files:
+      - syn/nano20k_t11_49_5.v: {file_type: verilogSource}
+
+  defs_t11_54:
+    files:
+      - syn/nano20k_t11_54.v: {file_type: verilogSource}
+
+  defs_f11_40_5:
+    files:
+      - syn/nano20k_f11_40_5.v: {file_type: verilogSource}
+
+  defs_f11_49_5:
+    files:
+      - syn/nano20k_f11_49_5.v: {file_type: verilogSource}
+
+  defs_f11_54:
+    files:
+      - syn/nano20k_f11_54.v: {file_type: verilogSource}
+
+  defs_am4_40_5:
+    files:
+      - syn/nano20k_am4_40_5.v: {file_type: verilogSource}
+
+  defs_am4_49_5:
+    files:
+      - syn/nano20k_am4_49_5.v: {file_type: verilogSource}
+
+  defs_am4_54:
+    files:
+      - syn/nano20k_am4_54.v: {file_type: verilogSource}
+
+  # cpus filesets end
   constraints:
     files:
       - syn/nano20k.cst: {file_type: CST}
@@ -161,3 +235,114 @@ targets:
     flags: {cpu_vm2: true, image_vm2: true}
 
   # ladder targets end
+
+  # cpus targets begin
+  vm1_mux_40_5:
+    <<: *default
+    description: VM1 SoC at 40.5 MHz, console and panel over the USB UART
+    filesets: [defs_vm1_40_5, rtl, constraints]
+    flags: {cpu_vm1: true, image_vm1: true}
+
+  vm1_mux_49_5:
+    <<: *default
+    description: VM1 SoC at 49.5 MHz, console and panel over the USB UART
+    filesets: [defs_vm1_49_5, rtl, constraints]
+    flags: {cpu_vm1: true, image_vm1: true}
+
+  vm1_mux_54:
+    <<: *default
+    description: VM1 SoC at 54 MHz, console and panel over the USB UART
+    filesets: [defs_vm1_54, rtl, constraints]
+    flags: {cpu_vm1: true, image_vm1: true}
+
+  vm3_mux_40_5:
+    <<: *default
+    description: VM3 SoC at 40.5 MHz, console and panel over the USB UART
+    filesets: [defs_vm3_40_5, rtl, constraints]
+    flags: {cpu_vm3: true, image_vm3: true}
+
+  vm3_mux_49_5:
+    <<: *default
+    description: VM3 SoC at 49.5 MHz, console and panel over the USB UART
+    filesets: [defs_vm3_49_5, rtl, constraints]
+    flags: {cpu_vm3: true, image_vm3: true}
+
+  vm3_mux_54:
+    <<: *default
+    description: VM3 SoC at 54 MHz, console and panel over the USB UART
+    filesets: [defs_vm3_54, rtl, constraints]
+    flags: {cpu_vm3: true, image_vm3: true}
+
+  lsi_mux_40_5:
+    <<: *default
+    description: LSI SoC at 40.5 MHz, console and panel over the USB UART
+    filesets: [defs_lsi_40_5, rtl, constraints]
+    flags: {cpu_lsi: true, image_lsi: true}
+
+  lsi_mux_49_5:
+    <<: *default
+    description: LSI SoC at 49.5 MHz, console and panel over the USB UART
+    filesets: [defs_lsi_49_5, rtl, constraints]
+    flags: {cpu_lsi: true, image_lsi: true}
+
+  lsi_mux_54:
+    <<: *default
+    description: LSI SoC at 54 MHz, console and panel over the USB UART
+    filesets: [defs_lsi_54, rtl, constraints]
+    flags: {cpu_lsi: true, image_lsi: true}
+
+  t11_mux_40_5:
+    <<: *default
+    description: T11 SoC at 40.5 MHz, console and panel over the USB UART
+    filesets: [defs_t11_40_5, rtl, constraints]
+    flags: {cpu_t11: true, image_t11: true}
+
+  t11_mux_49_5:
+    <<: *default
+    description: T11 SoC at 49.5 MHz, console and panel over the USB UART
+    filesets: [defs_t11_49_5, rtl, constraints]
+    flags: {cpu_t11: true, image_t11: true}
+
+  t11_mux_54:
+    <<: *default
+    description: T11 SoC at 54 MHz, console and panel over the USB UART
+    filesets: [defs_t11_54, rtl, constraints]
+    flags: {cpu_t11: true, image_t11: true}
+
+  f11_mux_40_5:
+    <<: *default
+    description: F11 SoC at 40.5 MHz, console and panel over the USB UART
+    filesets: [defs_f11_40_5, rtl, constraints]
+    flags: {cpu_f11: true, image_f11: true}
+
+  f11_mux_49_5:
+    <<: *default
+    description: F11 SoC at 49.5 MHz, console and panel over the USB UART
+    filesets: [defs_f11_49_5, rtl, constraints]
+    flags: {cpu_f11: true, image_f11: true}
+
+  f11_mux_54:
+    <<: *default
+    description: F11 SoC at 54 MHz, console and panel over the USB UART
+    filesets: [defs_f11_54, rtl, constraints]
+    flags: {cpu_f11: true, image_f11: true}
+
+  am4_mux_40_5:
+    <<: *default
+    description: AM4 SoC at 40.5 MHz, console and panel over the USB UART
+    filesets: [defs_am4_40_5, rtl, constraints]
+    flags: {cpu_am4: true, image_am4: true}
+
+  am4_mux_49_5:
+    <<: *default
+    description: AM4 SoC at 49.5 MHz, console and panel over the USB UART
+    filesets: [defs_am4_49_5, rtl, constraints]
+    flags: {cpu_am4: true, image_am4: true}
+
+  am4_mux_54:
+    <<: *default
+    description: AM4 SoC at 54 MHz, console and panel over the USB UART
+    filesets: [defs_am4_54, rtl, constraints]
+    flags: {cpu_am4: true, image_am4: true}
+
+  # cpus targets end

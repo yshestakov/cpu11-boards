@@ -16,6 +16,7 @@ Wishbone peripheral library and board support for the PDP-11 CPU replicas of
 | [wb-dbg.md](wb-dbg.md) | **specification**: the debug module's transport frames, commands and registers (nothing implemented) |
 | [gdb-plan.md](gdb-plan.md) | **plan, not implemented**: GDB remote debugging of the PDP-11 SoCs with a debug module in the fabric (hardware breakpoints, watchpoints, Ctrl-C), why stock GDB cannot be the client, the per-CPU facts and the decisions needed |
 | [board-de0.md](board-de0.md) | the Terasic DE0 board core: RS-232 link, switches and buttons as panel keys, what was and was not checked (no Quartus yet) |
+| [mem_ctrl.md](mem_ctrl.md) | Notes for adapting the OpenCores `mem_ctrl` (SDR SDRAM) and giving it FuseSoC metadata: what it is, what it is not for, a plan, the risks |
 | [ddr3.md](ddr3.md) | DDR3 on the QA7: the MIG configuration, the Wishbone bridge `wb_ddr3` (write-back cache) and its xsim simulation against the real MIG and DDR3 model, milestones |
 | [de0-notes.md](de0-notes.md) | notes for continuing on the DE0: what carries over from the QA7 work (tools, lessons, clocks), the differences, first steps on the new machine |
 | [panel.md](panel.md) | `wb_panel`: LEDs and keys over the serial link, protocol, `tools/cpu11_panel.py` |

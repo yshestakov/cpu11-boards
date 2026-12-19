@@ -76,6 +76,14 @@ GWSDRAM = [
     ('vm2_gwsdram_mem_54',  'vm2', 'image_vm2_memtest',  15, 8192,  'the memory test (a pattern over 8 KB .. 56 KB)', 54, False),
     ('vm2_gwsdram_mem_108', 'vm2', 'image_vm2_memtest',  15, 8192,  'the memory test (a pattern over 8 KB .. 56 KB), the controller at 108 MHz', 108, True),
     ('vm2_gwsdram_108',     'vm2', 'image_vm2',          15, 8192,  'the test program (PI), the controller at 108 MHz', 108, True),
+    ('vm3_gwsdram_108', 'vm3', 'image_vm3', 20, 8192,  'the test program (PI), a 2 MB RAM window, the controller at 108 MHz', 108, True),
+    ('f11_gwsdram_108', 'f11', 'image_f11', 20, 8192,  'the test program (PI), a 2 MB RAM window, the controller at 108 MHz', 108, True),
+    ('vm1_gwsdram_108', 'vm1', 'image_vm1', 15, 8192,  'the test program (PI), the controller at 108 MHz', 108, True),
+    ('lsi_gwsdram_108', 'lsi', 'image_lsi', 15, 8192,  'the test program (PI), the controller at 108 MHz', 108, True),
+    ('am4_gwsdram_108', 'am4', 'image_am4', 15, 8192,  'the test program (PI), the controller at 108 MHz', 108, True),
+    ('t11_gwsdram_108', 't11', 'image_t11', 15, 8192,  'the test program, the controller at 108 MHz', 108, True),
+    ('vm3_gwsdram_mmu_108', 'vm3', 'image_vm3_mmutest',  20, 16384, 'the 22-bit MMU memory test over 64 KB .. 2 MB, the controller at 108 MHz', 108, True),
+    ('f11_gwsdram_mmu_108', 'f11', 'image_vm3_mmutest',  20, 16384, 'the 22-bit MMU memory test over 64 KB .. 2 MB, the controller at 108 MHz', 108, True),
 ]
 
 

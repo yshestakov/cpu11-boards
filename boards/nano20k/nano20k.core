@@ -143,6 +143,38 @@ filesets:
     files:
       - syn/nano20k_vm2_gwsdram_108.v: {file_type: verilogSource}
 
+  defs_vm3_gwsdram_108:
+    files:
+      - syn/nano20k_vm3_gwsdram_108.v: {file_type: verilogSource}
+
+  defs_f11_gwsdram_108:
+    files:
+      - syn/nano20k_f11_gwsdram_108.v: {file_type: verilogSource}
+
+  defs_vm1_gwsdram_108:
+    files:
+      - syn/nano20k_vm1_gwsdram_108.v: {file_type: verilogSource}
+
+  defs_lsi_gwsdram_108:
+    files:
+      - syn/nano20k_lsi_gwsdram_108.v: {file_type: verilogSource}
+
+  defs_am4_gwsdram_108:
+    files:
+      - syn/nano20k_am4_gwsdram_108.v: {file_type: verilogSource}
+
+  defs_t11_gwsdram_108:
+    files:
+      - syn/nano20k_t11_gwsdram_108.v: {file_type: verilogSource}
+
+  defs_vm3_gwsdram_mmu_108:
+    files:
+      - syn/nano20k_vm3_gwsdram_mmu_108.v: {file_type: verilogSource}
+
+  defs_f11_gwsdram_mmu_108:
+    files:
+      - syn/nano20k_f11_gwsdram_mmu_108.v: {file_type: verilogSource}
+
   # gwsdram filesets end
 
   # ladder filesets begin
@@ -712,6 +744,54 @@ targets:
     description: VM2 SoC at 54 MHz with the RAM in the embedded SDRAM, Gowin controller IP at 108 MHz and the cache, the test program (PI), the controller at 108 MHz
     filesets: [defs_vm2_gwsdram_108, rtl, sdram_gw_soc, constraints]
     flags: {cpu_vm2: true, image_vm2: true, sdrc_model: false}
+
+  vm3_gwsdram_108:
+    <<: *default
+    description: VM3 SoC at 54 MHz with the RAM in the embedded SDRAM, Gowin controller IP at 108 MHz and the cache, the test program (PI), a 2 MB RAM window, the controller at 108 MHz
+    filesets: [defs_vm3_gwsdram_108, rtl, sdram_gw_soc, constraints]
+    flags: {cpu_vm3: true, image_vm3: true, sdrc_model: false}
+
+  f11_gwsdram_108:
+    <<: *default
+    description: F11 SoC at 54 MHz with the RAM in the embedded SDRAM, Gowin controller IP at 108 MHz and the cache, the test program (PI), a 2 MB RAM window, the controller at 108 MHz
+    filesets: [defs_f11_gwsdram_108, rtl, sdram_gw_soc, constraints]
+    flags: {cpu_f11: true, image_f11: true, sdrc_model: false}
+
+  vm1_gwsdram_108:
+    <<: *default
+    description: VM1 SoC at 54 MHz with the RAM in the embedded SDRAM, Gowin controller IP at 108 MHz and the cache, the test program (PI), the controller at 108 MHz
+    filesets: [defs_vm1_gwsdram_108, rtl, sdram_gw_soc, constraints]
+    flags: {cpu_vm1: true, image_vm1: true, sdrc_model: false}
+
+  lsi_gwsdram_108:
+    <<: *default
+    description: LSI SoC at 54 MHz with the RAM in the embedded SDRAM, Gowin controller IP at 108 MHz and the cache, the test program (PI), the controller at 108 MHz
+    filesets: [defs_lsi_gwsdram_108, rtl, sdram_gw_soc, constraints]
+    flags: {cpu_lsi: true, image_lsi: true, sdrc_model: false}
+
+  am4_gwsdram_108:
+    <<: *default
+    description: AM4 SoC at 54 MHz with the RAM in the embedded SDRAM, Gowin controller IP at 108 MHz and the cache, the test program (PI), the controller at 108 MHz
+    filesets: [defs_am4_gwsdram_108, rtl, sdram_gw_soc, constraints]
+    flags: {cpu_am4: true, image_am4: true, sdrc_model: false}
+
+  t11_gwsdram_108:
+    <<: *default
+    description: T11 SoC at 54 MHz with the RAM in the embedded SDRAM, Gowin controller IP at 108 MHz and the cache, the test program, the controller at 108 MHz
+    filesets: [defs_t11_gwsdram_108, rtl, sdram_gw_soc, constraints]
+    flags: {cpu_t11: true, image_t11: true, sdrc_model: false}
+
+  vm3_gwsdram_mmu_108:
+    <<: *default
+    description: VM3 SoC at 54 MHz with the RAM in the embedded SDRAM, Gowin controller IP at 108 MHz and the cache, the 22-bit MMU memory test over 64 KB .. 2 MB, the controller at 108 MHz
+    filesets: [defs_vm3_gwsdram_mmu_108, rtl, sdram_gw_soc, constraints]
+    flags: {cpu_vm3: true, image_vm3_mmutest: true, sdrc_model: false}
+
+  f11_gwsdram_mmu_108:
+    <<: *default
+    description: F11 SoC at 54 MHz with the RAM in the embedded SDRAM, Gowin controller IP at 108 MHz and the cache, the 22-bit MMU memory test over 64 KB .. 2 MB, the controller at 108 MHz
+    filesets: [defs_f11_gwsdram_mmu_108, rtl, sdram_gw_soc, constraints]
+    flags: {cpu_f11: true, image_vm3_mmutest: true, sdrc_model: false}
 
   # gwsdram targets end
 

@@ -218,6 +218,28 @@ The targets at 54 MHz use 292.5 degrees (`NANO20K_PLL_PSDA "1101"`, the middle o
 **On the board** (`gwsdram_test_cache_54`: host suite, cache 8 KB of 16-byte lines, 54 MHz): ALL OK (21 spot checks, 1M words sequential at the bottom and the top, stride 8 and 4096; the longest access 61 clocks).
 The vm2 memory test from the SDRAM: `vm2_gwsdram_mem_27` (controller 54 MHz, SoC 27 MHz) and `vm2_gwsdram_mem_54` (the SoC on the controller clock, 54 MHz): `MWVOK` in 4 of 4 runs (`board_console_check.py`); the panel shows
 `memory SDRAM 8 MB, window 64 KB, clock 54 MHz` and `cache 8 KB, 512 lines of 16 bytes, BL 4`. `vm2_gwsdram_mem_108` (the controller at 108 MHz, the SoC at 54 MHz, phase 270 degrees): `MWVOK` 4 of 4, panel `clock 108 MHz`, 0 slow accesses, the longest 44 clocks = 407 ns. The host suite was not run at 108 MHz (spot checks only).
-Not run on the board: the PI targets (`vm2_gwsdram_27`, `vm2_gwsdram_54`, `vm2_gwsdram_108`), the other CPUs.
+
+**All CPUs on the Gowin controller (Tang Nano 20K, 2026-12-19).** Cache 8 KB (512 lines of 16 bytes, BL 4), the bus grant on; the controller clock is the clock the build is constrained to (Fmax is the one of that clock),
+the SoC runs at half of it except `vm2_gwsdram_54`. Board tests: `board_test.sh link` (`board_link_test.py --chunk 32`: echo, warm and power reset, PI digits; the t11 with `--program t11`) for the PI targets,
+`board_console_check.py --expect MWVOK --runs 4` for the memory tests (`panel stats` after it).
+
+| Target | CPU | Controller / SoC (MHz) | Fmax (MHz) | LUT | Test | Result |
+|---|---|---|---|---|---|---|
+| `vm2_gwsdram_27` | vm2 | 54 / 27 | 127.9 | 4081 | link, PI | all checks passed |
+| `vm2_gwsdram_54` | vm2 | 54 / 54 | 56.6 | 4077 | link, PI | all checks passed |
+| `vm2_gwsdram_mem_27` | vm2 | 54 / 27 | - | - | memory test | MWVOK 4/4 |
+| `vm2_gwsdram_mem_54` | vm2 | 54 / 54 | 56.7 | - | memory test | MWVOK 4/4 |
+| `vm2_gwsdram_mem_108` | vm2 | 108 / 54 | 116.6 | - | memory test | MWVOK 4/4, 0 slow, longest 44 clocks |
+| `vm2_gwsdram_108` | vm2 | 108 / 54 | 118.6 | 4043 | link, PI | all checks passed |
+| `vm3_gwsdram_108` | vm3 | 108 / 54 | 108.4 | 5601 | link, PI | all checks passed |
+| `f11_gwsdram_108` | f11 | 108 / 54 | 114.6 | 5270 | link, PI | all checks passed |
+| `vm1_gwsdram_108` | vm1 | 108 / 54 | 119.8 | 3799 | link, PI | all checks passed |
+| `lsi_gwsdram_108` | lsi | 108 / 54 | 114.1 | 3711 | link, PI | all checks passed |
+| `am4_gwsdram_108` | am4 | 108 / 54 | 132.4 | 2957 | link, PI | all checks passed |
+| `t11_gwsdram_108` | t11 | 108 / 54 | 110.4 | 3609 | link, t11 program | all checks passed |
+| `vm3_gwsdram_mmu_108` | vm3 | 108 / 54 | 112.7 | 5657 | 22-bit MMU memory test, 2 MB window | MWVOK 4/4, hit rate 98.8 %, 0 slow, longest 59 clocks |
+| `f11_gwsdram_mmu_108` | f11 | 108 / 54 | 118.3 | 5521 | 22-bit MMU memory test, 2 MB window | MWVOK 4/4, hit rate 98.5 %, 0 slow, longest 43 clocks |
+
+The vm3 build is the tightest (Fmax 108.4 against 108 MHz). Not run: the host suite at 108 MHz (spot checks only), a longer soak, the phase window of the chip clock on another board or temperature.
 
 **Decisions taken** (against the open questions of section 3): the VLNV is `yshestakov:ip:mem_ctrl`; the repository root is the core root; the licence is left as in the file headers (the core file says so, the field was not set to an SPDX id); the alternatives of section 1 were not evaluated, because the controller works.

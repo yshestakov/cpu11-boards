@@ -13,7 +13,8 @@ bitstream with the panel channel. The numbers of LEDs and keys and the CPU/PLL a
     cpu11_panel.py keys MASK                                     set all virtual keys, MASK is a number
     cpu11_panel.py serve [--host 127.0.0.1] [--port 8080]        web server: WebUI at /, WebSocket /ws, JSON /api/state
                          [--static DIR] [--refresh 5]            (index.html of DIR, default tools/panel_web)
-    cpu11_panel.py serve --demo qa7|de0|nano20k                 the same with a simulated board, no hardware needed
+    cpu11_panel.py serve --demo qa7|de0|nano20k|qa7_ddr3        the same with a simulated board, no hardware needed
+    cpu11_panel.py stats [--watch SECONDS] [--interval 1]       the counters of the DDR3 cache (hits, misses, longest access)
 
 The FPGA keeps the virtual presses until they change, also after this script ended. It cannot tell
 which presses are virtual, so the mask of the held keys is kept in the file DIR/ch3.virtual (or --state FILE);
@@ -97,6 +98,9 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("info")
     sub.add_parser("show")
+    st = sub.add_parser("stats")
+    st.add_argument("--watch", type=float, default=0, help="repeat for N seconds and print the rates since the last line")
+    st.add_argument("--interval", type=float, default=1.0)
     w = sub.add_parser("watch")
     w.add_argument("--seconds", type=float, default=0, help="stop after N seconds (default: until interrupted)")
     t = sub.add_parser("tap")
@@ -113,7 +117,7 @@ def main(argv=None):
     sv.add_argument("--port", type=int, default=8080)
     sv.add_argument("--static", help="directory with the WebUI (index.html), default tools/panel_web if present")
     sv.add_argument("--refresh", type=float, default=5.0, help="seconds between two requests for the full state")
-    sv.add_argument("--demo", choices=("qa7", "de0", "nano20k"), help="serve a simulated board instead of the panel channel (to try the WebUI)")
+    sv.add_argument("--demo", choices=("qa7", "de0", "nano20k", "qa7_ddr3"), help="serve a simulated board instead of the panel channel (to try the WebUI)")
     args = ap.parse_args(argv)
 
     labels = None
@@ -180,6 +184,24 @@ def main(argv=None):
         print(describe(state, labels))
     elif args.cmd == "show":
         print(show(state, labels))
+    elif args.cmd == "stats":
+        try:
+            cur = client.read_stats()
+        except TimeoutError as e:
+            print(e, file=sys.stderr)
+            return 1
+        print(pp.stats_text(cur))
+        end = time.time() + args.watch
+        while time.time() < end:
+            t0 = time.time()
+            time.sleep(args.interval)
+            new = client.read_stats()
+            dt = max(time.time() - t0, 1e-3)
+            hits, misses = new["hits"] - cur["hits"], new["misses"] - cur["misses"]
+            rate = "%.1f %%" % (100.0 * hits / (hits + misses)) if hits + misses else "-"
+            print("%6.0f accesses/s, hit rate %s, %d misses/s, %d write-backs/s, longest access %d ns, %d slow" % (
+                (hits + misses) / dt, rate, misses / dt, (new["evictions"] - cur["evictions"]) / dt, new["lat_max"] * pp.UI_CLK_NS, new["slow"]))
+            cur = new
     elif args.cmd == "watch":
         end = time.time() + args.seconds if args.seconds else None
         last = None

@@ -120,12 +120,14 @@ reserved control bytes are ignored.
 | `0x81` (op 0, arg 1) | host to FPGA | report INFO (the bytes below, in the order of the opcodes: LEDs, keys, CPU, PLL, board, then the clock record and the memory record) |
 | op 1, arg n | FPGA to host | number of LEDs, 0..15 |
 | op 2, arg n | FPGA to host | number of keys, 0..15 |
-| op 3 | | reserved (display) |
+| op 3, arg n | FPGA to host | a **nibble of the statistics record** (only between its start and end marker, ignored elsewhere); otherwise reserved (display) |
 | op 4, arg n | FPGA to host | CPU ID: 1 vm1, 2 vm2, 3 vm3, 4 lsi, 5 t11, 6 f11, 7 am4; not sent if 0 |
 | op 5, arg n | FPGA to host | system clock `(MHz - 50) / 5`, 50..125 MHz, **rounded down to 5 MHz**; not sent below 50 MHz (kept for hosts that do not know op 7) |
 | op 6, arg n | FPGA to host | board ID: 1 `qa7`, 2 `de0`, 3 `nano20k`; not sent if 0 |
 | op 7, arg 0xA, 0..9, 0xB | FPGA to host | **clock record**: `0xFA`, five bytes `0xF0 \| d`, `0xFB`; see below; not sent if the clock is 0 |
 | op 7, arg 0xC, 0..9, 0xD | FPGA to host | **memory record**: `0xFC`, five bytes `0xF0 \| d`, `0xFD`; see below; not sent if the memory type is 0 |
+| op 7, arg 0xE, 0xF | FPGA to host | start and end of the **statistics record** (`0xFE`, the type and the nibbles as op 3 bytes, `0xFF`); sent only on request, see below |
+| `0x82` (op 0, arg 2) | host to FPGA | report the statistics record (ignored by a bitstream that has none) |
 
 The limit of 15 signals per class comes from the 4-bit argument that carries the count.
 
@@ -148,6 +150,18 @@ A board with an SDR SDRAM sets type 2 and its size the same way (see [mem_ctrl.m
 `block RAM 16 KB` when the window is all of the memory), `pp.memory_record(...)` builds one, the WebSocket `info` has `memory`, `memory_bytes` and `window_bytes` (`null` for a bitstream that does not send the record), the WebUI shows a badge.
 Bitstreams built before this record was added do not send it: `cpu11_panel.py info` says `memory not reported`.
 
+**The statistics record (op 0 arg 2 to ask, op 7 markers 0xE and 0xF, nibbles in op 3).** Counters that change all the time are not sent on their own: the host asks (`0x82`) and gets one record,
+`0xFE`, the **type** and the **nibbles** (each a byte `0xB0 | n`, hex, the most significant first), `0xFF`. The values are captured in one clock at the request, so the fields belong together.
+Type 1, **the cache counters of `wb_ddr3`**, 36 nibbles = hits, misses, evictions (write-backs of a dirty line), slow accesses (32 bit each) and the longest access (16 bit), in this order;
+the latency is counted in clocks of the DDR3 interface (`ui_clk`, 10 ns at 100 MHz) from the capture of a request to the acknowledge, and `slow` counts the accesses over `SLOW_THR` (62) clocks, see [ddr3.md](ddr3.md).
+The counters run from the configuration of the FPGA to the next, they are not cleared by a CPU reset (the host computes differences; the longest access is a maximum since the configuration).
+The record has 39 bytes, so a channel FIFO of `wb_uart_mux` (64 bytes, the rest is dropped) would overflow if it came together with INFO and a report of everything: the bytes of the record are **paced at the link rate**
+(`STAT_GAP`, set by `wb_soc` to the time of one byte of the link as `wb_dbg` does). `wb_panel` has the parameters `STAT_TYPE` (0 - none), `STAT_NIBBLES`, `STAT_GAP` and the input `stat_i` (256 bits, the lowest `4 * STAT_NIBBLES` are used);
+`wb_soc` has `PANEL_STAT_TYPE`, `PANEL_STAT_NIBBLES` and the input `panel_stat_i`, which the QA7 top connects to `{cnt_hit, cnt_miss, cnt_evict, cnt_slow, lat_max}` when the DDR3 is the RAM (the other boards tie it to 0).
+An old host sees only op 3 bytes and op 7 bytes with the arguments 0xE and 0xF, which it ignores. The host: `PanelClient.read_stats()` asks and waits, `PanelState.stats` (a dict `hits, misses, evictions, slow, lat_max`), `pp.stats_text()`;
+`cpu11_panel.py stats [--watch SECONDS] [--interval 1]` prints it (and the rates between the lines with `--watch`); `serve` asks three times at the start whether there is a record and then every second, the WebSocket
+message has `"stats"` (the dict or `null`) and `"stats_text"`, and the WebUI shows a line under the badges. `serve --demo qa7_ddr3` simulates a board with the DDR3 and running counters.
+
 Example: LED10 is bit 2 of nibble 2, a frame `0x20 | v` with `v` bit 2 set, so `0x24`. A virtual press of key 4 is
 nibble 1, value 1: `0x51`. A byte equal to the multiplexer escape (0x10) is escaped by `wb_uart_mux` and is
 transparent here.
@@ -160,6 +174,7 @@ transparent here.
 tools/cpu11_panel.py info            # board qa7, CPU f11, system clock 100 MHz, 15 LEDs, 10 keys
                                      # memory DDR3 256 MB, window 2 MB
 tools/cpu11_panel.py show            # LEDs and keys, MSB first, * = lit / pressed
+tools/cpu11_panel.py stats           # DDR3 cache counters: cache: 1000 hits, 50 misses (hit rate 95.2 %), 20 write-backs, longest access 57 clocks = 570 ns, 0 slow
 tools/cpu11_panel.py watch           # follow the changes
 tools/cpu11_panel.py tap 2 --ms 200  # press key 2 for 200 ms
 tools/cpu11_panel.py hold 3          # press and keep; release 3 / release all

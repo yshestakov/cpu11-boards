@@ -227,6 +227,80 @@ class CodecTest(unittest.TestCase):
         s.feed(pp.memory_record(3, 18, 11)[1:-1])                                     # digits only, no clock record open: ignored
         self.assertEqual((s.pll_mhz, s.mem_type), (95, None))
 
+    def test_stats_record(self):
+        s = pp.PanelState()
+        self.assertIsNone(s.stats)
+        want = {"hits": 1000, "misses": 50, "evictions": 20, "slow": 0, "lat_max": 57}
+        rec = pp.stats_record(want)
+        self.assertEqual(len(rec), 39)                                               # start, type, 36 nibbles, end
+        self.assertEqual(rec[:2], bytes([0xFE, 0xB1]))
+        self.assertEqual(rec[-1], 0xFF)
+        ev = s.feed(rec)
+        self.assertEqual(ev, [("stats", want)])
+        self.assertEqual((s.stats, s.stats_seq), (want, 1))
+        s.feed(rec)
+        self.assertEqual(s.stats_seq, 2)                                             # every record is an event, the counters run
+        big = {"hits": 0xFFFFFFFF, "misses": 0x80000000, "evictions": 1, "slow": 0x12345678, "lat_max": 0xFFFF}
+        s.feed(pp.stats_record(big))
+        self.assertEqual(s.stats, big)
+        self.assertEqual(pp.cmd_report_stats(), bytes([0x82]))
+
+    def test_stats_record_pieces_and_neighbours(self):
+        s = pp.PanelState()
+        want = {"hits": 7, "misses": 3, "evictions": 1, "slow": 0, "lat_max": 12}
+        rec = pp.clock_record(95) + pp.memory_record(3, 18, 11) + pp.stats_record(want) + bytes([0x24])
+        for i in range(0, len(rec), 3):                                              # split over several reads
+            s.feed(rec[i:i + 3])
+        self.assertEqual((s.stats, s.pll_mhz, s.mem_type), (want, 95, 3))
+        s.feed(bytes([0x24]) + pp.stats_record(want)[:10] + bytes([0x23]) + pp.stats_record(want)[10:])      # a data byte inside is a data byte
+        self.assertEqual(s.stats_seq, 2)
+
+    def test_damaged_stats_record_is_dropped(self):
+        s = pp.PanelState()
+        want = {"hits": 7, "misses": 3, "evictions": 1, "slow": 0, "lat_max": 12}
+        rec = pp.stats_record(want)
+        s.feed(rec)
+        for bad in (rec[:5] + rec[6:],                                               # a nibble lost
+                    rec[:5] + bytes([0xB0]) + rec[5:],                               # one too many
+                    bytes([0xFE, 0xB2]) + rec[2:],                                   # another type
+                    rec[:-1],                                                        # no end
+                    rec[1:]):                                                        # no start
+            s.feed(bad)
+        self.assertEqual((s.stats, s.stats_seq), (want, 1))
+        s.feed(rec[:-1] + pp.clock_record(50) + rec[-1:])                            # a clock record starting inside discards it
+        self.assertEqual(s.stats_seq, 1)
+        s.feed(bytes([0xB1, 0xB2]))                                                  # nibbles outside a record are ignored
+        s.feed(rec)
+        self.assertEqual(s.stats_seq, 2)
+
+    def test_stats_text(self):
+        t = pp.stats_text({"hits": 970, "misses": 30, "evictions": 10, "slow": 2, "lat_max": 57})
+        self.assertEqual(t, "cache: 970 hits, 30 misses (hit rate 97.0 %), 10 write-backs, longest access 57 clocks = 570 ns, 2 slow")
+        self.assertIn("hit rate -", pp.stats_text({"hits": 0, "misses": 0, "evictions": 0, "slow": 0, "lat_max": 0}))
+
+    def test_client_read_stats(self):
+        import socket
+        import panel_demo
+        for stats in (True, False):
+            a, b = socket.socketpair()
+            panel = panel_demo.DemoPanel(b.fileno(), 8, 6, 6, 100, 1, animate=False, mem=(3, 18, 11), stats=stats)
+            try:
+                c = pp.PanelClient(a.fileno())
+                c.connect()
+                self.assertEqual(c.state.mem_text, "DDR3 256 MB, window 2 MB")
+                if stats:
+                    panel.stats["hits"] = 123
+                    self.assertEqual(c.read_stats()["hits"], 123)
+                else:                                                                # a bitstream without statistics ignores the request
+                    with self.assertRaises(TimeoutError):
+                        c.read_stats(timeout=0.3, retries=2)
+            finally:
+                panel.stop = True
+                for t in panel.threads:                                              # a thread that still runs would answer on a reused fd
+                    t.join(2)
+                a.close()
+                b.close()
+
     def test_board_names(self):
         self.assertEqual((pp.BOARD_NAMES[1], pp.BOARD_NAMES[2], pp.BOARD_NAMES[3]), ("qa7", "de0", "nano20k"))
 

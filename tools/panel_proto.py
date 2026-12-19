@@ -13,6 +13,10 @@ Every byte of the protocol is self-contained, so a lost byte damages one nibble 
                       Op 7 also carries the memory record: 0xFC, five bytes 0xF0|d, 0xFD; the digits are t, mm, ww:
                       the memory type (1 block RAM, 2 SDRAM, 3 DDR3), log2 of the size of the memory in KB and
                       log2 of the size of the window of the CPU in KB (16 KB is 04, 256 MB is 18).
+        host -> FPGA  op 0, arg 2: report the statistics record (a bitstream without statistics ignores it)
+        FPGA -> host  the statistics record: 0xFE, the type (op 3, arg = a nibble), the nibbles of the data (op 3), 0xFF. Type 1, the
+                      cache counters of wb_ddr3: 36 nibbles, hits, misses, evictions, slow accesses (32 bit each, hex, the most
+                      significant nibble first) and the longest access in clocks of the DDR3 interface (16 bit).
 
 The host needs no per-board constants: it asks for INFO and learns the numbers of LEDs and keys.
 The module has the codec (`PanelState.feed`, `cmd_*`) and `PanelClient`, which works on any file
@@ -25,6 +29,9 @@ import time
 CPU_NAMES = {1: "vm1", 2: "vm2", 3: "vm3", 4: "lsi", 5: "t11", 6: "f11", 7: "am4"}
 BOARD_NAMES = {1: "qa7", 2: "de0", 3: "nano20k"}
 MEM_TYPES = {1: "block RAM", 2: "SDRAM", 3: "DDR3"}
+STAT_DDR3_CACHE = 1
+STAT_NIBBLES = {STAT_DDR3_CACHE: 36}               # the size of the records the host knows, in nibbles after the type
+UI_CLK_NS = 10                                     # the clock of the DDR3 interface (wb_ddr3) that lat_max counts, 100 MHz
 OP_COUNT_LED, OP_COUNT_KEY, OP_DISPLAY, OP_CPU, OP_PLL, OP_BOARD, OP_CLOCK = 1, 2, 3, 4, 5, 6, 7
 
 
@@ -67,6 +74,24 @@ def cmd_report_all():
     return bytes([0x80])
 
 
+def cmd_report_stats():
+    return bytes([0x82])
+
+
+def stats_record(stats):
+    """The bytes of a statistics record of type 1 (for tests and the demo): `stats` has hits, misses, evictions, slow, lat_max."""
+    digits = "%08x%08x%08x%08x%04x" % (stats["hits"], stats["misses"], stats["evictions"], stats["slow"], stats["lat_max"])
+    return bytes([0xFE, 0xB0 | STAT_DDR3_CACHE] + [0xB0 | int(c, 16) for c in digits] + [0xFF])
+
+
+def stats_text(stats):
+    """One line about the counters of the cache: the hit rate and the longest access."""
+    total = stats["hits"] + stats["misses"]
+    rate = "%.1f %%" % (100.0 * stats["hits"] / total) if total else "-"
+    return "cache: %d hits, %d misses (hit rate %s), %d write-backs, longest access %d clocks = %d ns, %d slow" % (
+        stats["hits"], stats["misses"], rate, stats["evictions"], stats["lat_max"], stats["lat_max"] * UI_CLK_NS, stats["slow"])
+
+
 def cmd_report_info():
     return bytes([0x81])
 
@@ -94,6 +119,9 @@ class PanelState:
         self.clock_10khz = None     # from the clock record (op 7), exact
         self._rec = None            # digits of a record being received (the clock record or the memory record)
         self._rec_kind = None       # "clock" or "mem"
+        self._srec = None           # nibbles of a statistics record being received (the first is the type)
+        self.stats = None           # the last statistics record of type 1: hits, misses, evictions, slow, lat_max
+        self.stats_seq = 0          # counts the records received
         self.mem_type = None        # from the memory record (op 7): 1 block RAM, 2 SDRAM, 3 DDR3
         self.mem_log2_kb = None     #   log2 of the size of the memory in KB
         self.win_log2_kb = None     #   log2 of the size of the window of the CPU in KB
@@ -110,8 +138,22 @@ class PanelState:
             self.bytes_seen += 1
             if b & 0x80:
                 op, arg = (b >> 4) & 7, b & 0xF
+                if op == OP_DISPLAY:                          # a nibble of the statistics record, ignored outside it
+                    if self._srec is not None:
+                        self._srec.append(arg)
+                    continue
                 if op == OP_CLOCK:
-                    if arg in (0xA, 0xC):
+                    if arg == 0xE:
+                        self._srec, self._rec, self._rec_kind = [], None, None
+                    elif arg == 0xF:
+                        srec, self._srec = self._srec, None
+                        stats = self._parse_stats(srec)
+                        if stats is not None:
+                            self.stats = stats
+                            self.stats_seq += 1
+                            events.append(("stats", stats))
+                    elif arg in (0xA, 0xC):
+                        self._srec = None
                         self._rec, self._rec_kind = [], ("clock" if arg == 0xA else "mem")      # a start discards a record that is open
                     elif arg in (0xB, 0xD):
                         rec, kind, self._rec, self._rec_kind = self._rec, self._rec_kind, None, None
@@ -152,6 +194,14 @@ class PanelState:
                     arr[nib] = val
                     events.append((kind, nib, val))
         return events
+
+    @staticmethod
+    def _parse_stats(nibbles):
+        """The counters of a record of type 1, None if the record is damaged or of another type."""
+        if not nibbles or nibbles[0] != STAT_DDR3_CACHE or len(nibbles) != 1 + STAT_NIBBLES[STAT_DDR3_CACHE]:
+            return None
+        field = lambda a, b: int("".join("%x" % n for n in nibbles[1 + a:1 + b]), 16)
+        return {"hits": field(0, 8), "misses": field(8, 16), "evictions": field(16, 24), "slow": field(24, 32), "lat_max": field(32, 36)}
 
     # -- views --------------------------------------------------------------------------------
     @property
@@ -285,6 +335,18 @@ class PanelClient:
                 return self.state
         raise TimeoutError("no answer from the panel (is cpu11_mux.py running with --channels 4 and "
                            "does the FPGA have a panel channel?)")
+
+    def read_stats(self, timeout=1.5, retries=3):
+        """Ask for the statistics record and return its counters (a dict); TimeoutError if the bitstream does not send one."""
+        seq = self.state.stats_seq
+        for _ in range(retries):
+            self.send(cmd_report_stats())
+            end = time.time() + timeout / retries
+            while time.time() < end and self.state.stats_seq == seq:
+                self.pump(0.05)
+            if self.state.stats_seq != seq:
+                return self.state.stats
+        raise TimeoutError("no statistics record (this bitstream has no statistics, or the memory is not the DDR3)")
 
     def set_virtual(self, mask):
         self.virtual = mask & 0xFFFF

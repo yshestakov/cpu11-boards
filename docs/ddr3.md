@@ -255,6 +255,22 @@ Result: the memory test prints **`MWVOK` on 4 runs of 4** (simulated in the t11 
 through the console) passes **5 runs of 5**, each with two CPU restarts. (Run it with `--program t11`: the default expects the PI banner.) There is no PI program for the t11, so no speed comparison with block RAM was made.
 Build WNS +0.906 ns, WHS +0.008 ns.
 
+## The counters on the panel
+
+The counters of the bridge (`cnt_hit`, `cnt_miss`, `cnt_evict`, `cnt_slow`, `lat_max`) are readable while a CPU runs from the DDR3, over the panel channel of the link: `tools/cpu11_panel.py stats [--watch N]`, the WebUI line, the WebSocket
+message; the protocol is the statistics record of [panel.md](panel.md). The counters run from the configuration of the FPGA (a CPU reset does not clear them), so take differences. `lat_max` is in clocks of `ui_clk` (10 ns) and is a maximum since the configuration.
+
+Measured on the board (the bitstreams with the statistics record, 2026-12-19):
+
+| Program | Per run | Longest access |
+|---------|---------|----------------|
+| `f11_ddr3`, the PI test program at 100 MHz | 9.74 M accesses/s, 0 misses, 0 write-backs (image, stack and data all stay in the 32 KB preloaded cache), 0 slow | 2 clocks = 20 ns |
+| `f11_ddr3_mmu`, the MMU memory test (about 2 MB written and verified), 1.43 s | **261,154 misses, 129,908 write-backs**, 17.15 M hits (99.4 % hit rate), 0 slow | 51 clocks = 510 ns |
+| `vm3_ddr3_mmu`, the same test at 50 MHz, 1.80 s | **261,217 misses, 129,908 write-backs**, 17.7 M hits, 0 slow | 50 clocks = 500 ns |
+
+The numbers are what the test must produce: about 2 misses per 16-byte line (the write pass allocates the line, the verify pass reads it back after it was evicted) and one write-back per line of the 2 MB (129,908 lines); the two runs measured of each
+target gave identical misses and write-backs. The longest access of a CPU run (510 ns, 51 clocks) is a little below the 57 clocks the host memory tester saw (the refresh and the back-to-back misses of that test), and below the 64-clock bus timer of the f11 at 100 MHz.
+
 ## Milestones
 
 | | Content | State |
@@ -262,7 +278,7 @@ Build WNS +0.906 ns, WHS +0.008 ns.
 | M0 | MIG regenerated for Vivado 2023.2 from the QMTech configuration; the MIG example design simulated in xsim (calibration, `TEST PASSED`) | **done in simulation**; the QMTech example **on the board** is not done |
 | M1 | the bridge and its simulation against the real MIG, DDR3 model | **done** (this document) |
 | M2 | a board target without a CPU: MIG + bridge + a host master on the link (`wb_hostmem`, not the `wb_dbg` window), the 200 MHz MMCM, throughput and the memory test | **done on the board** |
-| M3 | the vm3 with 2 MB through the bridge: `wb_soc` memory port, SoC clock `ui_clk` / 2, the reset held until the calibration, PI time against the block RAM, the MMU memory test | **done on the board** (cache counters on the panel and a window up to 4 MB: not done) |
+| M3 | the vm3 with 2 MB through the bridge: `wb_soc` memory port, SoC clock `ui_clk` / 2, the reset held until the calibration, PI time against the block RAM, the MMU memory test | **done on the board** (a window up to 4 MB: not done; the cache counters on the panel: done, see "The counters on the panel") |
 | M4 | the f11 (done on the board, with the bus timer caveat above), the vm2, the am4, the lsi, the vm1 and the t11 (done at 50 MHz) | **all seven CPUs done** |
 
 ## Open points

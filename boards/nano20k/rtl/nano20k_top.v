@@ -259,6 +259,7 @@ wb_soc #(
 
    .panel_xleds_i(xleds),
    .panel_keys_i(keys_b),
+   .panel_stat_i(256'd0),
    .panel_keys_o(keys_eff),
 
    .tty_end(tty_end),

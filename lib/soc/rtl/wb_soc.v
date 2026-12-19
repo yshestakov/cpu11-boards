@@ -66,7 +66,9 @@ module wb_soc #(
    parameter MEM_EXT      = 0,           // 1 - the RAM is outside (mem_* port, e.g. wb_ddr3), wb_mem is not instantiated
    parameter PANEL_DEBUG  = 0,           // PANEL: 1 - 7 more LEDs after the others show the state of the console UART (needs 8 + PANEL_XLEDS + 7 <= 15)
    parameter MEM_TYPE     = 0,           // PANEL: kind of the RAM for the memory record: 1 block RAM, 2 SDRAM, 3 DDR3; 0 - block RAM, or unknown if MEM_EXT = 1
-   parameter MEM_KB_LOG2  = 0            // PANEL: log2 of the size of the RAM in KB (DDR3 256 MB: 18); 0 - the window, 2**(MEM_AW + 1) bytes
+   parameter MEM_KB_LOG2  = 0,           // PANEL: log2 of the size of the RAM in KB (DDR3 256 MB: 18); 0 - the window, 2**(MEM_AW + 1) bytes
+   parameter PANEL_STAT_TYPE    = 0,     // PANEL: type of the statistics record (wb_panel STAT_TYPE; 1 - the counters of wb_ddr3), 0 - none
+   parameter PANEL_STAT_NIBBLES = 0      // PANEL: its size in nibbles (36 for the type 1)
 )(
    input          osc_clk,             // external oscillator clock
    input          sys_clk_p,           // system clock positive phase
@@ -116,6 +118,7 @@ module wb_soc #(
    output  [23:0] mux_tx_drops_o,
                                        // keys of the panel: physical in (1 = pressed), effective out (physical OR
                                        // virtual presses of the host); without PANEL the output is the input
+   input  [255:0] panel_stat_i,        // PANEL: the statistics of the board (the lowest 4 * PANEL_STAT_NIBBLES bits), unused if PANEL_STAT_TYPE = 0
    input  [3:0]   panel_xleds_i,       // PANEL: LEDs of the board that are not in `leds` (the lowest PANEL_XLEDS bits are used)
    input  [PANEL_KEYS-1:0] panel_keys_i,
    output [PANEL_KEYS-1:0] panel_keys_o,
@@ -496,10 +499,12 @@ begin : g_mux
          .BOARD_ID(PANEL_BOARD_ID),
          .MEM_TYPE((MEM_TYPE != 0) ? MEM_TYPE : (MEM_EXT ? 0 : 1)),
          .MEM_KB_LOG2((MEM_KB_LOG2 != 0) ? MEM_KB_LOG2 : (MEM_AW - 9)), .WIN_KB_LOG2(MEM_AW - 9),
+         .STAT_TYPE(PANEL_STAT_TYPE), .STAT_NIBBLES(PANEL_STAT_NIBBLES),
+         .STAT_GAP(MUX ? (SYSCLK / LINK_BAUD) * 10 + 10 : 0),
          .GAP_CLKS(SYSCLK / 1000), .REFRESH_CLKS(SYSCLK * 2)
       ) panel (
          .clk(wb_clk), .rst(mux_rst),
-         .out_i(panel_dbg_leds[PANEL_LEDS-1:0]), .in_i(panel_keys_i), .in_o(panel_keys_o),
+         .out_i(panel_dbg_leds[PANEL_LEDS-1:0]), .in_i(panel_keys_i), .in_o(panel_keys_o), .stat_i(panel_stat_i),
          .rx_data_i(mx_rx_data[31:24]), .rx_valid_i(mx_rx_valid[3]), .rx_ready_o(mx_rx_ready[3]),
          .tx_data_o(mx_tx_data[31:24]), .tx_valid_o(mx_tx_valid[3]), .tx_ready_i(mx_tx_ready[3])
       );

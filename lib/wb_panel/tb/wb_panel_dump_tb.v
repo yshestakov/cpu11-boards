@@ -23,7 +23,7 @@ wire             tx_valid;
 
 wb_panel #(.N_OUT(N_OUT), .N_IN(N_IN), .CPU_ID(5), .PLL_MHZ(105), .BOARD_ID(1), .GAP_CLKS(30), .REFRESH_CLKS(0)) dut
 (
-   .clk(clk), .rst(rst), .out_i(out_i), .in_i(in_i), .in_o(in_o),
+   .clk(clk), .rst(rst), .out_i(out_i), .in_i(in_i), .in_o(in_o), .stat_i(256'd0),
    .rx_data_i(rx_data), .rx_valid_i(rx_valid), .rx_ready_o(),
    .tx_data_o(tx_data), .tx_valid_o(tx_valid), .tx_ready_i(1'b1)
 );

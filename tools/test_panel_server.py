@@ -288,6 +288,47 @@ class CommandLineTest(unittest.IsolatedAsyncioTestCase):
 
 
 @unittest.skipUnless(HAVE_AIOHTTP, "aiohttp is not installed")
+class StatsServerTest(unittest.IsolatedAsyncioTestCase):
+    """The counters of the DDR3 cache: the server asks for the record, repeats the request and passes it on; a board without them stays quiet."""
+
+    async def start(self, stats):
+        import panel_demo
+        self.panel, fd = panel_demo.DemoPanel.create("qa7_ddr3" if stats else "qa7", animate=False)
+        self.server = panel_server.PanelServer(fd, refresh=0.4, answer_timeout=1.0)
+        self.server.stats_interval = 0.3
+        port = await self.server.start("127.0.0.1", 0)
+        self.session = aiohttp.ClientSession()
+        self.ws = await self.session.ws_connect("http://127.0.0.1:%d/ws" % port)
+
+    async def asyncTearDown(self):
+        await self.session.close()
+        await self.server.stop()
+        self.panel.stop = True
+        for t in self.panel.threads:
+            t.join(2)
+
+    async def test_the_record_is_passed_on_and_repeated(self):
+        await self.start(True)
+        st = await until(self.ws, lambda m: m["type"] == "state" and m.get("stats"), timeout=5.0)
+        self.assertEqual(st["info"]["memory"], "DDR3")
+        self.assertEqual(st["stats"].keys(), {"hits", "misses", "evictions", "slow", "lat_max"})
+        self.assertIn("hit rate", st["stats_text"])
+        self.panel.stats["hits"] += 5000000                       # the counters run: a later message has the new value
+        first = st["stats"]["hits"]
+        st2 = await until(self.ws, lambda m: m["type"] == "state" and m.get("stats") and m["stats"]["hits"] >= first + 5000000, timeout=5.0)
+        self.assertGreater(st2["stats"]["hits"], first)
+
+    async def test_a_board_without_counters_reports_none(self):
+        await self.start(False)
+        st = await until(self.ws, lambda m: m["type"] == "state" and m["link"] and m["leds"] and None not in m["leds"] + m["keys"], timeout=5.0)
+        self.assertIsNone(st["stats"])
+        self.assertIsNone(st["stats_text"])
+        await asyncio.sleep(2.5)                                  # the probes are over, the board never answered
+        self.assertGreaterEqual(self.server.stats_probes, 1)
+        self.assertEqual(self.server.state.stats_seq, 0)
+
+
+@unittest.skipUnless(HAVE_AIOHTTP, "aiohttp is not installed")
 class BusyPortTest(unittest.TestCase):
     def test_a_busy_port_gives_a_message_not_a_traceback(self):
         import subprocess

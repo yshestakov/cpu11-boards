@@ -17,12 +17,14 @@ BOARDS = {
     "qa7": dict(n_leds=8, n_keys=6, cpu=2, pll=95, board=1, mem=(1, 4, 4)),          # (type, log2 of the memory in KB, log2 of the window)
     "de0": dict(n_leds=10, n_keys=13, cpu=3, pll=100, board=2, mem=(1, 5, 5)),
     "nano20k": dict(n_leds=8, n_keys=5, cpu=2, pll=60.75, board=3, mem=(1, 4, 4)),
+    "qa7_ddr3": dict(n_leds=8, n_keys=6, cpu=6, pll=100, board=1, mem=(3, 18, 11), stats=True),     # the QA7 with the DDR3: the counters run
 }
 
 
 class DemoPanel:
-    def __init__(self, fd, n_leds, n_keys, cpu, pll, board, name="demo", animate=True, mem=None):
+    def __init__(self, fd, n_leds, n_keys, cpu, pll, board, name="demo", animate=True, mem=None, stats=False):
         self.fd, self.n_leds, self.n_keys, self.cpu, self.pll, self.board = fd, n_leds, n_keys, cpu, pll, board
+        self.stats = {"hits": 0, "misses": 0, "evictions": 0, "slow": 0, "lat_max": 0} if stats else None    # the cache counters (type 1), run in blink()
         self.mem = mem                                             # None, or (type, log2 of the memory in KB, log2 of the window in KB)
         self.name = name
         self.leds = 0
@@ -100,6 +102,8 @@ class DemoPanel:
                             self.report_all()
                         elif b == 0x81:
                             self.info()
+                        elif b == 0x82 and self.stats is not None:
+                            self.emit(pp.stats_record(self.stats))
                     elif b & 0x40:
                         nib = (b >> 4) & 3
                         if 4 * nib < self.n_keys:
@@ -115,6 +119,12 @@ class DemoPanel:
         while not self.stop:
             time.sleep(0.4)
             step += 1
+            if self.stats is not None:                             # about 2.4 M accesses per second, 3 % of them miss
+                with self.lock:
+                    self.stats["hits"] += 2328000
+                    self.stats["misses"] += 72000
+                    self.stats["evictions"] += 30000
+                    self.stats["lat_max"] = max(self.stats["lat_max"], 30 + (step * 7) % 28)
             if self.name == "qa7":
                 resetting = bool(self.effective() & 0b100001)
                 mask = 0b00000001                                  # timer enable

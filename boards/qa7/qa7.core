@@ -24,6 +24,21 @@ filesets:
       - syn/qa7.xdc: {file_type: xdc}
       - syn/impl_strategy.tcl: {file_type: tclSource}
 
+  # the DDR3 as the RAM of the SoC (QA7_DDR3): the MIG and the cache bridge, see docs/ddr3.md
+  ddr3:
+    files:
+      - ddr3/rtl/wb_ddr3_mig.v
+      - ddr3/rtl/qa7_ui_pll.v
+    file_type: verilogSource
+    depend: ["yshestakov:wb:wb_ddr3"]
+
+  # the MIG IP is created in the project by a Tcl file; its configuration file is copied next to it
+  ddr3_ip:
+    files:
+      - ddr3/qa7_ddr3_mig.prj: {file_type: user, copyto: qa7_ddr3_mig.prj}
+      - ddr3/mig_ip.tcl: {file_type: tclSource}
+      - ddr3/mem128.tcl: {file_type: tclSource}
+
   # the 100 MHz target needs another implementation strategy
   constraints_100:
     files:
@@ -226,6 +241,137 @@ targets:
     flags: {cpu_vm1: true, image_dbg_demo_vm1: true}
     parameters: [WB_SOC_CPU=cpu_adapt_vm1, QA7_CPU_ID=1, QA7_PLL=qa7_pll100, CONFIG_PLL_100=true, QA7_SYS_CLOCK=100000000, QA7_LINK_BAUD=925000, QA7_CPU_REGS=1, QA7_DEBUG=1]
 
+  # vm3 with the DDR3 as its RAM (M3 of docs/ddr3.md): a 2 MB RAM window (QA7_MEM_AW 20) behind the cache bridge, the test image is preloaded into
+  # the 32 KB cache; the SoC runs at 50 MHz made from ui_clk (100 MHz) of the MIG, the CPU waits for the calibration of the DDR3.
+  # 50 MHz / 925000 = 54.05, divisor 54, 925926 baud (+0.1 %)
+  vm3_ddr3:
+    <<: *default
+    description: VM3 SoC at 50 MHz with a 2 MB RAM in the DDR3, console over the multiplexed link
+    filesets: [rtl, ddr3, ddr3_ip, constraints]
+    flags: {cpu_vm3: true, image_vm3: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm3, QA7_CPU_ID=3, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=50000000, QA7_LINK_BAUD=925000, QA7_MEM_AW=20, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=1, QA7_DDR3_CACHE_AW=11, QA7_DDR3_IMG_LINES=2048]
+
+  # the same with the MMU test of the vm3 (lib/soc/tst/vm3_mmutest.s): 22-bit mapping, a window slides over the physical memory 64 KB .. 2 MB (the
+  # DDR3), a pattern is written and verified; the console prints M W V and OK (or ERR and the first bad window), then @
+  vm3_ddr3_mmu:
+    <<: *default
+    description: VM3 SoC at 50 MHz with a 2 MB RAM in the DDR3, runs the MMU / memory test
+    filesets: [rtl, ddr3, ddr3_ip, constraints]
+    flags: {cpu_vm3: true, image_vm3_mmutest: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm3, QA7_CPU_ID=3, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=50000000, QA7_LINK_BAUD=925000, QA7_MEM_AW=20, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=1, QA7_DDR3_CACHE_AW=11, QA7_DDR3_IMG_LINES=2048]
+
+  # f11 with the DDR3 as its RAM (M4 of docs/ddr3.md): the SoC clock is ui_clk itself (100 MHz, the clock of f11_mux), so the bridge acknowledges
+  # for one clock; a 2 MB RAM window, the test image preloaded. 100 MHz / 925000 = 108.1, divisor 108, 925926 baud (+0.47 %)
+  f11_ddr3:
+    <<: *default
+    description: F11 SoC at 100 MHz with a 2 MB RAM in the DDR3, console over the multiplexed link
+    filesets: [rtl, ddr3, ddr3_ip, constraints]
+    flags: {cpu_f11: true, image_f11: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_f11, QA7_CPU_ID=6, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=100000000, QA7_DDR3_DIV=8, QA7_DDR3_ACK_HOLD=1, QA7_LINK_BAUD=925000, QA7_MEM_AW=20, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=0, QA7_DDR3_CACHE_AW=11, QA7_DDR3_IMG_LINES=2048, 'F11_FILE_MICROM_000="000.rom"', 'F11_FILE_MICROM_001="001.rom"', 'F11_FILE_MICROM_002="002.rom"']
+
+  # the MMU memory test (lib/soc/tst/vm3_mmutest.s) on the f11: the F-11 has the same 22-bit MMU registers (SR3 bit 4)
+  f11_ddr3_mmu:
+    <<: *default
+    description: F11 SoC at 100 MHz with a 2 MB RAM in the DDR3, runs the MMU / memory test
+    filesets: [rtl, ddr3, ddr3_ip, constraints]
+    flags: {cpu_f11: true, image_vm3_mmutest: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_f11, QA7_CPU_ID=6, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=100000000, QA7_DDR3_DIV=8, QA7_DDR3_ACK_HOLD=1, QA7_LINK_BAUD=925000, QA7_MEM_AW=20, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=0, QA7_DDR3_CACHE_AW=11, QA7_DDR3_IMG_LINES=2048, 'F11_FILE_MICROM_000="000.rom"', 'F11_FILE_MICROM_001="001.rom"', 'F11_FILE_MICROM_002="002.rom"']
+
+  # the same at half the clock (the SoC at 50 MHz): the f11 takes a bus error when a bus cycle lasts over 64 of its clocks (640 ns at 100 MHz, 1.28 us at 50 MHz),
+  # the DDR3 access can come close to the first (docs/ddr3.md, M4); this target has twice the margin
+  f11_ddr3_mmu_50:
+    <<: *default
+    description: F11 SoC at 50 MHz with a 2 MB RAM in the DDR3, runs the MMU / memory test
+    filesets: [rtl, ddr3, ddr3_ip, constraints]
+    flags: {cpu_f11: true, image_vm3_mmutest: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_f11, QA7_CPU_ID=6, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=50000000, QA7_DDR3_DIV=16, QA7_DDR3_ACK_HOLD=2, QA7_LINK_BAUD=925000, QA7_MEM_AW=20, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=0, QA7_DDR3_CACHE_AW=11, QA7_DDR3_IMG_LINES=2048, 'F11_FILE_MICROM_000="000.rom"', 'F11_FILE_MICROM_001="001.rom"', 'F11_FILE_MICROM_002="002.rom"']
+
+  # vm2 with the DDR3 as its RAM (M4 of docs/ddr3.md). The vm2 has no MMU (56 KB of RAM at most) and its bus timer allows 51 clocks (510 ns at 100 MHz,
+  # less than the longest access of the bridge, 570 ns), so the SoC runs at 50 MHz = ui_clk / 2 (1.02 us); the image of the vm2 is 16 KB (1024 lines),
+  # the window 64 KB (QA7_MEM_AW 15, the part above 56 KB is hidden by the I/O page). 50 MHz / 925000 = 54.05, divisor 54, 925926 baud (+0.1 %)
+  vm2_ddr3:
+    <<: *default
+    description: VM2 SoC at 50 MHz with the RAM in the DDR3, console over the multiplexed link
+    filesets: [rtl, ddr3, ddr3_ip, constraints]
+    flags: {cpu_vm2: true, image_vm2: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, QA7_CPU_ID=2, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=50000000, QA7_DDR3_DIV=16, QA7_DDR3_ACK_HOLD=2, QA7_LINK_BAUD=925000, QA7_MEM_AW=15, QA7_DDR3_CACHE_AW=11, QA7_DDR3_IMG_LINES=1024]
+
+  # the memory test of the vm2 (lib/soc/tst/vm2_memtest.s): 48 KB behind the DDR3 written and verified
+  vm2_ddr3_mem:
+    <<: *default
+    description: VM2 SoC at 50 MHz with the RAM in the DDR3, runs the memory test
+    filesets: [rtl, ddr3, ddr3_ip, constraints]
+    flags: {cpu_vm2: true, image_vm2_memtest: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, QA7_CPU_ID=2, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=50000000, QA7_DDR3_DIV=16, QA7_DDR3_ACK_HOLD=2, QA7_LINK_BAUD=925000, QA7_MEM_AW=15, QA7_DDR3_CACHE_AW=11, QA7_DDR3_IMG_LINES=1024]
+
+  # am4 with the DDR3 as its RAM (M4 of docs/ddr3.md). No MMU. The am4 has the same bus timer as the f11 (64 clocks) and its best clock is 90 MHz, so the SoC runs
+  # at 50 MHz = ui_clk / 2 (timer 1.28 us). The image is 16 KB (1024 lines), the window 64 KB (QA7_MEM_AW 15). 50 MHz / 925000: divisor 54, 925926 baud (+0.1 %)
+  am4_ddr3:
+    <<: *default
+    description: AM4 SoC at 50 MHz with the RAM in the DDR3, console over the multiplexed link
+    filesets: [rtl, ddr3, ddr3_ip, constraints]
+    flags: {cpu_am4: true, image_am4: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_am4, QA7_CPU_ID=7, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=50000000, QA7_DDR3_DIV=16, QA7_DDR3_ACK_HOLD=2, QA7_LINK_BAUD=925000, QA7_MEM_AW=15, QA7_DDR3_CACHE_AW=11, QA7_DDR3_IMG_LINES=1024, 'M4_FILE_MICROM="mc.rom"']
+
+  # the memory test of lib/soc/tst/vm2_memtest.s (for any CPU without an MMU: it starts through 0/2 and 024/026) on the am4
+  am4_ddr3_mem:
+    <<: *default
+    description: AM4 SoC at 50 MHz with the RAM in the DDR3, runs the memory test
+    filesets: [rtl, ddr3, ddr3_ip, constraints]
+    flags: {cpu_am4: true, image_vm2_memtest: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_am4, QA7_CPU_ID=7, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=50000000, QA7_DDR3_DIV=16, QA7_DDR3_ACK_HOLD=2, QA7_LINK_BAUD=925000, QA7_MEM_AW=15, QA7_DDR3_CACHE_AW=11, QA7_DDR3_IMG_LINES=1024, 'M4_FILE_MICROM="mc.rom"']
+
+  # lsi with the DDR3 as its RAM (M4 of docs/ddr3.md). No MMU. The bus timer of the lsi is 64 clocks too (qtim), its best clock is 85 MHz, so the SoC runs at
+  # 50 MHz = ui_clk / 2 (timer 1.28 us). The image is 16 KB (1024 lines), the window 64 KB (QA7_MEM_AW 15). 50 MHz / 925000: divisor 54, 925926 baud (+0.1 %)
+  lsi_ddr3:
+    <<: *default
+    description: LSI-11 SoC at 50 MHz with the RAM in the DDR3, console over the multiplexed link
+    filesets: [rtl, ddr3, ddr3_ip, constraints]
+    flags: {cpu_lsi: true, image_lsi: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_lsi, QA7_CPU_ID=4, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=50000000, QA7_DDR3_DIV=16, QA7_DDR3_ACK_HOLD=2, QA7_LINK_BAUD=925000, QA7_MEM_AW=15, QA7_DDR3_CACHE_AW=11, QA7_DDR3_IMG_LINES=1024, 'LSI11_FILE_MICROM="all_22b.rom"']
+
+  # the memory test of lib/soc/tst/vm2_memtest.s (any CPU without an MMU) on the lsi
+  lsi_ddr3_mem:
+    <<: *default
+    description: LSI-11 SoC at 50 MHz with the RAM in the DDR3, runs the memory test
+    filesets: [rtl, ddr3, ddr3_ip, constraints]
+    flags: {cpu_lsi: true, image_vm2_memtest: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_lsi, QA7_CPU_ID=4, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=50000000, QA7_DDR3_DIV=16, QA7_DDR3_ACK_HOLD=2, QA7_LINK_BAUD=925000, QA7_MEM_AW=15, QA7_DDR3_CACHE_AW=11, QA7_DDR3_IMG_LINES=1024, 'LSI11_FILE_MICROM="all_22b.rom"']
+
+  # vm1 with the DDR3 as its RAM (M4 of docs/ddr3.md). No MMU. The bus timer of the vm1 is 56..63 clocks (`bus_timer`), so the SoC runs at 50 MHz = ui_clk / 2
+  # (timer at least 1.12 us). The image is 16 KB (1024 lines), the window 64 KB (QA7_MEM_AW 15). The vm1 needs the register 177716 (QA7_CPU_REGS)
+  vm1_ddr3:
+    <<: *default
+    description: VM1 SoC at 50 MHz with the RAM in the DDR3, console over the multiplexed link
+    filesets: [rtl, ddr3, ddr3_ip, constraints]
+    flags: {cpu_vm1: true, image_vm1: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm1, QA7_CPU_ID=1, QA7_CPU_REGS=1, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=50000000, QA7_DDR3_DIV=16, QA7_DDR3_ACK_HOLD=2, QA7_LINK_BAUD=925000, QA7_MEM_AW=15, QA7_DDR3_CACHE_AW=11, QA7_DDR3_IMG_LINES=1024]
+
+  # the memory test of the vm1 (lib/soc/tst/vm1_memtest.s)
+  vm1_ddr3_mem:
+    <<: *default
+    description: VM1 SoC at 50 MHz with the RAM in the DDR3, runs the memory test
+    filesets: [rtl, ddr3, ddr3_ip, constraints]
+    flags: {cpu_vm1: true, image_vm1_memtest: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm1, QA7_CPU_ID=1, QA7_CPU_REGS=1, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=50000000, QA7_DDR3_DIV=16, QA7_DDR3_ACK_HOLD=2, QA7_LINK_BAUD=925000, QA7_MEM_AW=15, QA7_DDR3_CACHE_AW=11, QA7_DDR3_IMG_LINES=1024]
+
+  # t11 with the DDR3 as its RAM (M4 of docs/ddr3.md). No MMU, and no bus timer: a slow access only waits for READY. Only the interrupt acknowledge cycle cannot be stalled,
+  # and its vector comes from the VIC, not from the memory (the CPU then fetches PC and PSW from the RAM in ordinary cycles). The SoC runs at 50 MHz = ui_clk / 2.
+  t11_ddr3:
+    <<: *default
+    description: T-11 SoC at 50 MHz with the RAM in the DDR3, console over the multiplexed link (the t11 test program)
+    filesets: [rtl, ddr3, ddr3_ip, constraints]
+    flags: {cpu_t11: true, image_t11: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_t11, QA7_CPU_ID=5, QA7_CPU_REGS=2, QA7_ACK_UNMAPPED=1, QA7_START=5, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=50000000, QA7_DDR3_DIV=16, QA7_DDR3_ACK_HOLD=2, QA7_LINK_BAUD=925000, QA7_MEM_AW=15, QA7_DDR3_CACHE_AW=11, QA7_DDR3_IMG_LINES=1024]
+
+  # the memory test of the vm1 (jmp @#start at address 0, the T-11 starts at address 0 as well: QA7_START=5)
+  t11_ddr3_mem:
+    <<: *default
+    description: T-11 SoC at 50 MHz with the RAM in the DDR3, runs the memory test
+    filesets: [rtl, ddr3, ddr3_ip, constraints]
+    flags: {cpu_t11: true, image_vm1_memtest: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_t11, QA7_CPU_ID=5, QA7_CPU_REGS=2, QA7_ACK_UNMAPPED=1, QA7_START=5, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=50000000, QA7_DDR3_DIV=16, QA7_DDR3_ACK_HOLD=2, QA7_LINK_BAUD=925000, QA7_MEM_AW=15, QA7_DDR3_CACHE_AW=11, QA7_DDR3_IMG_LINES=1024]
+
   # the t11 boot test program ends in WAIT: serve lib/soc/tst/boot_test_wait.tape (see docs/bootloader.md)
   t11_boot:
     <<: *default
@@ -299,6 +445,30 @@ parameters:
   QA7_CPU_ID:
     datatype: int
     description: CPU ID reported by the panel (1 vm1, 2 vm2, 3 vm3, 4 lsi, 5 t11, 6 f11, 7 am4)
+    paramtype: vlogdefine
+  QA7_DDR3:
+    datatype: bool
+    description: The RAM is the DDR3 (MIG and the cache bridge), the SoC clock is ui_clk / 2
+    paramtype: vlogdefine
+  QA7_DDR3_DIV:
+    datatype: int
+    description: SoC clock of the DDR3 build = 800 MHz / DIV (16 - 50 MHz, 8 - 100 MHz)
+    paramtype: vlogdefine
+  QA7_DDR3_ACK_HOLD:
+    datatype: int
+    description: clocks the DDR3 bridge holds the acknowledge (2 for a SoC at half of ui_clk, 1 at the same rate)
+    paramtype: vlogdefine
+  QA7_DDR3_CACHE_AW:
+    datatype: int
+    description: log2 of the lines of the DDR3 cache (16 bytes each)
+    paramtype: vlogdefine
+  QA7_DDR3_IMG_LINES:
+    datatype: int
+    description: lines of the DDR3 cache preloaded from the test image
+    paramtype: vlogdefine
+  CONFIG_PLL_200:
+    datatype: bool
+    description: Enables the module qa7_pll200 in xpll.v
     paramtype: vlogdefine
   QA7_NO_SW2:
     datatype: bool

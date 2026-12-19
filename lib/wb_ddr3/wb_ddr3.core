@@ -1,0 +1,26 @@
+CAPI=2:
+name: yshestakov:wb:wb_ddr3:0.1.0
+description: Wishbone slave with a write-back cache in front of the user interface of a Xilinx MIG 7-series DDR3 controller
+
+# The bridge itself has no vendor primitives: it talks to the MIG only through its user interface ports (app_*),
+# so it can be linted and simulated with any simulator against a model of that interface. The MIG and the real DDR3
+# simulation (xsim, Micron model) are in boards/qa7/ddr3 (create_mig.tcl, sim/run_xsim.sh).
+
+filesets:
+  rtl:
+    files:
+      - rtl/wb_ddr3.v
+    file_type: verilogSource
+
+targets:
+  default: &default
+    filesets: [rtl]
+    toplevel: wb_ddr3
+
+  lint:
+    <<: *default
+    description: Elaborate the bridge alone
+    default_tool: icarus
+    tools:
+      icarus:
+        iverilog_options: [-g2005]

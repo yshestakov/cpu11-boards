@@ -60,6 +60,27 @@
 `define QA7_GPIO_SEL 0              // address bit that selects display register 1
 `endif
 
+`ifdef QA7_DDR3
+// The RAM of the PDP-11 is the DDR3 (boards/qa7/ddr3, docs/ddr3.md): MIG + the cache bridge wb_ddr3; the SoC clock is made from the
+// ui_clk (100 MHz) of the MIG by an MMCM (QA7_DDR3_DIV), the CPU is held in reset until the DDR3 is calibrated.
+// QA7_SYS_CLOCK must be 800000000 / QA7_DDR3_DIV.
+`define QA7_MEM_EXT 1
+`ifndef QA7_DDR3_CACHE_AW
+`define QA7_DDR3_CACHE_AW 11        // lines of the cache: 2**11 = 2048 lines of 16 bytes = 32 KB
+`endif
+`ifndef QA7_DDR3_DIV
+`define QA7_DDR3_DIV 16             // SoC clock = 800 MHz / DIV: 16 - 50 MHz (ui_clk / 2), 8 - 100 MHz (ui_clk)
+`endif
+`ifndef QA7_DDR3_ACK_HOLD
+`define QA7_DDR3_ACK_HOLD 2         // clocks of ui_clk the bridge holds the acknowledge: 2 for the half rate SoC, 1 for the same rate
+`endif
+`ifndef QA7_DDR3_IMG_LINES
+`define QA7_DDR3_IMG_LINES 2048     // lines taken from the test image (test128.mem, made from test.mem by ddr3/mem128.tcl), 16 bytes each: 2048 = 32 KB
+`endif
+`else
+`define QA7_MEM_EXT 0
+`endif
+
 module qa7_top
 (
    input          qa7_clock_50,     // clock input 50 MHz
@@ -74,6 +95,23 @@ module qa7_top
    input          qa7_uart_rxd,     // UART receiver
                                     //
    inout   [1:0]  qa7_gpio1         // GPIO Connection 1
+`ifdef QA7_DDR3
+   ,
+   inout  [15:0]  ddr3_dq,
+   inout  [1:0]   ddr3_dqs_n,
+   inout  [1:0]   ddr3_dqs_p,
+   output [13:0]  ddr3_addr,
+   output [2:0]   ddr3_ba,
+   output         ddr3_ras_n,
+   output         ddr3_cas_n,
+   output         ddr3_we_n,
+   output         ddr3_reset_n,
+   output [0:0]   ddr3_ck_p,
+   output [0:0]   ddr3_ck_n,
+   output [0:0]   ddr3_cke,
+   output [1:0]   ddr3_dm,
+   output [0:0]   ddr3_odt
+`endif
 );
 
 localparam SYSCLK = `QA7_SYS_CLOCK;
@@ -116,6 +154,37 @@ wire        ch1_valid;
 //
 // Clock: the PLL feeds both phases of the system clock
 //
+// RAM window of the SoC (wb_soc MEM_EXT = 1): the Wishbone master port, in the clock of the SoC
+wire [21:0] mem_adr;
+wire [15:0] mem_dat_w, mem_dat_r;
+wire        mem_cyc, mem_stb, mem_we, mem_ack;
+wire  [1:0] mem_sel;
+wire        mem_ready;
+
+`ifdef QA7_DDR3
+wire        clk200, pll200_locked;
+qa7_pll200 pll200 (.inclk0(qa7_clock_50), .c0(clk200), .c1(), .locked(pll200_locked));   // 200 MHz for the MIG
+
+wire        ui_clk, ui_rst, ddr3_calib;
+wire [31:0] cnt_hit, cnt_miss, cnt_evict;
+wb_ddr3_mig #(.ADDR_W(22), .CACHE_AW(`QA7_DDR3_CACHE_AW), .PRELOAD_LINES(`QA7_DDR3_IMG_LINES), .ACK_HOLD(`QA7_DDR3_ACK_HOLD), .IMG_WIDE(1), .MEMF("test128.mem")) ddr3
+(
+   .ddr3_dq(ddr3_dq), .ddr3_dqs_n(ddr3_dqs_n), .ddr3_dqs_p(ddr3_dqs_p), .ddr3_addr(ddr3_addr), .ddr3_ba(ddr3_ba),
+   .ddr3_ras_n(ddr3_ras_n), .ddr3_cas_n(ddr3_cas_n), .ddr3_we_n(ddr3_we_n), .ddr3_reset_n(ddr3_reset_n),
+   .ddr3_ck_p(ddr3_ck_p), .ddr3_ck_n(ddr3_ck_n), .ddr3_cke(ddr3_cke), .ddr3_dm(ddr3_dm), .ddr3_odt(ddr3_odt),
+   .sys_clk_i(clk200), .sys_rst(pll200_locked),                  // not the buttons: a CPU reset must not recalibrate the DDR3
+   .ui_clk(ui_clk), .ui_rst(ui_rst), .init_calib_complete(ddr3_calib),
+   .wb_adr_i(mem_adr), .wb_dat_i(mem_dat_w), .wb_dat_o(mem_dat_r), .wb_cyc_i(mem_cyc), .wb_we_i(mem_we),
+   .wb_sel_i(mem_sel), .wb_stb_i(mem_stb), .wb_ack_o(mem_ack),
+   .cnt_hit(cnt_hit), .cnt_miss(cnt_miss), .cnt_evict(cnt_evict)
+);
+
+qa7_ui_pll #(.DIV(`QA7_DDR3_DIV)) uipll (.clk_in(ui_clk), .c0(sys_clk_p), .c1(sys_clk_n), .locked(sys_plock));   // the clock of the SoC
+
+reg [1:0] calib_s;                                               // the level crosses into the clock of the SoC
+always @(posedge sys_clk_p) calib_s <= {calib_s[0], ddr3_calib};
+assign mem_ready = calib_s[1];
+`else
 `QA7_PLL corepll
 (
    .inclk0(qa7_clock_50),
@@ -123,6 +192,10 @@ wire        ch1_valid;
    .c1(sys_clk_n),
    .locked(sys_plock)
 );
+assign mem_dat_r = 16'h0000;
+assign mem_ack   = 1'b0;
+assign mem_ready = 1'b1;
+`endif
 
 //______________________________________________________________________________
 //
@@ -145,6 +218,7 @@ wb_soc #(
    .PANEL_BOARD_ID(1),
    .READER(`QA7_READER),
    .MEM_AW(`QA7_MEM_AW),
+   .MEM_EXT(`QA7_MEM_EXT),
    .GPIO_ADDR(`QA7_GPIO_ADDR),
    .GPIO_AMASK(`QA7_GPIO_AMASK),
    .GPIO_SEL(`QA7_GPIO_SEL),
@@ -163,7 +237,7 @@ wb_soc #(
    .pwr_rst(pwr_rst),
 
    .ext_reset(reset_btn_n),
-   .ext_ready(1'b1),
+   .ext_ready(mem_ready),
    .sup_rst(1'b0),
    .sup_pwr(1'b0),
    .ext_una(`QA7_START),
@@ -206,7 +280,10 @@ wb_soc #(
    .seg_hex1(seg_hex1),
    .seg_hex2(seg_hex2),
    .seg_hex3(seg_hex3),
-   .leds(leds)
+   .leds(leds),
+
+   .mem_adr_o(mem_adr), .mem_dat_o(mem_dat_w), .mem_dat_i(mem_dat_r), .mem_cyc_o(mem_cyc),
+   .mem_stb_o(mem_stb), .mem_we_o(mem_we), .mem_sel_o(mem_sel), .mem_ack_i(mem_ack)
 );
 
 //______________________________________________________________________________

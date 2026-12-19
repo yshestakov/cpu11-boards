@@ -62,6 +62,7 @@ module wb_soc #(
    parameter PANEL_XLEDS  = 0,           // PANEL: extra LEDs of the board after the 8 of the SoC, 0..4 (panel_xleds_i)
    parameter DEBUG        = 0,
    parameter [11:0] DBG_VEC = 12'o310,    // DEBUG = 1: vector of the debug interrupt (priority 7)           // 1 - debug module wb_dbg between the CPU and the interconnect (ports dbg_*; docs/wb-dbg.md)
+   parameter MEM_EXT      = 0,           // 1 - the RAM is outside (mem_* port, e.g. wb_ddr3), wb_mem is not instantiated
    parameter PANEL_DEBUG  = 0            // PANEL: 1 - 7 more LEDs after the others show the state of the console UART (needs 8 + PANEL_XLEDS + 7 <= 15)
 )(
    input          osc_clk,             // external oscillator clock
@@ -124,7 +125,17 @@ module wb_soc #(
    output   [7:0] seg_hex1,            // seven segment digit 1
    output   [7:0] seg_hex2,            // seven segment digit 2
    output   [7:0] seg_hex3,            // seven segment digit 3
-   output   [7:0] leds                 // output LEDs
+   output   [7:0] leds,                // output LEDs
+
+   // MEM_EXT = 1: the Wishbone master port of the RAM window (MEM_AW), in the clock of the SoC; zero and unused otherwise
+   output  [21:0] mem_adr_o,
+   output  [15:0] mem_dat_o,
+   input   [15:0] mem_dat_i,
+   output         mem_cyc_o,
+   output         mem_stb_o,
+   output         mem_we_o,
+   output   [1:0] mem_sel_o,
+   input          mem_ack_i
 );
 localparam ADDR_W = 22;
 localparam N_SLV  = 5;
@@ -300,12 +311,34 @@ wb_intercon #(
    .s_we_o(s_we), .s_sel_o(s_sel), .s_stb_o(s_stb), .s_ack_i(s_ack)
 );
 
-wb_mem #(.ADDR_W(ADDR_W), .ADDR_WIDTH(MEM_AW), .MEMF(MEMF)) mem
-(
-   .wb_clk_i(wb_clk), .wb_adr_i(s_adr), .wb_dat_i(s_out), .wb_dat_o(s_dat[15:0]),
-   .wb_cyc_i(s_cyc), .wb_we_i(s_we), .wb_sel_i(s_sel), .wb_stb_i(s_stb[0]),
-   .wb_ack_o(s_ack[0])
-);
+generate
+if (MEM_EXT)
+begin : g_mem_ext
+   assign mem_adr_o = s_adr;
+   assign mem_dat_o = s_out;
+   assign mem_cyc_o = s_cyc;
+   assign mem_stb_o = s_stb[0];
+   assign mem_we_o  = s_we;
+   assign mem_sel_o = s_sel;
+   assign s_dat[15:0] = mem_dat_i;
+   assign s_ack[0]    = mem_ack_i;
+end
+else
+begin : g_mem
+   assign mem_adr_o = 22'd0;
+   assign mem_dat_o = 16'd0;
+   assign mem_cyc_o = 1'b0;
+   assign mem_stb_o = 1'b0;
+   assign mem_we_o  = 1'b0;
+   assign mem_sel_o = 2'b00;
+   wb_mem #(.ADDR_W(ADDR_W), .ADDR_WIDTH(MEM_AW), .MEMF(MEMF)) mem
+   (
+      .wb_clk_i(wb_clk), .wb_adr_i(s_adr), .wb_dat_i(s_out), .wb_dat_o(s_dat[15:0]),
+      .wb_cyc_i(s_cyc), .wb_we_i(s_we), .wb_sel_i(s_sel), .wb_stb_i(s_stb[0]),
+      .wb_ack_o(s_ack[0])
+   );
+end
+endgenerate
 
 generate
 if (MUX == 0)

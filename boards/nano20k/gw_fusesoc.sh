@@ -3,9 +3,10 @@
 #   boards/nano20k/gw_fusesoc.sh <target> [build_root]       # build_root default: $HOME/work/tmp/nano20k-<target>
 # The bitstream is <build_root>/.../impl/pnr/project.fs, its timing report impl/pnr/project_tr_content.html; the script prints
 # the path and the maximum frequencies of the system clocks. It does not program the board (gw.sh load <file.fs>).
+# GW_OPTS="-place_option 1;-route_option 2" adds set_option lines (separated by ;), GW_TAG=name is appended to the default build root.
 set -euo pipefail
 T=${1:?usage: $0 <target> [build_root]}
-ROOT=${2:-$HOME/work/tmp/nano20k-$T}
+ROOT=${2:-$HOME/work/tmp/nano20k-$T${GW_TAG:+-$GW_TAG}}
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REPO=$(cd "$HERE/../.." && pwd)
 mkdir -p "$ROOT"
@@ -14,7 +15,10 @@ mkdir -p "$ROOT"
    || { tail -20 "$ROOT/fusesoc.log"; exit 1; }
 W=$(echo "$ROOT"/yshestakov_boards_nano20k_*/"$T"-icarus)
 cd "$W"
-python3 "$HERE/gw_project.py" ./*.eda.yml
+OPT=()
+IFS=";" read -ra O <<< "${GW_OPTS:-}"
+for o in "${O[@]}"; do [ -n "$o" ] && OPT+=(--option "$o"); done
+python3 "$HERE/gw_project.py" ./*.eda.yml "${OPT[@]}"
 GW=${GW:-gw.sh}
 "$GW" sh nano20k_project.tcl >gowin.log 2>&1 || true
 if grep -q "ERROR" gowin.log; then grep ERROR gowin.log | head; echo "FAILED, see $W/gowin.log"; exit 1; fi

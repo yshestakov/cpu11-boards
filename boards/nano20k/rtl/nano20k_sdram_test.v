@@ -11,9 +11,17 @@
 // LEDs (0 = lit): 0 SDRAM ready, 1 host command running, 2 PLL locked, 3 heartbeat, 4 framing error on the link (sticky), 5 link activity
 // S1 (key[0], 1 = pressed) is the reset.
 //
-// Macros (the defs file of the target): NANO20K_SYS_CLOCK (Hz of clk_wb), NANO20K_LINK_BAUD, NANO20K_PLL_IDIV / FBDIV / ODIV.
+// Macros (the defs file of the target): NANO20K_SYS_CLOCK (Hz of clk_wb), NANO20K_LINK_BAUD, NANO20K_PLL_IDIV / FBDIV / ODIV; optional NANO20K_CACHE_AW (log2 of
+// the cache lines, 0 = no cache) and NANO20K_BL. The I reply of the host tool then has the hits, misses and write-backs of the cache; `slow` counts the accesses of more than 62 clocks.
 //______________________________________________________________________________
 //
+`ifndef NANO20K_CACHE_AW
+`define NANO20K_CACHE_AW 0          // log2 of the lines of the write-back cache of wb_sdram, 0: none
+`endif
+`ifndef NANO20K_BL
+`define NANO20K_BL 4                // burst length of the SDRAM = words per cache line (16 bytes with the 32-bit memory)
+`endif
+
 module nano20k_sdram
 (
    input          clk27,
@@ -58,7 +66,7 @@ wire [15:0]  wb_dat_w, wb_dat_r;
 wire         wb_cyc, wb_stb, wb_we, wb_ack, ready;
 wire [1:0]   wb_sel;
 wire [15:0]  lat_max;
-wire [31:0]  cnt_slow;
+wire [31:0]  cnt_slow, cnt_hit, cnt_miss, cnt_evict;
 
 wire         sd_cke, sd_cs_n, sd_ras_n, sd_cas_n, sd_we_n, sd_oe;
 wire [3:0]   sd_dqm;
@@ -66,14 +74,14 @@ wire [12:0]  sd_a;
 wire [1:0]   sd_ba;
 wire [31:0]  sd_dq_o;
 
-wb_sdram #(.ADDR_W(ADDR_W), .WIDE(1), .WB_HZ(SYSCLK)) sdram
+wb_sdram #(.ADDR_W(ADDR_W), .WIDE(1), .WB_HZ(SYSCLK), .CACHE_AW(`NANO20K_CACHE_AW), .BL(`NANO20K_BL), .SLOW_THR(62)) sdram
 (
    .wb_clk_i(clk_wb), .mc_clk_i(clk_mc), .rst_i(rst),
    .adr_i(wb_adr), .dat_i(wb_dat_w), .dat_o(wb_dat_r), .cyc_i(wb_cyc), .stb_i(wb_stb), .we_i(wb_we), .sel_i(wb_sel), .ack_o(wb_ack),
    .ready_o(ready),
    .sd_cke(sd_cke), .sd_cs_n(sd_cs_n), .sd_ras_n(sd_ras_n), .sd_cas_n(sd_cas_n), .sd_we_n(sd_we_n), .sd_dqm(sd_dqm), .sd_a(sd_a), .sd_ba(sd_ba),
    .sd_dq_o(sd_dq_o), .sd_dq_oe(sd_oe), .sd_dq_i(IO_sdram_dq),
-   .lat_max(lat_max), .cnt_slow(cnt_slow)
+   .lat_max(lat_max), .cnt_slow(cnt_slow), .cnt_hit(cnt_hit), .cnt_miss(cnt_miss), .cnt_evict(cnt_evict)
 );
 
 assign O_sdram_clk   = clk_mc;
@@ -112,7 +120,7 @@ wb_hostmem #(.ADDR_W(ADDR_W), .TX_GAP(SYSCLK / (`NANO20K_LINK_BAUD / 10) + 8), .
    .tx_data_o(hm_tx_data), .tx_valid_o(hm_tx_valid),
    .wb_adr_o(wb_adr), .wb_dat_o(wb_dat_w), .wb_dat_i(wb_dat_r), .wb_cyc_o(wb_cyc), .wb_stb_o(wb_stb),
    .wb_we_o(wb_we), .wb_sel_o(wb_sel), .wb_ack_i(wb_ack),
-   .calib_i(ready), .hit_i(32'd0), .miss_i(32'd0), .evict_i(32'd0), .lat_max_i(lat_max), .slow_i(cnt_slow), .busy_o(hm_busy)
+   .calib_i(ready), .hit_i(cnt_hit), .miss_i(cnt_miss), .evict_i(cnt_evict), .lat_max_i(lat_max), .slow_i(cnt_slow), .busy_o(hm_busy)
 );
 
 assign mx_tx_data  = {mx_rx_data[15:8], hm_tx_data};

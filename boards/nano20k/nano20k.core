@@ -38,6 +38,10 @@ filesets:
     files:
       - syn/nano20k_sdram_test_54.v: {file_type: verilogSource}
 
+  defs_sdram_test_cache_54:
+    files:
+      - syn/nano20k_sdram_test_cache_54.v: {file_type: verilogSource}
+
   # ladder filesets begin
   defs_vm2_49_5:
     files:
@@ -486,6 +490,13 @@ targets:
     <<: *default
     description: SDRAM bring-up at 54 MHz, host memory test over the USB UART
     filesets: [defs_sdram_test_54, rtl_sdram, constraints]
+    toplevel: nano20k_sdram
+
+  # the same with the write-back cache of wb_sdram (8 KB, lines of 16 bytes)
+  sdram_test_cache_54:
+    <<: *default
+    description: SDRAM bring-up at 54 MHz with the write-back cache, host memory test over the USB UART
+    filesets: [defs_sdram_test_cache_54, rtl_sdram, constraints]
     toplevel: nano20k_sdram
 
   # Board test (2026-12-19): link test 9/9 with --chunk 32 (a build before the key fix of nano20k_top.v: Fmax 54.2 MHz, S1 was wired to the

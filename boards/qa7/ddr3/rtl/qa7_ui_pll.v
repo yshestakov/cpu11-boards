@@ -1,0 +1,51 @@
+//
+// qa7_ui_pll - the clock of the SoC from ui_clk of the MIG: ui_clk (100 MHz) / 2 = 50 MHz, both phases
+//
+// The clocks of the SoC and of the bridge (wb_ddr3) come from MMCMs of one source, so they are related and the paths between them are
+// timed (no synchronizers). A divisor of 2 keeps the edges aligned every 20 ns; ratios like 4/5 would leave 2.5 ns windows.
+// Structure as the wrappers of xpll.v, but the input is an internal clock (no input buffer).
+//
+module qa7_ui_pll
+(
+   input  clk_in,        // ui_clk, 100 MHz
+   output c0,            // 50 MHz
+   output c1,            // 50 MHz, 180 degrees
+   output locked
+);
+wire clkfbout, clkfbout_buf, c0_i, c1_i, locked_int;
+wire clkfboutb_unused, clkout1_unused, clkout1b_unused, clkout2_unused, clkout2b_unused, clkout3_unused, clkout3b_unused;
+wire clkout4_unused, clkout5_unused, clkout6_unused, drdy_unused, psdone_unused, clkinstopped_unused, clkfbstopped_unused;
+wire [15:0] do_unused;
+
+MMCME2_ADV
+#(.BANDWIDTH            ("OPTIMIZED"),
+  .CLKOUT4_CASCADE      ("FALSE"),
+  .COMPENSATION         ("ZHOLD"),
+  .STARTUP_WAIT         ("FALSE"),
+  .DIVCLK_DIVIDE        (1),
+  .CLKFBOUT_MULT_F      (8.000),           // VCO 800 MHz
+  .CLKFBOUT_PHASE       (0.000),
+  .CLKFBOUT_USE_FINE_PS ("FALSE"),
+  .CLKOUT0_DIVIDE_F     (16.000),          // 50 MHz
+  .CLKOUT0_PHASE        (0.000),
+  .CLKOUT0_DUTY_CYCLE   (0.500),
+  .CLKOUT0_USE_FINE_PS  ("FALSE"),
+  .CLKIN1_PERIOD        (10.000))
+mmcm_adv_inst
+(
+   .CLKFBOUT (clkfbout), .CLKFBOUTB (clkfboutb_unused),
+   .CLKOUT0 (c0_i), .CLKOUT0B (c1_i),
+   .CLKOUT1 (clkout1_unused), .CLKOUT1B (clkout1b_unused), .CLKOUT2 (clkout2_unused), .CLKOUT2B (clkout2b_unused),
+   .CLKOUT3 (clkout3_unused), .CLKOUT3B (clkout3b_unused), .CLKOUT4 (clkout4_unused), .CLKOUT5 (clkout5_unused), .CLKOUT6 (clkout6_unused),
+   .CLKFBIN (clkfbout_buf), .CLKIN1 (clk_in), .CLKIN2 (1'b0), .CLKINSEL (1'b1),
+   .DADDR (7'h0), .DCLK (1'b0), .DEN (1'b0), .DI (16'h0), .DO (do_unused), .DRDY (drdy_unused), .DWE (1'b0),
+   .PSCLK (1'b0), .PSEN (1'b0), .PSINCDEC (1'b0), .PSDONE (psdone_unused),
+   .LOCKED (locked_int), .CLKINSTOPPED (clkinstopped_unused), .CLKFBSTOPPED (clkfbstopped_unused),
+   .PWRDWN (1'b0), .RST (1'b0)
+);
+
+assign locked = locked_int;
+BUFG clkf_buf (.O (clkfbout_buf), .I (clkfbout));
+BUFG clk0_buf (.O (c0), .I (c0_i));
+BUFG clk1_buf (.O (c1), .I (c1_i));
+endmodule

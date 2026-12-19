@@ -24,6 +24,21 @@ filesets:
       - syn/qa7.xdc: {file_type: xdc}
       - syn/impl_strategy.tcl: {file_type: tclSource}
 
+  # the DDR3 as the RAM of the SoC (QA7_DDR3): the MIG and the cache bridge, see docs/ddr3.md
+  ddr3:
+    files:
+      - ddr3/rtl/wb_ddr3_mig.v
+      - ddr3/rtl/qa7_ui_pll.v
+    file_type: verilogSource
+    depend: ["yshestakov:wb:wb_ddr3"]
+
+  # the MIG IP is created in the project by a Tcl file; its configuration file is copied next to it
+  ddr3_ip:
+    files:
+      - ddr3/qa7_ddr3_mig.prj: {file_type: user, copyto: qa7_ddr3_mig.prj}
+      - ddr3/mig_ip.tcl: {file_type: tclSource}
+      - ddr3/mem128.tcl: {file_type: tclSource}
+
   # the 100 MHz target needs another implementation strategy
   constraints_100:
     files:
@@ -226,6 +241,16 @@ targets:
     flags: {cpu_vm1: true, image_dbg_demo_vm1: true}
     parameters: [WB_SOC_CPU=cpu_adapt_vm1, QA7_CPU_ID=1, QA7_PLL=qa7_pll100, CONFIG_PLL_100=true, QA7_SYS_CLOCK=100000000, QA7_LINK_BAUD=925000, QA7_CPU_REGS=1, QA7_DEBUG=1]
 
+  # vm3 with the DDR3 as its RAM (M3 of docs/ddr3.md): a 2 MB RAM window (QA7_MEM_AW 20) behind the cache bridge, the test image is preloaded into
+  # the 32 KB cache; the SoC runs at 50 MHz made from ui_clk (100 MHz) of the MIG, the CPU waits for the calibration of the DDR3.
+  # 50 MHz / 925000 = 54.05, divisor 54, 925926 baud (+0.1 %)
+  vm3_ddr3:
+    <<: *default
+    description: VM3 SoC at 50 MHz with a 2 MB RAM in the DDR3, console over the multiplexed link
+    filesets: [rtl, ddr3, ddr3_ip, constraints]
+    flags: {cpu_vm3: true, image_vm3: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm3, QA7_CPU_ID=3, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=50000000, QA7_LINK_BAUD=925000, QA7_MEM_AW=20, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=1, QA7_DDR3_CACHE_AW=11, QA7_DDR3_IMG_LINES=2048]
+
   # the t11 boot test program ends in WAIT: serve lib/soc/tst/boot_test_wait.tape (see docs/bootloader.md)
   t11_boot:
     <<: *default
@@ -299,6 +324,22 @@ parameters:
   QA7_CPU_ID:
     datatype: int
     description: CPU ID reported by the panel (1 vm1, 2 vm2, 3 vm3, 4 lsi, 5 t11, 6 f11, 7 am4)
+    paramtype: vlogdefine
+  QA7_DDR3:
+    datatype: bool
+    description: The RAM is the DDR3 (MIG and the cache bridge), the SoC clock is ui_clk / 2
+    paramtype: vlogdefine
+  QA7_DDR3_CACHE_AW:
+    datatype: int
+    description: log2 of the lines of the DDR3 cache (16 bytes each)
+    paramtype: vlogdefine
+  QA7_DDR3_IMG_LINES:
+    datatype: int
+    description: lines of the DDR3 cache preloaded from the test image
+    paramtype: vlogdefine
+  CONFIG_PLL_200:
+    datatype: bool
+    description: Enables the module qa7_pll200 in xpll.v
     paramtype: vlogdefine
   QA7_NO_SW2:
     datatype: bool

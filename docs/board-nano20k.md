@@ -232,6 +232,35 @@ in octal, and three `stepi` move the PC along the loop. The demo loop is the pro
 The memory blocks of up to 1024 bytes of the soak pass although a plain write burst of more than about 64 bytes loses bytes on this board (next section): the debug protocol
 is a request and reply exchange, which probably keeps the bursts short (not checked: the host program and the bridge were not changed for this board).
 
+### The clock ladders of the debug builds
+
+Targets `<cpu>_mux_dbg_<MHz>` from 49.5 to 72 MHz, default place and route options (`p1 r2`), one build per clock. Fmax of the system clock in MHz, **pass: at or above the clock**
+(`(fail)` below it), the **best** build (the highest clock that passes) in bold:
+
+| CPU | clock: Fmax |
+|-----|-------------|
+| vm1 | 49.5: 62.8, 54: 64.8, 58.5: 71.2, 60.75: 60.9, 63: 68.7, **67.5: 70.3**, 72: 62.3 (fail) |
+| vm2 | 49.5: 51.8, **54: 57.5**, 58.5: 55.0 (fail), 60.75: 59.5 (fail), 63: 51.0 (fail), 67.5: 57.2 (fail) |
+| vm3 | 49.5: 50.4, **54: 54.1**, 58.5: 47.6 (fail), 60.75: 51.9 (fail) |
+| lsi | 49.5: 64.5, 54: 58.8, 58.5: 59.6, 60.75: 61.1, **63: 66.3**, 67.5: 63.1 (fail) |
+| t11 | 49.5: 60.2, 54: 61.6, 58.5: 61.6, **60.75: 61.0**, 63: 59.7 (fail), 67.5: 65.8 (fail) |
+| f11 | 49.5: 60.0, 54: 60.4, **58.5: 58.7**, 60.75: 59.6 (fail), 63: 58.0 (fail), 67.5: 56.0 (fail), 72: 60.3 (fail) |
+| am4 | 49.5: 61.6, 54: 62.7, **58.5: 61.2**, 60.75: 57.0 (fail), 63: 58.1 (fail), 67.5: 60.8 (fail) |
+
+| CPU | Best build | Clock, MHz | Fmax, MHz | Margin, MHz | LUT |
+|-----|------------|------------|-----------|-------------|-----|
+| vm1 | `vm1_mux_dbg_67_5` | 67.5 | 70.35 | +2.85 | 6152 |
+| lsi | `lsi_mux_dbg_63` | 63 | 66.30 | +3.30 | 5973 |
+| t11 | `t11_mux_dbg_60_75` | 60.75 | 61.02 | +0.27 | 5845 |
+| f11 | `f11_mux_dbg_58_5` | 58.5 | 58.67 | +0.17 | 7704 |
+| am4 | `am4_mux_dbg_58_5` | 58.5 | 61.16 | +2.66 | 5233 |
+| vm2 | `vm2_mux_dbg_54` | 54 | 57.54 | +3.54 | 6491 |
+| vm3 | `vm3_mux_dbg_54` | 54 | 54.09 | +0.09 | 7901 |
+
+The debug builds gain less than the plain ones: the vm1 reaches 67.5 MHz (85.5 plain), the lsi 63 (72), the t11 60.75 (58.5 plain: here the debug build is the higher one, by fitter luck), the f11 58.5 (75.6), the am4 58.5 (58.5), and the
+vm2 and vm3 stay at 54 MHz, where every higher clock fails (the vm3 at 54 MHz has +0.09 MHz). The fitter is noisy in the same way (the vm1 has +12.7 MHz at 58.5 but only +0.15 at 60.75; the vm2
+fails at 58.5, 60.75, 63 and 67.5). The t11 at 60.75 MHz (+0.25) and the f11 at 58.5 MHz (+0.2) have the thinnest margins. No option sweep was made for the debug builds.
+
 ### GDB with a compiled program
 
 `gdb-port/example/main.c` (`add()` stores the sum in the global `counter`, `main` calls it five times and loops) compiled by `pdp11-aout-gcc` 15.2.0 for each CPU and debugged on the `<cpu>_mux_dbg_54`
@@ -276,7 +305,7 @@ The link divisor is chosen so that the FPGA is **not slower** than the host (a s
 
 ## Not done
 
-- A clock search for the debug targets (only 49.5 and 54 MHz were built); the option sweep of the other six CPUs covered only the 13 targets just above the best builds.
+- An option sweep for the debug targets (the clocks 49.5 to 72 MHz were built with the default options only); the option sweep of the other six CPUs covered only the 13 targets just above the best builds.
 - GDB with a bigger program than the 4-function example, and source level debugging (the PDP-11 GCC has no debug output).
 - The buttons S1/S2 and the LEDs were not tried (S1 was wired to the wrong panel key in the first build and is fixed in the sources; no board test after the fix).
 - No long run; no check of the physical pin of the UART beyond the link test (it works).

@@ -225,6 +225,11 @@ filesets:
     files:
       - tst/vm2.mem: {file_type: mem, copyto: test.mem}
 
+  # the vm2 memory test (tst/vm2_memtest.s): a pattern over 8 KB .. 56 KB (flag image_vm2_memtest), for the DDR3 target vm2_ddr3_mem of the QA7
+  image_vm2_memtest:
+    files:
+      - tst/vm2_memtest.mem: {file_type: mem, copyto: test.mem}
+
   # the vm3 22-bit MMU test (tst/vm3_mmutest.s, made by tst/mkmem.py): writes and verifies the physical memory 64 KB .. 2 MB through a window
   # (flag image_vm3_mmutest); for the DDR3 target vm3_ddr3_mmu of the QA7
   image_vm3_mmutest:
@@ -239,7 +244,7 @@ filesets:
 targets:
   default:
     filesets: [rtl]
-    filesets_append: ["image_vm2? (image_vm2)", "image_vm3_mmutest? (image_vm3_mmutest)", "image_vm1? (image_vm1)", "image_dbg_demo_vm2? (image_dbg_demo_vm2)", "image_dbg_demo_vm3? (image_dbg_demo_vm3)", "image_dbg_demo_t11? (image_dbg_demo_t11)", "image_dbg_demo_vm1? (image_dbg_demo_vm1)", "image_boot_vm2? (image_boot_vm2)", "image_vm3? (image_vm3)", "image_am4? (image_am4)", "image_lsi? (image_lsi)", "image_boot_vm3? (image_boot_vm3)", "image_boot_am4? (image_boot_am4)", "image_f11? (image_f11)", "image_t11? (image_t11)", "image_boot_f11? (image_boot_f11)", "image_boot_t11? (image_boot_t11)"]
+    filesets_append: ["image_vm2? (image_vm2)", "image_vm2_memtest? (image_vm2_memtest)", "image_vm3_mmutest? (image_vm3_mmutest)", "image_vm1? (image_vm1)", "image_dbg_demo_vm2? (image_dbg_demo_vm2)", "image_dbg_demo_vm3? (image_dbg_demo_vm3)", "image_dbg_demo_t11? (image_dbg_demo_t11)", "image_dbg_demo_vm1? (image_dbg_demo_vm1)", "image_boot_vm2? (image_boot_vm2)", "image_vm3? (image_vm3)", "image_am4? (image_am4)", "image_lsi? (image_lsi)", "image_boot_vm3? (image_boot_vm3)", "image_boot_am4? (image_boot_am4)", "image_f11? (image_f11)", "image_t11? (image_t11)", "image_boot_f11? (image_boot_f11)", "image_boot_t11? (image_boot_t11)"]
     toplevel: wb_soc
     parameters: [WB_SOC_CPU]
 

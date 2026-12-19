@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Build a target of boards/nano20k with FuseSoC and the Gowin IDE (gw_sh), on samar:
+#   boards/nano20k/gw_fusesoc.sh <target> [build_root]       # build_root default: $HOME/work/tmp/nano20k-<target>
+# The bitstream is <build_root>/.../impl/pnr/project.fs, its timing report impl/pnr/project_tr_content.html; the script prints
+# the path and the maximum frequencies of the system clocks. It does not program the board (gw.sh load <file.fs>).
+set -euo pipefail
+T=${1:?usage: $0 <target> [build_root]}
+ROOT=${2:-$HOME/work/tmp/nano20k-$T}
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+REPO=$(cd "$HERE/../.." && pwd)
+mkdir -p "$ROOT"
+# FuseSoC only writes the sources and the EDAM file (tool icarus, see gw_project.py); the Gowin project is made from the EDAM file
+( cd "$REPO" && fusesoc --config fusesoc.conf run --build-root "$ROOT" --target="$T" --setup yshestakov:boards:nano20k ) >"$ROOT/fusesoc.log" 2>&1 \
+   || { tail -20 "$ROOT/fusesoc.log"; exit 1; }
+W=$(echo "$ROOT"/yshestakov_boards_nano20k_*/"$T"-icarus)
+cd "$W"
+python3 "$HERE/gw_project.py" ./*.eda.yml
+GW=${GW:-gw.sh}
+"$GW" sh nano20k_project.tcl >gowin.log 2>&1 || true
+if grep -q "ERROR" gowin.log; then grep ERROR gowin.log | head; echo "FAILED, see $W/gowin.log"; exit 1; fi
+echo "bitstream: $W/impl/pnr/project.fs"
+python3 -I - <<'PY'
+import re, html
+t = open('impl/pnr/project_tr_content.html').read()
+t = html.unescape(re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', ' ', t)))
+i = t.find('Max Frequency Summary')
+print(t[i:i + 160])
+PY

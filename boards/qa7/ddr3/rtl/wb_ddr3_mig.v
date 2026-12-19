@@ -49,7 +49,9 @@ module wb_ddr3_mig #(
 
    output [31:0]  cnt_hit,
    output [31:0]  cnt_miss,
-   output [31:0]  cnt_evict
+   output [31:0]  cnt_evict,
+   output [15:0]  lat_max,
+   output [31:0]  cnt_slow
 );
 
 wire [27:0]  app_addr;
@@ -130,7 +132,9 @@ wb_ddr3 #(.ADDR_W(ADDR_W), .CACHE_AW(CACHE_AW), .PRELOAD_LINES(PRELOAD_LINES), .
    .app_rd_data_valid   (app_rd_data_valid),
    .cnt_hit             (cnt_hit),
    .cnt_miss            (cnt_miss),
-   .cnt_evict           (cnt_evict)
+   .cnt_evict           (cnt_evict),
+   .lat_max             (lat_max),
+   .cnt_slow            (cnt_slow)
 );
 
 endmodule

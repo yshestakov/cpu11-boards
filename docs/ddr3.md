@@ -3,7 +3,7 @@
 Goal: more RAM for the PDP-11 CPUs on the QMTech QA7 (`QM_XC7A35T_DDR3`), above all for the vm3 and f11 with their MMU (22-bit physical address, 4 MB),
 where the block RAM allows only 16 to 32 KB. Plan and decisions: the milestones M0 to M4 below.
 
-**Status (2026-12-19): M0 to M3 are done: the bridge works in xsim against the real MIG and DDR3 model, the whole 256 MB passes the tests on the QA7 board, and the vm3 runs from the DDR3 and tests 2 MB of it through its 22-bit MMU.** The f11 and the other CPUs (M4) are not done.
+**Status (2026-12-19): M0 to M4 (f11) are done: the bridge works in xsim against the real MIG and DDR3 model, the whole 256 MB passes the tests on the QA7 board, and the vm3 and the f11 run from the DDR3 and test 2 MB of it through their 22-bit MMUs.** The vm1, vm2, lsi, am4 and t11 are not done.
 
 ## The memory
 
@@ -36,6 +36,7 @@ The rest could be a backing store for emulated disks (not planned yet).
 | `boards/qa7/qa7.core`: targets `vm3_ddr3`, `vm3_ddr3_mmu` | M3: the vm3 with a 2 MB RAM window in the DDR3 (PI program / MMU memory test) |
 | `lib/soc/rtl/wb_soc.v` (`MEM_EXT`), `boards/qa7/rtl/qa7_top.v` (`QA7_DDR3`) | M3: the RAM port of the SoC and the DDR3 variant of the board top |
 | `lib/soc/tst/vm3_mmutest.s`, `.mem`, `mkmem.py` | M3: the MMU test program of the vm3 and the script that makes its image |
+| `boards/qa7/qa7.core`: targets `f11_ddr3`, `f11_ddr3_mmu`, `f11_ddr3_mmu_50` | M4: the f11 with a 2 MB RAM window in the DDR3 at 100 MHz (PI program / MMU test), and the MMU test at 50 MHz |
 
 The Xilinx testbench (clocks, reset, wire delays and the Micron DDR3 model) is example code of the generated MIG and is **not kept in the repository**: `mk_tb.py` patches it at run time.
 
@@ -50,12 +51,16 @@ only written and read with whole lines. Write allocate, one request at a time, o
 | `CACHE_AW` | log2 of the number of lines (9: 512 lines, 8 KB) |
 | `PRELOAD_LINES`, `MEMF` | lines taken from an image (16-bit hex words) at configuration time, valid and dirty, so a test program needs no copy loop (**not tested yet**) |
 
-The FSM: `IDLE` (capture the request, read the tag and the data arrays) - `LOOK` (compare; a hit is answered, a write hit merges the bytes into the line) - on a miss `EVICT` (write the old line back when it is dirty) - `FILLC`
-(read command) - `FILLW` (wait for the line, write it to the array) - `FILLD` (the data array write is registered) - `RELOOK` - `LOOK` (now a hit) - `DONE` (acknowledge for one clock).
-Nothing is accepted before `init_calib_complete`.
+The FSM: `IDLE` (first the write of a parked victim; else capture the request and read the tag and data arrays) - `LOOK` (compare; a hit is answered, a write hit merges the bytes into the line; a miss parks a dirty old line in a
+victim buffer and starts the read of the new line) - `FILLC` (the read command is taken) - `FILLW` (the line arrives: the CPU is **answered from the arriving line**, merged with a write, and the arrays get it) - `DONE` (acknowledge for `ACK_HOLD` clocks)
+- later `VICW` (the victim is written to the DDR3 before the next request is taken: **write behind**, the CPU does not wait for it). Nothing is accepted before `init_calib_complete`. (The first version wrote the victim before the read and looked the line up again
+after the fill: 414 / 336 ns per dirty / clean miss; the write behind and the answer from the arriving line gave 376 / 304 ns.)
 
-Timing from the simulation (100 MHz `ui_clk`): a **hit is acknowledged 3 clocks (30 ns) after the strobe**; the MIG needs about 300 ns from the read command to the data, so a **miss costs about 0.35 to 0.4 us**,
-a dirty miss a little more. Rough estimate for a CPU: with a hit rate of 95 % the average access is about 50 ns. The hit rate for real programs is not measured.
+**Latency monitor.** `lat_max` (the longest access in clocks from the capture to the acknowledge) and `cnt_slow` (accesses over `SLOW_THR` = 62 clocks) are in the `I` reply of `wb_hostmem`. Measured on the board over 64 million misses (half of
+them with a dirty victim): **longest access 57 clocks (570 ns) with the new bridge (59 with the first version), none over 62**. The maximum is set by the refresh and ZQ calibration stalls of the DDR3 controller, not by the bridge.
+
+Timing: a **hit is acknowledged 3 clocks (30 ns) after the strobe**; a **clean miss costs about 0.30 us, a dirty miss about 0.38 us** (the test master adds a few clocks per word); the longest access seen is 57 clocks. Rough estimate for a CPU: with a hit rate of 95 % the average access is
+about 50 ns. The hit rate for real programs is not measured.
 
 Synthesis alone (Vivado 2023.2, `CACHE_AW` = 9, 100 MHz, out of context, no routing): **207 LUTs, 466 registers, 2 RAMB36 + 1 RAMB18** (the data array is one 128-bit wide RAM with byte write enables;
 an earlier version with 16 byte-wide memories needed 17 RAMB18), worst slack +3.2 ns.
@@ -109,7 +114,7 @@ Build result (Vivado 2023.2, strategy `Performance_ExplorePostRoutePhysOpt`): WN
 | retention: 32 MB written, 10 s wait, read back | 0 errors |
 | bridge counters at the end | 271.6M hits, 40.1M misses, 20.1M evictions |
 
-So the cost of a **miss is about 0.34 us for a clean line and 0.41 us when the old line is dirty**; the hit costs 3 clocks (30 ns) plus the master's own cycle. The sequential rate is not the speed of the bridge but of the test master,
+So the cost of a **miss is about 0.34 us for a clean line and 0.41 us when the old line is dirty** (figures of the first bridge; the write behind of M4 brought them to 0.30 and 0.38 us); the hit costs 3 clocks (30 ns) plus the master's own cycle. The sequential rate is not the speed of the bridge but of the test master,
 which needs about 5 clocks per word: a CPU will see the hit time of the bridge. The link tests (`wb_hostmem_tb`) are in iverilog; the host tool and the board were exercised together.
 
 A bug the test caught on the way: the last word's error was lost (the reply was built in the same clock as the last compare); fixed with a wait state, `wb_hostmem_tb` checks it (50 of 50 differing words).
@@ -154,6 +159,32 @@ over the physical memory from 64 KB to 2 MB: 248 windows of 8 KB, writes a patte
 **On the board: `MWVOK`**, 1,015,808 words, the write pass takes 0.79 s (779 ns per word) and the verify pass 0.99 s (971 ns per word); that is the speed of the vm3's four-instruction loop at 50 MHz more than of the memory (one word in eight misses
 the cache, about 0.4 us each). The program was first run in the iverilog simulation of the vm3 SoC (`sim_vm3`, RAM window of 2 MB, one 64-word window): `MWVOK@`. Not done: a failing run (a deliberately wrong mapping) to see `ERR`.
 
+## M4: the f11 (2026-12-19)
+
+The f11 has the same structure as the vm3 (`f11_ddr3`: 2 MB RAM window, 32 KB cache preloaded with the test image, CPU held in reset until the calibration), but its SoC clock is **`ui_clk` itself, 100 MHz**
+(`QA7_DDR3_DIV=8`, `QA7_DDR3_ACK_HOLD=1`; the MMCM of `qa7_ui_pll` only makes the two phases), the clock of `f11_mux`. A direct comparison with the block RAM at the same clock is therefore possible.
+
+| PI, 600 digits | Ticks (20 ms) | Scaled to 100 MHz |
+|----------------|---------------|-------------------|
+| f11, DDR3 RAM, 100 MHz (`f11_ddr3`) | 114 | 114 |
+| f11, block RAM, 115 MHz (`f11_mux_115`) | 98 | 113 |
+
+**At the same clock the f11 with the DDR3 is as fast as with the block RAM** (within 1 %), as the vm3 was; the board test (`board_link_test.py`) passes.
+
+**The MMU memory test** (`f11_ddr3_mmu`, the same program as for the vm3: the F-11 has the same 22-bit MMU registers): the **first version halted after 0.3 s** (`M`, then the ODT of the f11: `000002` and `@`). The simulation of the f11 SoC
+passed (it has a block RAM and no wait states), and the same program with a few `putc` markers passed on the board, so the cause was timing, found with the console ODT of the f11: R4 showed the window (84 of 248), the stack the saved PC and PSW of the
+trap (the PC of the instruction after an `inc r0`, N set). Reading the f11 wrapper (`f11_wb.v`, "Bus transaction timer"): **the f11 gives every bus cycle 64 of its clocks and then takes a bus timeout** (`qt_cnt` reaches 63, `qt_req`).
+That is **640 ns at 100 MHz** and 1.28 us at 50 MHz. A dirty miss of the first bridge (about 414 ns) plus a refresh or calibration stall of the DDR3 and a few clocks of the adapter was sometimes over it; at 50 MHz the same program passed (`f11_ddr3_mmu_50`, 4 of 4).
+The latency monitor measured the worst access of the first bridge as 59 clocks, right at the limit. With the write behind and the answer from the arriving line (57 clocks at the longest, 304 / 376 ns per miss) the f11 passes the MMU test at 100 MHz
+(31 of 31 runs, about 250,000 misses each).
+
+**The margin is small.** The longest access seen (57 clocks) plus the clocks of the CPU adapter and interconnect (a few) is close to the 64 clocks the f11 allows. A program that makes the refresh and a dirty miss coincide in an unlucky way could still get a bus error.
+The robust choice for a bus-timer sensitive CPU is a slower SoC clock: `f11_ddr3_mmu_50` (50 MHz, 1.28 us) has twice the margin; other ways are fewer misses (a bigger cache), refreshes at chosen moments (`app_ref_req`) or a clock domain crossing at an
+independent CPU clock that does not shorten the 64 clocks. Build: WNS +0.139 ns (+0.666 ns for the vm3), WHS +0.037 ns (+0.022 ns).
+
+With the new bridge the vm3 was re-verified: `vm3_ddr3` all checks, 96 ticks for 600 digits (as before); `vm3_ddr3_mmu` `MWVOK` (write pass 0.78 s, verify pass 0.98 s). The xsim variants (plain, 512 lines, wide preload with the half-rate master) pass with identical counters, and the four new
+mutants (no victim write, no merge into the arriving line, wrong victim address, a missing dirty flag) are caught (13, 37, 39 and 9 errors).
+
 ## Milestones
 
 | | Content | State |
@@ -162,7 +193,7 @@ the cache, about 0.4 us each). The program was first run in the iverilog simulat
 | M1 | the bridge and its simulation against the real MIG, DDR3 model | **done** (this document) |
 | M2 | a board target without a CPU: MIG + bridge + a host master on the link (`wb_hostmem`, not the `wb_dbg` window), the 200 MHz MMCM, throughput and the memory test | **done on the board** |
 | M3 | the vm3 with 2 MB through the bridge: `wb_soc` memory port, SoC clock `ui_clk` / 2, the reset held until the calibration, PI time against the block RAM, the MMU memory test | **done on the board** (cache counters on the panel and a window up to 4 MB: not done) |
-| M4 | the f11 and the other CPUs | not started |
+| M4 | the f11 (done on the board, with the bus timer caveat above) and the other CPUs (vm1, vm2, lsi, am4, t11: not started) | f11 **done**, the others open |
 
 ## Open points
 

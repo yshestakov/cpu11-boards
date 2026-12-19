@@ -33,6 +33,12 @@
 //                                   The digits: t, mm, ww: t the memory type (1 block RAM, 2 SDRAM, 3 DDR3), mm = log2 of the size of the memory in KB
 //                                   (00..99: 16 KB is 04, 256 MB is 18), ww the same for the window of it that the SoC maps for the CPU.
 //                                   arg 0xC starts and 0xD ends the record, a start of either record discards one that is open.
+//                                7  memory clock record (after the memory record, not sent if MEM_10KHZ is 0): 0xFA, the kind digit 1, five digits of the
+//                                   clock that counts the latency of the memory (the SDRAM controller, the DDR3 interface) in units of 10 kHz, 0xFB. It is the
+//                                   clock record with one digit more: a host that does not know it drops it (wrong number of digits).
+//                                7  cache record (after the memory clock record, not sent if CACHE_BL is 0): 0xFA, the kind digit 2, five digits ll bb w,
+//                                   0xFB: ll = log2 of the number of lines (00..99), bb = BL, the words of the memory per line (burst length, 01..99), w = log2
+//                                   of the bytes of such a word (SDRAM 32 bit: 2; DDR3 16 bit: 1); the line is bb << w bytes, the cache 2**ll lines.
 //                 host -> FPGA   0  arg 2  report the statistics record (only if STAT_TYPE != 0, else ignored)
 //                 FPGA -> host   3  a hex nibble of the statistics record (only between its start and end marker)
 //                                7  arg 0xE starts and 0xF ends the statistics record: 0xFE, the type, STAT_NIBBLES nibbles (op 3, arg = the nibble,
@@ -53,6 +59,10 @@ module wb_panel #(
    parameter BOARD_ID     = 0,          // see above, 0 - unknown
    parameter MEM_TYPE     = 0,          // memory record (op 7, 0xC .. 0xD): 1 block RAM, 2 SDRAM, 3 DDR3, 0 - not sent
    parameter MEM_KB_LOG2  = 0,          //   log2 of the size of the memory in KB, 0..99
+   parameter MEM_10KHZ    = 0,          // memory clock record: the clock of the memory latency counters in units of 10 kHz, 0 - not sent
+   parameter CACHE_AW     = 0,          // cache record: log2 of the number of lines
+   parameter CACHE_BL     = 0,          //   words of the memory per line (burst length), 0 - the record is not sent
+   parameter CACHE_WB2    = 0,          //   log2 of the bytes of a word of the memory
    parameter WIN_KB_LOG2  = 0,          //   log2 of the size of the window of the CPU in KB, 0..99
    parameter STAT_TYPE    = 0,          // statistics record: its type, 1..15 (1 - wb_ddr3 cache counters), 0 - none
    parameter STAT_NIBBLES = 0,          //   its size in nibbles, 1..64
@@ -94,6 +104,17 @@ localparam [3:0] CD3 = (CLK10C / 1000) % 10;
 localparam [3:0] CD2 = (CLK10C / 100) % 10;
 localparam [3:0] CD1 = (CLK10C / 10) % 10;
 localparam [3:0] CD0 = CLK10C % 10;
+localparam integer MC10C = (MEM_10KHZ > 99999) ? 99999 : MEM_10KHZ;
+localparam [3:0] MC4 = (MC10C / 10000) % 10;
+localparam [3:0] MC3 = (MC10C / 1000) % 10;
+localparam [3:0] MC2 = (MC10C / 100) % 10;
+localparam [3:0] MC1 = (MC10C / 10) % 10;
+localparam [3:0] MC0 = MC10C % 10;
+localparam [3:0] KA2 = (CACHE_AW / 10) % 10;
+localparam [3:0] KA1 = CACHE_AW % 10;
+localparam [3:0] KB2 = (CACHE_BL / 10) % 10;
+localparam [3:0] KB1 = CACHE_BL % 10;
+localparam [3:0] KW  = CACHE_WB2;
 localparam [3:0] MT4 = MEM_TYPE;
 localparam [3:0] MD2 = (MEM_KB_LOG2 / 10) % 10;
 localparam [3:0] MD1 = MEM_KB_LOG2 % 10;
@@ -162,7 +183,11 @@ reg  [4:0]   info_pend;                  // LEDs, KEYs, CPU, PLL, board still to
 reg          clk_pend;                   // the clock record (op 7) is still to be sent, after info_pend
 reg  [2:0]   clk_k;                      // its byte: 0 start, 1..5 digits, 6 end
 reg          mem_pend;                   // the memory record is still to be sent, after the clock record
-reg  [2:0]   mem_k;                      // its byte: 0 start, 1..5 digits, 6 end
+reg  [2:0]   mem_k;
+reg          mclk_pend;                  // the memory clock record is still to be sent, after the memory record
+reg          cach_pend;                  // the cache record is still to be sent, after the memory clock record
+reg  [2:0]   cach_k;                     // its byte, as mclk_k
+reg  [2:0]   mclk_k;                     // its byte: 0 start, 1 kind, 2..6 digits, 7 end                      // its byte: 0 start, 1..5 digits, 6 end
 reg          stat_pend;                  // the statistics record is being sent, after the INFO
 reg  [6:0]   stat_k;                     // its byte: 0 start, 1 type, 2..STAT_NIBBLES+1 nibbles, STAT_NIBBLES+2 end
 reg  [255:0] stat_snap;                  // the statistics taken at the request
@@ -184,8 +209,8 @@ wire         s_go  = s_ex & (force_s[ptr] | (s_chg & gap_ok));
 wire         ref_hit = (REFRESH_CLKS != 0) & (ref_cnt == 32'd0);
 
 wire         stat_go = stat_pend & (stat_gap == 32'd0);
-wire         info_go = ~busy & ((info_pend != 5'd0) | clk_pend | mem_pend | stat_go);
-wire         scan_go = ~busy & (info_pend == 5'd0) & ~clk_pend & ~mem_pend & ~stat_pend & s_go & ~req_all & ~ref_hit;   // not in the cycle that sets force_s
+wire         info_go = ~busy & ((info_pend != 5'd0) | clk_pend | mem_pend | mclk_pend | cach_pend | stat_go);
+wire         scan_go = ~busy & (info_pend == 5'd0) & ~clk_pend & ~mem_pend & ~mclk_pend & ~cach_pend & ~stat_pend & s_go & ~req_all & ~ref_hit;   // not in the cycle that sets force_s
 
 wire         all_taken  = req_all;
 wire         info_taken = req_info;
@@ -205,6 +230,10 @@ begin
       clk_k     <= 3'd0;
       mem_pend  <= 1'b0;
       mem_k     <= 3'd0;
+      mclk_pend <= 1'b0;
+      mclk_k    <= 3'd0;
+      cach_pend <= 1'b0;
+      cach_k    <= 3'd0;
       stat_pend <= 1'b0;
       stat_k    <= 7'd0;
       stat_snap <= 256'd0;
@@ -233,6 +262,10 @@ begin
          clk_k     <= 3'd0;
          mem_pend  <= (MEM_TYPE != 0);
          mem_k     <= 3'd0;
+         mclk_pend <= (MEM_TYPE != 0) & (MC10C != 0);
+         mclk_k    <= 3'd0;
+         cach_pend <= (MEM_TYPE != 0) & (CACHE_BL != 0);
+         cach_k    <= 3'd0;
       end
 
       if (stat_gap != 32'd0)
@@ -307,6 +340,38 @@ begin
                mem_k <= mem_k + 1'b1;
                if (mem_k == 3'd6)
                   mem_pend <= 1'b0;
+            end
+            else if (mclk_pend)
+            begin                                          // the memory clock record
+               case (mclk_k)
+                  3'd0:    tx_byte <= {1'b1, 3'd7, 4'hA};
+                  3'd1:    tx_byte <= {1'b1, 3'd7, 4'd1};
+                  3'd2:    tx_byte <= {1'b1, 3'd7, MC4};
+                  3'd3:    tx_byte <= {1'b1, 3'd7, MC3};
+                  3'd4:    tx_byte <= {1'b1, 3'd7, MC2};
+                  3'd5:    tx_byte <= {1'b1, 3'd7, MC1};
+                  3'd6:    tx_byte <= {1'b1, 3'd7, MC0};
+                  default: tx_byte <= {1'b1, 3'd7, 4'hB};
+               endcase
+               mclk_k <= mclk_k + 1'b1;
+               if (mclk_k == 3'd7)
+                  mclk_pend <= 1'b0;
+            end
+            else if (cach_pend)
+            begin                                          // the cache record
+               case (cach_k)
+                  3'd0:    tx_byte <= {1'b1, 3'd7, 4'hA};
+                  3'd1:    tx_byte <= {1'b1, 3'd7, 4'd2};
+                  3'd2:    tx_byte <= {1'b1, 3'd7, KA2};
+                  3'd3:    tx_byte <= {1'b1, 3'd7, KA1};
+                  3'd4:    tx_byte <= {1'b1, 3'd7, KB2};
+                  3'd5:    tx_byte <= {1'b1, 3'd7, KB1};
+                  3'd6:    tx_byte <= {1'b1, 3'd7, KW};
+                  default: tx_byte <= {1'b1, 3'd7, 4'hB};
+               endcase
+               cach_k <= cach_k + 1'b1;
+               if (cach_k == 3'd7)
+                  cach_pend <= 1'b0;
             end
             else
             begin                                          // the statistics record

@@ -5,7 +5,7 @@
  * engine. The second part is the DOM glue and runs only in a browser.
  *
  * Messages (see tools/panel_server.py):
- *   server: {"type": "state", "link", "info": {board, cpu, pll_mhz, leds, keys, memory, memory_bytes, window_bytes}, "stats": null | {hits, misses, evictions, slow, lat_max}, "leds": [0|1|null],
+ *   server: {"type": "state", "link", "info": {board, cpu, pll_mhz, leds, keys, memory, memory_clock_mhz, cache, memory_bytes, window_bytes}, "stats": null | {hits, misses, evictions, slow, lat_max}, "leds": [0|1|null],
  *            "keys": [0|1|null], "virtual": [bool], "labels": {}}      {"type": "error", "message"}
  *   client: {"cmd": "press"|"release", "key": n, "momentary": bool}    {"cmd": "release"}  {"cmd": "refresh"}
  */
@@ -111,8 +111,10 @@ const PanelLogic = (function () {
     if (info.memory && info.memory_bytes) {
       let m = info.memory + " " + sizeText(info.memory_bytes);
       if (info.window_bytes && info.window_bytes !== info.memory_bytes) m += ", window " + sizeText(info.window_bytes);
+      if (info.memory_clock_mhz) m += ", " + info.memory_clock_mhz + " MHz";
       out.push(m);
     }
+    if (info.cache) out.push("cache " + info.cache);
     return out;
   }
 

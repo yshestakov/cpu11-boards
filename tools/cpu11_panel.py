@@ -48,6 +48,8 @@ def describe(state, labels=None):
     pll = "%g MHz" % state.pll_mhz if state.pll_mhz else "unknown"
     lines.append("board %s, CPU %s, system clock %s, %s LEDs, %s keys" % (state.board_name or "unknown", cpu, pll, state.n_leds, state.n_keys))
     lines.append("memory %s" % (state.mem_text or "not reported"))
+    if state.cache_text:
+        lines.append("cache %s" % state.cache_text)
     return "\n".join(lines)
 
 
@@ -190,7 +192,8 @@ def main(argv=None):
         except TimeoutError as e:
             print(e, file=sys.stderr)
             return 1
-        print(pp.stats_text(cur))
+        ns = pp.stats_clk_ns(client.state)
+        print(pp.stats_text(cur, ns))
         end = time.time() + args.watch
         while time.time() < end:
             t0 = time.time()
@@ -200,7 +203,7 @@ def main(argv=None):
             hits, misses = new["hits"] - cur["hits"], new["misses"] - cur["misses"]
             rate = "%.1f %%" % (100.0 * hits / (hits + misses)) if hits + misses else "-"
             print("%6.0f accesses/s, hit rate %s, %d misses/s, %d write-backs/s, longest access %d ns, %d slow" % (
-                (hits + misses) / dt, rate, misses / dt, (new["evictions"] - cur["evictions"]) / dt, new["lat_max"] * pp.UI_CLK_NS, new["slow"]))
+                (hits + misses) / dt, rate, misses / dt, (new["evictions"] - cur["evictions"]) / dt, new["lat_max"] * ns, new["slow"]))
             cur = new
     elif args.cmd == "watch":
         end = time.time() + args.seconds if args.seconds else None

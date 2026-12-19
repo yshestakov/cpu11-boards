@@ -107,6 +107,8 @@ class LogicTest(unittest.TestCase):
         self.assertEqual(self.call("infoBadges", None), [])
         self.assertEqual(self.call("infoBadges", {"board": "qa7", "memory": "DDR3", "memory_bytes": 268435456, "window_bytes": 2097152}),
                          ["qa7", "DDR3 256 MB, window 2 MB"])
+        self.assertEqual(self.call("infoBadges", {"memory": "SDRAM", "memory_bytes": 8388608, "window_bytes": 65536, "memory_clock_mhz": 27, "cache": "256 bytes, 16 lines of 16 bytes, BL 4"}),
+                         ["SDRAM 8 MB, window 64 KB, 27 MHz", "cache 256 bytes, 16 lines of 16 bytes, BL 4"])
         self.assertEqual(self.call("infoBadges", {"memory": "block RAM", "memory_bytes": 16384, "window_bytes": 16384}), ["block RAM 16 KB"])
         self.assertEqual(self.call("infoBadges", {"memory": None, "memory_bytes": None, "window_bytes": None}), [])
 
@@ -203,7 +205,7 @@ class ServedTest(unittest.IsolatedAsyncioTestCase):
             if m["type"] == "state" and m["link"] and m["info"]["keys"] == 13 and None not in m["keys"] + m["leds"]:
                 break
         self.assertEqual(m["info"], {"board": "de0", "cpu": "vm3", "pll_mhz": 100, "leds": 10, "keys": 13,
-                                       "memory": "block RAM", "memory_bytes": 32768, "window_bytes": 32768})
+                                       "memory": "block RAM", "memory_clock_mhz": None, "cache": None, "cache_bytes": None, "memory_bytes": 32768, "window_bytes": 32768})
         with open(os.path.join(WEB, "boards", "de0.json")) as f:
             b = json.load(f)
         self.assertEqual((len(b["leds"]), len(b["keys"])), (m["info"]["leds"], m["info"]["keys"]))

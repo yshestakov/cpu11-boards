@@ -150,6 +150,15 @@ A board with an SDR SDRAM sets type 2 and its size the same way (see [mem_ctrl.m
 `block RAM 16 KB` when the window is all of the memory), `pp.memory_record(...)` builds one, the WebSocket `info` has `memory`, `memory_bytes` and `window_bytes` (`null` for a bitstream that does not send the record), the WebUI shows a badge.
 Bitstreams built before this record was added do not send it: `cpu11_panel.py info` says `memory not reported`.
 
+**The memory clock record and the cache record (op 7, the clock record with a kind digit in front).** Both are `0xFA`, a **kind** digit, five digits, `0xFB`: six digits instead of the five of the clock record,
+so a host that does not know them drops them (wrong number of digits) and nothing else changes. They follow the memory record and are sent only if the memory record is.
+Kind 1, the **memory clock**: the clock that counts the latency (`lat_max`, `slow`) in units of 10 kHz: the clock of the SDRAM controller (Nano 20K, 54.00 MHz in the `_sdram_27` targets: the SoC runs at half of it) or `ui_clk` of the DDR3 (QA7, 100 MHz).
+It is what turns the clocks of the statistics record into nanoseconds (`cpu11_panel.py stats`: `longest access 79 clocks = 1463 ns`); without it the host assumes 10 ns (DDR3) or, for an SDRAM, the system clock.
+Kind 2, the **cache**: `ll bb w`: `ll` log2 of the number of lines, `bb` the words of the memory per line (the burst length, BL), `w` log2 of the bytes of such a word; the line is `bb << w` bytes, the cache `2**ll` lines
+(Nano 20K: 9, 4, 2: 512 lines of 16 bytes, 8 KB; QA7: 11, 8, 1: 2048 lines of 16 bytes, 32 KB). `wb_panel` has the parameters `MEM_10KHZ`, `CACHE_AW`, `CACHE_BL`, `CACHE_WB2` (0: not sent), `wb_soc` `MEM_10KHZ`, `MEM_CACHE_AW`,
+`MEM_CACHE_BL`, `MEM_CACHE_WB2`. The host: `PanelState.mem_clock_mhz`, `cache_lines`, `cache_line_bytes`, `cache_bytes`, `cache_text`; `info` prints `memory SDRAM 8 MB, window 64 KB, clock 54 MHz` and `cache 8 KB, 512 lines of 16 bytes, BL 4`;
+the WebSocket `info` has `memory_clock_mhz`, `cache`, `cache_bytes` and the WebUI shows them in the badges.
+
 **The statistics record (op 0 arg 2 to ask, op 7 markers 0xE and 0xF, nibbles in op 3).** Counters that change all the time are not sent on their own: the host asks (`0x82`) and gets one record,
 `0xFE`, the **type** and the **nibbles** (each a byte `0xB0 | n`, hex, the most significant first), `0xFF`. The values are captured in one clock at the request, so the fields belong together.
 Type 1, **the cache counters of `wb_ddr3`**, 36 nibbles = hits, misses, evictions (write-backs of a dirty line), slow accesses (32 bit each) and the longest access (16 bit), in this order;

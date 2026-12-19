@@ -68,6 +68,25 @@ SDRAM = [
 ]
 
 
+# the same with the Gowin SDRAM controller IP and wb_sdram_gw (macro NANO20K_SDRC_GW): (target name, cpu, image flag, MEM_AW, IMG_WORDS, description, controller MHz, the SoC on half of it)
+GWSDRAM = [
+    ('vm2_gwsdram_27',      'vm2', 'image_vm2',          15, 8192,  'the test program (PI)', 54, True),
+    ('vm2_gwsdram_mem_27',  'vm2', 'image_vm2_memtest',  15, 8192,  'the memory test (a pattern over 8 KB .. 56 KB)', 54, True),
+    ('vm2_gwsdram_54',      'vm2', 'image_vm2',          15, 8192,  'the test program (PI)', 54, False),
+    ('vm2_gwsdram_mem_54',  'vm2', 'image_vm2_memtest',  15, 8192,  'the memory test (a pattern over 8 KB .. 56 KB)', 54, False),
+    ('vm2_gwsdram_mem_108', 'vm2', 'image_vm2_memtest',  15, 8192,  'the memory test (a pattern over 8 KB .. 56 KB), the controller at 108 MHz', 108, True),
+    ('vm2_gwsdram_108',     'vm2', 'image_vm2',          15, 8192,  'the test program (PI), the controller at 108 MHz', 108, True),
+    ('vm3_gwsdram_108', 'vm3', 'image_vm3', 20, 8192,  'the test program (PI), a 2 MB RAM window, the controller at 108 MHz', 108, True),
+    ('f11_gwsdram_108', 'f11', 'image_f11', 20, 8192,  'the test program (PI), a 2 MB RAM window, the controller at 108 MHz', 108, True),
+    ('vm1_gwsdram_108', 'vm1', 'image_vm1', 15, 8192,  'the test program (PI), the controller at 108 MHz', 108, True),
+    ('lsi_gwsdram_108', 'lsi', 'image_lsi', 15, 8192,  'the test program (PI), the controller at 108 MHz', 108, True),
+    ('am4_gwsdram_108', 'am4', 'image_am4', 15, 8192,  'the test program (PI), the controller at 108 MHz', 108, True),
+    ('t11_gwsdram_108', 't11', 'image_t11', 15, 8192,  'the test program, the controller at 108 MHz', 108, True),
+    ('vm3_gwsdram_mmu_108', 'vm3', 'image_vm3_mmutest',  20, 16384, 'the 22-bit MMU memory test over 64 KB .. 2 MB, the controller at 108 MHz', 108, True),
+    ('f11_gwsdram_mmu_108', 'f11', 'image_vm3_mmutest',  20, 16384, 'the 22-bit MMU memory test over 64 KB .. 2 MB, the controller at 108 MHz', 108, True),
+]
+
+
 def name(f):
     return ('%g' % f).replace('.', '_')
 
@@ -127,6 +146,32 @@ def generate():
         sd[0] += "  %s:\n    files:\n      - syn/nano20k_%s.v: {file_type: verilogSource}\n\n" % (dn, tname)
         sd[1] += ("  %s:\n    <<: *default\n    description: %s SoC at 27 MHz (the memory clock) with the RAM in the embedded SDRAM, %s\n"
                   "    filesets: [%s, rtl, sdram_soc, constraints]\n    flags: {%s: true, %s: true}\n\n" % (tname, cpu.upper(), what, dn, 'cpu_' + cpu, img))
+    # the Gowin controller
+    gw = regions['gwsdram'] = ['', '']
+    for tname, cpu, img, maw, words, what, cmhz, half in GWSDRAM:
+        cid, flags, extra = CPU[cpu]
+        extra = dict(extra)
+        extra['MEM_AW'] = maw
+        i, fb = RATIO[cmhz]
+        soc = int(round(cmhz * 1e6)) // (2 if half else 1)
+        div = soc // 921600
+        lb = soc // div
+        lines = ["// Macros of the target %s: the %s with the RAM in the embedded SDRAM behind the Gowin SDRAM controller IP and the cache of wb_sdram_gw (docs/mem_ctrl.md)," % (tname, cpu),
+                 "// the controller at %g MHz, the SoC at %g MHz, link divisor %d. RAM window 2**%d words, %d words of the image are copied into the SDRAM: %s." % (cmhz, soc / 1e6, div, maw, words, what),
+                 "`define NANO20K_SDRAM 1", "`define NANO20K_SDRC_GW 1"]
+        if half:
+            lines.append("`define NANO20K_SOC_HALF 1")
+        lines += ["`define NANO20K_SYS_CLOCK %d" % soc, "`define NANO20K_LINK_BAUD %d" % lb, "`define NANO20K_CPU_ID %d" % cid,
+                  "`define NANO20K_PLL_IDIV %d" % (i - 1), "`define NANO20K_PLL_FBDIV %d" % (fb - 1), "`define NANO20K_PLL_ODIV %d" % odiv(cmhz),
+                  "`define NANO20K_IMG_WORDS %d" % words,
+                  # the phase of the chip clock (CLKOUTP, steps of 22.5 degrees): about 3.5 ns ahead of the controller clock; measured at 54 MHz with the host suite: 247.5 .. 337.5 degrees work at 54 MHz, 180 .. 337.5 at 108 MHz
+                  "`define NANO20K_PLL_PSDA \"%s\"" % ("1101" if cmhz <= 54 else "1100")]
+        lines += ["`define NANO20K_%s %s" % (k, v) for k, v in extra.items()]
+        dn = 'defs_' + tname
+        files['syn/nano20k_%s.v' % tname] = '\n'.join(lines) + '\n'
+        gw[0] += "  %s:\n    files:\n      - syn/nano20k_%s.v: {file_type: verilogSource}\n\n" % (dn, tname)
+        gw[1] += ("  %s:\n    <<: *default\n    description: %s SoC at %g MHz with the RAM in the embedded SDRAM, Gowin controller IP at %g MHz and the cache, %s\n"
+                  "    filesets: [%s, rtl, sdram_gw_soc, constraints]\n    flags: {%s: true, %s: true, sdrc_model: false}\n\n" % (tname, cpu.upper(), soc / 1e6, cmhz, what, dn, 'cpu_' + cpu, img))
     return files, regions
 
 

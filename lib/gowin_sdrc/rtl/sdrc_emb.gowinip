@@ -1,0 +1,4 @@
+Marker of the Gowin IP "SDRAM Controller" for the embedded SDRAM (SDRC_EMB, IPUG279). It is not a source: boards/nano20k/gw_project.py replaces it by the
+files of the IP in the Gowin installation ($GOWIN_IDE/ipcore/SDRC_EMB/data/GENERAL, default /opt/gowin/IDE), in the order of the IP generator:
+SDRAM_controller_top_SIP.v sdrc_control_fsm.v sdrc_user_interface.v sdrc_autorefresh.v sdrc_top.v top_defines.v, and adds that directory to the include path.
+The IP is encrypted (IEEE 1735) and licensed by Gowin: it is read in place and never copied into this repository.

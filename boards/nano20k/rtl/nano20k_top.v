@@ -116,12 +116,12 @@ wire  [1:0] mem_sel;
 wire  [3:0] xleds;
 
 `ifdef NANO20K_SDRAM
-wire        clk_wb, clk_mc;
+wire        clk_wb, clk_mc, clk_ps;
 nano20k_sdram_pll corepll
 (
    .clkin(clk27),
    .clk_wb(clk_wb),
-   .clk_mc(clk_mc),
+   .clk_mc(clk_mc), .clk_ps(clk_ps),
    .locked(sys_plock)
 );
 `ifdef NANO20K_SOC_HALF
@@ -133,15 +133,32 @@ assign sys_clk_p = clk_wb;
 `endif
 assign sys_clk_n = ~sys_clk_p;                  // as in nano20k_pll.v: the inverter gives a working 180 degree copy
 
-wire        sd_cke, sd_cs_n, sd_ras_n, sd_cas_n, sd_we_n, sd_oe, sdram_rst;
-wire  [3:0] sd_dqm;
-wire [12:0] sd_a;
-wire  [1:0] sd_ba;
-wire [31:0] sd_dq_o;
+wire        sdram_rst;
 wire [15:0] lat_max;
 wire [31:0] cnt_slow, cnt_hit, cnt_miss, cnt_evict;
 assign sdram_rst = ~sys_plock;                  // not the reset of the CPU: a CPU reset must not wipe the RAM
 
+`ifdef NANO20K_SDRC_GW
+`ifndef NANO20K_SDRC_CLK
+`define NANO20K_SDRC_CLK clk_ps        // the clock of the chip: clk_ps (CLKOUTP, NANO20K_PLL_PSDA), clk_wb or ~clk_wb
+`endif
+// the Gowin SDRAM controller IP (embedded SDRAM, 32 bit): the cache of wb_sdram_gw in front of it, the controller clock is the clock of the cache (clk_wb),
+// the chip gets the same clock (no phase shift: the margins at 54..108 MHz are large; the reference design of Gowin shifts it by 45 degrees at 165 MHz)
+wb_sdram_gw #(.ADDR_W(22), .MEMF("test.mem"), .IMG_WORDS(`NANO20K_IMG_WORDS), .CACHE_AW(`NANO20K_CACHE_AW), .BL(`NANO20K_BL), .SLOW_THR(40 * WBPS), .ACK_HOLD(WBPS)) sdram
+(
+   .wb_clk_i(clk_wb), .sdram_clk_i(`NANO20K_SDRC_CLK), .rst_i(sdram_rst), .lock_i(sys_plock),
+   .adr_i(mem_adr), .dat_i(mem_dat_w), .dat_o(mem_dat_r), .cyc_i(mem_cyc), .stb_i(mem_stb), .we_i(mem_we), .sel_i(mem_sel), .ack_o(mem_ack),
+   .ready_o(mem_ready),
+   .O_sdram_clk(O_sdram_clk), .O_sdram_cke(O_sdram_cke), .O_sdram_cs_n(O_sdram_cs_n), .O_sdram_cas_n(O_sdram_cas_n), .O_sdram_ras_n(O_sdram_ras_n),
+   .O_sdram_wen_n(O_sdram_wen_n), .O_sdram_dqm(O_sdram_dqm), .O_sdram_addr(O_sdram_addr), .O_sdram_ba(O_sdram_ba), .IO_sdram_dq(IO_sdram_dq),
+   .lat_max(lat_max), .cnt_slow(cnt_slow), .cnt_hit(cnt_hit), .cnt_miss(cnt_miss), .cnt_evict(cnt_evict)
+);
+`else
+wire        sd_cke, sd_cs_n, sd_ras_n, sd_cas_n, sd_we_n, sd_oe;
+wire  [3:0] sd_dqm;
+wire [12:0] sd_a;
+wire  [1:0] sd_ba;
+wire [31:0] sd_dq_o;
 wb_sdram #(.ADDR_W(22), .WIDE(1), .WB_HZ(SYSCLK * WBPS), .MEMF("test.mem"), .IMG_WORDS(`NANO20K_IMG_WORDS), .CACHE_AW(`NANO20K_CACHE_AW), .BL(`NANO20K_BL), .SLOW_THR(40 * WBPS)) sdram
 (
    .wb_clk_i(clk_wb), .mc_clk_i(clk_mc), .rst_i(sdram_rst),
@@ -161,6 +178,7 @@ assign O_sdram_dqm   = sd_dqm;
 assign O_sdram_addr  = sd_a[10:0];
 assign O_sdram_ba    = sd_ba;
 assign IO_sdram_dq   = sd_oe ? sd_dq_o : 32'bz;
+`endif
 assign xleds = {mem_ready, lat_max > 63 * WBPS, lat_max > 50 * WBPS, cnt_slow != 32'd0};
 `else
 nano20k_pll corepll
@@ -207,6 +225,14 @@ wb_soc #(
 `ifdef NANO20K_SDRAM
    .MEM_EXT(1),
    .MEM_GNT(`NANO20K_MEM_GNT),
+   .MEM_TYPE(2),                            // the memory record of the panel: SDRAM, the 8 MB (2**13 KB) of the GW2AR-18; the window is MEM_AW
+   .MEM_KB_LOG2(13),
+   .MEM_10KHZ((SYSCLK * WBPS) / 10000),      // the clock of the latency counters: the controller clock
+   .MEM_CACHE_AW(`NANO20K_CACHE_AW),         // the cache record: lines, words per line (BL), 4 byte words
+   .MEM_CACHE_BL(`NANO20K_BL),
+   .MEM_CACHE_WB2(2),
+   .PANEL_STAT_TYPE(1),                     // the cache counters of wb_sdram, the record of wb_ddr3 (type 1, 36 nibbles; latency in clocks of the controller)
+   .PANEL_STAT_NIBBLES(36),
 `endif
    .GPIO_ADDR(`NANO20K_GPIO_ADDR),
    .GPIO_AMASK(`NANO20K_GPIO_AMASK),
@@ -259,7 +285,11 @@ wb_soc #(
 
    .panel_xleds_i(xleds),
    .panel_keys_i(keys_b),
+`ifdef NANO20K_SDRAM
+   .panel_stat_i({112'd0, cnt_hit, cnt_miss, cnt_evict, cnt_slow, lat_max}),
+`else
    .panel_stat_i(256'd0),
+`endif
    .panel_keys_o(keys_eff),
 
    .tty_end(tty_end),

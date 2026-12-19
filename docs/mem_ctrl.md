@@ -200,4 +200,46 @@ A CPU program has locality, but how a real load fares against the bus timers (51
 - **Not tested on the board:** the other nine targets (`vm2_sdram_27` PI again with the grant, `vm3`, `f11`, `vm1`, `lsi`, `am4`, `t11` PI programs and the `vm3` and `f11` MMU memory tests over a 2 MB window) were built with the grant (all meet timing, Fmax of the 54 MHz clock 63 to 86 MHz) but not loaded.
 `tools/board_console_check.py` resets the CPU over the link and checks the console text (`--expect MWVOK`).
 
+**The Gowin SDRAM controller IP with the cache (`wb_sdram_gw`, 2026-12-19).** The OpenCores controller was put aside for the Nano 20K: Gowin's own IP (`SDRAM_controller_top_SIP`, IPUG279, `ipcore/SDRC_EMB`) takes a start address
+and a burst length and moves whole bursts (write: one word per clock from the clock of the command; read: the words come 12 clocks after the command), with no 2:1 clock rule. The IP is encrypted (IEEE 1735) and licensed, so it stays
+in the Gowin installation: the core `yshestakov:ip:gowin_sdrc` holds only `rtl/sdrc_defines.v` (the two macros the generator writes: `MODULE_NAME`, `GW2AR18`) and the marker `rtl/sdrc_emb.gowinip`, which `boards/nano20k/gw_project.py`
+expands to the files of `$GOWIN_IDE/ipcore/SDRC_EMB/data/GENERAL` (default `/opt/gowin/IDE`) in the order of the generator, with that directory on the include path. With the flag `sdrc_model` the core is `tb/sdrc_model.v`, a
+behavioural model of the user interface with the same module name, written from a gate level simulation of the netlist of Gowin's reference design (`SDRC_2AR18K.rar`) against a Micron 2M x 32 model. The embedded SDRAM ports `O_sdram_*`
+and `IO_sdram_dq` need no pin constraints. Interface in short: a command is a one clock low pulse of `I_sdrc_wr_n` / `I_sdrc_rd_n` while `O_sdrc_busy_n` is high, `I_sdrc_addr` = {bank 2, row 11, column 8} (a 32-bit word), `I_sdrc_data_len` = words - 1;
+`O_sdrc_wrd_ack` pulses 3 clocks after the command and `O_sdrc_busy_n` falls in clock 4 (the next command only after it is high again); a write is busy until clock 16 + len, a read delivers `O_sdrc_rd_valid` words in the clocks 13 .. 13 + len.
+`lib/wb_sdram_gw` (core `yshestakov:wb:wb_sdram_gw`) is the cache of `wb_sdram` (direct mapped, write-back, write-allocate, a line is one burst, victim buffer written in the background, early answer when the word arrives) over this interface;
+same ports and statistics as `wb_sdram`, parameters `ADDR_W`, `CACHE_AW`, `BL`, `ACK_HOLD`. Its testbench (`fusesoc run --target=sim yshestakov:wb:wb_sdram_gw`) passes with the model and, with `-DGW_REAL`, with the gate level netlist of the reference
+design and the Micron model; it includes back-to-back requests (no gap between the acknowledge and the next request), which found a bug: the acknowledge must not outlive the request (`ACK_HOLD` clocks, 1 for a SoC on the controller clock,
+2 for a SoC on half of it); `wb_sdram` (OpenCores) has the same hold-until-released acknowledge and was not changed.
+**The phase of the chip clock decides.** The IP gets `I_sdram_clk` separately; the reference design shifts it by about 45 degrees at 165 MHz. On the Nano 20K at 54 MHz the host suite (`tools/ddr3_test.py --id SD`) was run with the rPLL output CLKOUTP at
+every second step of `PSDA_SEL` (22.5 degrees): the spot checks pass from 247.5 to 337.5 degrees and fail at 0, 22.5, 45 .. 225 degrees (at 0 degrees the read data of the byte lanes come from different beats, at 180 degrees the whole burst is one word late).
+The targets at 54 MHz use 292.5 degrees (`NANO20K_PLL_PSDA "1101"`, the middle of the window, about 3.5 ns ahead of the controller clock). At 108 MHz (`gwsdram_test_cache_108`, all 16 steps, spot checks) the window is 180 to 337.5 degrees
+(pass) against 0 to 157.5 (fail): the same time shift is another angle, the targets use 270 degrees (`"1100"`).
+**On the board** (`gwsdram_test_cache_54`: host suite, cache 8 KB of 16-byte lines, 54 MHz): ALL OK (21 spot checks, 1M words sequential at the bottom and the top, stride 8 and 4096; the longest access 61 clocks).
+The vm2 memory test from the SDRAM: `vm2_gwsdram_mem_27` (controller 54 MHz, SoC 27 MHz) and `vm2_gwsdram_mem_54` (the SoC on the controller clock, 54 MHz): `MWVOK` in 4 of 4 runs (`board_console_check.py`); the panel shows
+`memory SDRAM 8 MB, window 64 KB, clock 54 MHz` and `cache 8 KB, 512 lines of 16 bytes, BL 4`. `vm2_gwsdram_mem_108` (the controller at 108 MHz, the SoC at 54 MHz, phase 270 degrees): `MWVOK` 4 of 4, panel `clock 108 MHz`, 0 slow accesses, the longest 44 clocks = 407 ns. The host suite was not run at 108 MHz (spot checks only).
+
+**All CPUs on the Gowin controller (Tang Nano 20K, 2026-12-19).** Cache 8 KB (512 lines of 16 bytes, BL 4), the bus grant on; the controller clock is the clock the build is constrained to (Fmax is the one of that clock),
+the SoC runs at half of it except `vm2_gwsdram_54`. Board tests: `board_test.sh link` (`board_link_test.py --chunk 32`: echo, warm and power reset, PI digits; the t11 with `--program t11`) for the PI targets,
+`board_console_check.py --expect MWVOK --runs 4` for the memory tests (`panel stats` after it).
+
+| Target | CPU | Controller / SoC (MHz) | Fmax (MHz) | LUT | Test | Result |
+|---|---|---|---|---|---|---|
+| `vm2_gwsdram_27` | vm2 | 54 / 27 | 127.9 | 4081 | link, PI | all checks passed |
+| `vm2_gwsdram_54` | vm2 | 54 / 54 | 56.6 | 4077 | link, PI | all checks passed |
+| `vm2_gwsdram_mem_27` | vm2 | 54 / 27 | - | - | memory test | MWVOK 4/4 |
+| `vm2_gwsdram_mem_54` | vm2 | 54 / 54 | 56.7 | - | memory test | MWVOK 4/4 |
+| `vm2_gwsdram_mem_108` | vm2 | 108 / 54 | 116.6 | - | memory test | MWVOK 4/4, 0 slow, longest 44 clocks |
+| `vm2_gwsdram_108` | vm2 | 108 / 54 | 118.6 | 4043 | link, PI | all checks passed |
+| `vm3_gwsdram_108` | vm3 | 108 / 54 | 108.4 | 5601 | link, PI | all checks passed |
+| `f11_gwsdram_108` | f11 | 108 / 54 | 114.6 | 5270 | link, PI | all checks passed |
+| `vm1_gwsdram_108` | vm1 | 108 / 54 | 119.8 | 3799 | link, PI | all checks passed |
+| `lsi_gwsdram_108` | lsi | 108 / 54 | 114.1 | 3711 | link, PI | all checks passed |
+| `am4_gwsdram_108` | am4 | 108 / 54 | 132.4 | 2957 | link, PI | all checks passed |
+| `t11_gwsdram_108` | t11 | 108 / 54 | 110.4 | 3609 | link, t11 program | all checks passed |
+| `vm3_gwsdram_mmu_108` | vm3 | 108 / 54 | 112.7 | 5657 | 22-bit MMU memory test, 2 MB window | MWVOK 4/4, hit rate 98.8 %, 0 slow, longest 59 clocks |
+| `f11_gwsdram_mmu_108` | f11 | 108 / 54 | 118.3 | 5521 | 22-bit MMU memory test, 2 MB window | MWVOK 4/4, hit rate 98.5 %, 0 slow, longest 43 clocks |
+
+The vm3 build is the tightest (Fmax 108.4 against 108 MHz). Not run: the host suite at 108 MHz (spot checks only), a longer soak, the phase window of the chip clock on another board or temperature.
+
 **Decisions taken** (against the open questions of section 3): the VLNV is `yshestakov:ip:mem_ctrl`; the repository root is the core root; the licence is left as in the file headers (the core file says so, the field was not set to an SPDX id); the alternatives of section 1 were not evaluated, because the controller works.

@@ -1,0 +1,17 @@
+// Macros of the target t11_gwsdram_108: the t11 with the RAM in the embedded SDRAM behind the Gowin SDRAM controller IP and the cache of wb_sdram_gw (docs/mem_ctrl.md),
+// the controller at 108 MHz, the SoC at 54 MHz, link divisor 58. RAM window 2**15 words, 8192 words of the image are copied into the SDRAM: the test program, the controller at 108 MHz.
+`define NANO20K_SDRAM 1
+`define NANO20K_SDRC_GW 1
+`define NANO20K_SOC_HALF 1
+`define NANO20K_SYS_CLOCK 54000000
+`define NANO20K_LINK_BAUD 931034
+`define NANO20K_CPU_ID 5
+`define NANO20K_PLL_IDIV 0
+`define NANO20K_PLL_FBDIV 3
+`define NANO20K_PLL_ODIV 8
+`define NANO20K_IMG_WORDS 8192
+`define NANO20K_PLL_PSDA "1100"
+`define NANO20K_CPU_REGS 2
+`define NANO20K_ACK_UNMAPPED 1
+`define NANO20K_START 5
+`define NANO20K_MEM_AW 15

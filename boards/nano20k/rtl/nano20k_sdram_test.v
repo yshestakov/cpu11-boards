@@ -46,8 +46,8 @@ module nano20k_sdram
 localparam SYSCLK = `NANO20K_SYS_CLOCK;
 localparam ADDR_W = 22;
 
-wire clk_wb, clk_mc, locked;
-nano20k_sdram_pll pll (.clkin(clk27), .clk_wb(clk_wb), .clk_mc(clk_mc), .locked(locked));
+wire clk_wb, clk_mc, clk_ps, locked;
+nano20k_sdram_pll pll (.clkin(clk27), .clk_wb(clk_wb), .clk_mc(clk_mc), .clk_ps(clk_ps), .locked(locked));
 
 // reset: the PLL lock, the button S1, and a few clocks after the lock
 reg [3:0] por = 4'd0;
@@ -68,6 +68,21 @@ wire [1:0]   wb_sel;
 wire [15:0]  lat_max;
 wire [31:0]  cnt_slow, cnt_hit, cnt_miss, cnt_evict;
 
+`ifdef NANO20K_SDRC_GW
+`ifndef NANO20K_SDRC_CLK
+`define NANO20K_SDRC_CLK clk_ps        // the clock of the chip: clk_ps (CLKOUTP, NANO20K_PLL_PSDA), clk_wb or ~clk_wb
+`endif
+// the Gowin SDRAM controller IP with the cache (wb_sdram_gw); the chip gets clk_wb (no shift)
+wb_sdram_gw #(.ADDR_W(ADDR_W), .CACHE_AW(`NANO20K_CACHE_AW), .BL(`NANO20K_BL), .SLOW_THR(62)) sdram
+(
+   .wb_clk_i(clk_wb), .sdram_clk_i(`NANO20K_SDRC_CLK), .rst_i(rst), .lock_i(1'b1),
+   .adr_i(wb_adr), .dat_i(wb_dat_w), .dat_o(wb_dat_r), .cyc_i(wb_cyc), .stb_i(wb_stb), .we_i(wb_we), .sel_i(wb_sel), .ack_o(wb_ack),
+   .ready_o(ready),
+   .O_sdram_clk(O_sdram_clk), .O_sdram_cke(O_sdram_cke), .O_sdram_cs_n(O_sdram_cs_n), .O_sdram_cas_n(O_sdram_cas_n), .O_sdram_ras_n(O_sdram_ras_n),
+   .O_sdram_wen_n(O_sdram_wen_n), .O_sdram_dqm(O_sdram_dqm), .O_sdram_addr(O_sdram_addr), .O_sdram_ba(O_sdram_ba), .IO_sdram_dq(IO_sdram_dq),
+   .lat_max(lat_max), .cnt_slow(cnt_slow), .cnt_hit(cnt_hit), .cnt_miss(cnt_miss), .cnt_evict(cnt_evict)
+);
+`else
 wire         sd_cke, sd_cs_n, sd_ras_n, sd_cas_n, sd_we_n, sd_oe;
 wire [3:0]   sd_dqm;
 wire [12:0]  sd_a;
@@ -94,6 +109,7 @@ assign O_sdram_dqm   = sd_dqm;
 assign O_sdram_addr  = sd_a[10:0];
 assign O_sdram_ba    = sd_ba;
 assign IO_sdram_dq   = sd_oe ? sd_dq_o : 32'bz;
+`endif
 
 // ---- the link: channel 0 the host memory, channel 1 an echo
 wire [15:0] mx_rx_data;

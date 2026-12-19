@@ -15,6 +15,10 @@ import sys
 import yaml
 
 
+# the files of the SDRAM controller IP in the order of the generator (sdrc_defines.v of the IP comes from lib/gowin_sdrc)
+IP_FILES = ["SDRAM_controller_top_SIP.v", "sdrc_control_fsm.v", "sdrc_user_interface.v", "sdrc_autorefresh.v", "sdrc_top.v", "top_defines.v"]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("edam")
@@ -37,6 +41,16 @@ def main():
     for f in files:
         name = f["name"]
         ft = f.get("file_type", "")
+        if name.endswith(".gowinip"):
+            # the marker of a Gowin IP (lib/gowin_sdrc): the encrypted files are read in place from the Gowin installation
+            ipdir = os.path.join(os.environ.get("GOWIN_IDE", "/opt/gowin/IDE"), "ipcore", "SDRC_EMB", "data", "GENERAL")
+            for n in IP_FILES:
+                if not os.path.exists(os.path.join(ipdir, n)):
+                    sys.exit("Gowin IP file not found: %s (set GOWIN_IDE)" % os.path.join(ipdir, n))
+                lines.append('add_file -type verilog "%s"' % os.path.join(ipdir, n))
+            if ipdir not in incdirs:
+                incdirs.append(ipdir)
+            continue
         if f.get("is_include_file"):
             d = f.get("include_path") or os.path.dirname(name)
             if d not in incdirs:

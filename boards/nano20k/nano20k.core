@@ -49,6 +49,10 @@ filesets:
     files:
       - syn/nano20k_gwsdram_test_cache_54.v: {file_type: verilogSource}
 
+  defs_gwsdram_test_cache_108:
+    files:
+      - syn/nano20k_gwsdram_test_cache_108.v: {file_type: verilogSource}
+
   defs_sdram_test_54:
     files:
       - syn/nano20k_sdram_test_54.v: {file_type: verilogSource}
@@ -130,6 +134,10 @@ filesets:
   defs_vm2_gwsdram_mem_54:
     files:
       - syn/nano20k_vm2_gwsdram_mem_54.v: {file_type: verilogSource}
+
+  defs_vm2_gwsdram_mem_108:
+    files:
+      - syn/nano20k_vm2_gwsdram_mem_108.v: {file_type: verilogSource}
 
   defs_vm2_gwsdram_108:
     files:
@@ -594,6 +602,13 @@ targets:
     flags: {sdrc_model: false}
     toplevel: nano20k_sdram
 
+  gwsdram_test_cache_108:
+    <<: *default
+    description: SDRAM bring-up at 108 MHz with the Gowin controller IP and the cache, host memory test over the USB UART
+    filesets: [defs_gwsdram_test_cache_108, rtl_sdram_gw, constraints]
+    flags: {sdrc_model: false}
+    toplevel: nano20k_sdram
+
   # the CPUs with the RAM in the SDRAM (embedded SDRAM + OpenCores controller + write-back cache, docs/mem_ctrl.md): the program is copied from test.mem into the SDRAM at the
   # start, the CPU waits for it; panel LED8..11: an access of more than 40 clocks, the longest access over 50 and 63 clocks of the SoC, SDRAM ready. The SoC runs on the
   # memory clock (27 MHz), the controller at 54 MHz: with the SoC on the clock of the controller (49.5 MHz) the vm2 printed nothing, its bus timer (51 clocks) is
@@ -684,6 +699,12 @@ targets:
     <<: *default
     description: VM2 SoC at 54 MHz with the RAM in the embedded SDRAM, Gowin controller IP at 54 MHz and the cache, the memory test (a pattern over 8 KB .. 56 KB)
     filesets: [defs_vm2_gwsdram_mem_54, rtl, sdram_gw_soc, constraints]
+    flags: {cpu_vm2: true, image_vm2_memtest: true, sdrc_model: false}
+
+  vm2_gwsdram_mem_108:
+    <<: *default
+    description: VM2 SoC at 54 MHz with the RAM in the embedded SDRAM, Gowin controller IP at 108 MHz and the cache, the memory test (a pattern over 8 KB .. 56 KB), the controller at 108 MHz
+    filesets: [defs_vm2_gwsdram_mem_108, rtl, sdram_gw_soc, constraints]
     flags: {cpu_vm2: true, image_vm2_memtest: true, sdrc_model: false}
 
   vm2_gwsdram_108:

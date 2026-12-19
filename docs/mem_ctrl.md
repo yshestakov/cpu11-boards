@@ -213,9 +213,11 @@ design and the Micron model; it includes back-to-back requests (no gap between t
 2 for a SoC on half of it); `wb_sdram` (OpenCores) has the same hold-until-released acknowledge and was not changed.
 **The phase of the chip clock decides.** The IP gets `I_sdram_clk` separately; the reference design shifts it by about 45 degrees at 165 MHz. On the Nano 20K at 54 MHz the host suite (`tools/ddr3_test.py --id SD`) was run with the rPLL output CLKOUTP at
 every second step of `PSDA_SEL` (22.5 degrees): the spot checks pass from 247.5 to 337.5 degrees and fail at 0, 22.5, 45 .. 225 degrees (at 0 degrees the read data of the byte lanes come from different beats, at 180 degrees the whole burst is one word late).
-The targets use 292.5 degrees (`NANO20K_PLL_PSDA "1101"`, the middle of the window, about 3.5 ns ahead of the controller clock); for other clocks the window moves (the same time is another angle), a value for 108 MHz is a guess (`1010`) and not measured.
+The targets at 54 MHz use 292.5 degrees (`NANO20K_PLL_PSDA "1101"`, the middle of the window, about 3.5 ns ahead of the controller clock). At 108 MHz (`gwsdram_test_cache_108`, all 16 steps, spot checks) the window is 180 to 337.5 degrees
+(pass) against 0 to 157.5 (fail): the same time shift is another angle, the targets use 270 degrees (`"1100"`).
 **On the board** (`gwsdram_test_cache_54`: host suite, cache 8 KB of 16-byte lines, 54 MHz): ALL OK (21 spot checks, 1M words sequential at the bottom and the top, stride 8 and 4096; the longest access 61 clocks).
 The vm2 memory test from the SDRAM: `vm2_gwsdram_mem_27` (controller 54 MHz, SoC 27 MHz) and `vm2_gwsdram_mem_54` (the SoC on the controller clock, 54 MHz): `MWVOK` in 4 of 4 runs (`board_console_check.py`); the panel shows
-`memory SDRAM 8 MB, window 64 KB, clock 54 MHz` and `cache 8 KB, 512 lines of 16 bytes, BL 4`. Not run on the board: `vm2_gwsdram_27` and `vm2_gwsdram_54` (PI), `vm2_gwsdram_108`, the other CPUs.
+`memory SDRAM 8 MB, window 64 KB, clock 54 MHz` and `cache 8 KB, 512 lines of 16 bytes, BL 4`. `vm2_gwsdram_mem_108` (the controller at 108 MHz, the SoC at 54 MHz, phase 270 degrees): `MWVOK` 4 of 4, panel `clock 108 MHz`, 0 slow accesses, the longest 44 clocks = 407 ns. The host suite was not run at 108 MHz (spot checks only).
+Not run on the board: the PI targets (`vm2_gwsdram_27`, `vm2_gwsdram_54`, `vm2_gwsdram_108`), the other CPUs.
 
 **Decisions taken** (against the open questions of section 3): the VLNV is `yshestakov:ip:mem_ctrl`; the repository root is the core root; the licence is left as in the file headers (the core file says so, the field was not set to an SPDX id); the alternatives of section 1 were not evaluated, because the controller works.

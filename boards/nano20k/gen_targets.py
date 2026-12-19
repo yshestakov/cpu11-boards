@@ -74,6 +74,7 @@ GWSDRAM = [
     ('vm2_gwsdram_mem_27',  'vm2', 'image_vm2_memtest',  15, 8192,  'the memory test (a pattern over 8 KB .. 56 KB)', 54, True),
     ('vm2_gwsdram_54',      'vm2', 'image_vm2',          15, 8192,  'the test program (PI)', 54, False),
     ('vm2_gwsdram_mem_54',  'vm2', 'image_vm2_memtest',  15, 8192,  'the memory test (a pattern over 8 KB .. 56 KB)', 54, False),
+    ('vm2_gwsdram_mem_108', 'vm2', 'image_vm2_memtest',  15, 8192,  'the memory test (a pattern over 8 KB .. 56 KB), the controller at 108 MHz', 108, True),
     ('vm2_gwsdram_108',     'vm2', 'image_vm2',          15, 8192,  'the test program (PI), the controller at 108 MHz', 108, True),
 ]
 
@@ -155,8 +156,8 @@ def generate():
         lines += ["`define NANO20K_SYS_CLOCK %d" % soc, "`define NANO20K_LINK_BAUD %d" % lb, "`define NANO20K_CPU_ID %d" % cid,
                   "`define NANO20K_PLL_IDIV %d" % (i - 1), "`define NANO20K_PLL_FBDIV %d" % (fb - 1), "`define NANO20K_PLL_ODIV %d" % odiv(cmhz),
                   "`define NANO20K_IMG_WORDS %d" % words,
-                  # the phase of the chip clock (CLKOUTP, steps of 22.5 degrees): about 3.5 ns ahead of the controller clock; measured at 54 MHz with the host suite: 247.5 .. 337.5 degrees work
-                  "`define NANO20K_PLL_PSDA \"%s\"" % ("1101" if cmhz <= 54 else "1010")]
+                  # the phase of the chip clock (CLKOUTP, steps of 22.5 degrees): about 3.5 ns ahead of the controller clock; measured at 54 MHz with the host suite: 247.5 .. 337.5 degrees work at 54 MHz, 180 .. 337.5 at 108 MHz
+                  "`define NANO20K_PLL_PSDA \"%s\"" % ("1101" if cmhz <= 54 else "1100")]
         lines += ["`define NANO20K_%s %s" % (k, v) for k, v in extra.items()]
         dn = 'defs_' + tname
         files['syn/nano20k_%s.v' % tname] = '\n'.join(lines) + '\n'

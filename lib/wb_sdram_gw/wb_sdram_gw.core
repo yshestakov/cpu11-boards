@@ -1,0 +1,38 @@
+CAPI=2:
+name: yshestakov:wb:wb_sdram_gw:0.1.0
+description: Wishbone slave (16-bit) with a write-back cache in front of the Gowin SDRAM controller IP of the GW2AR-18, for the RAM window of wb_soc (MEM_EXT = 1)
+
+# Same ports and statistics as wb_sdram (OpenCores controller). The controller is yshestakov:ip:gowin_sdrc (the IP is read from the Gowin installation, see there).
+#
+#   fusesoc --config fusesoc.conf run --target=sim yshestakov:wb:wb_sdram_gw     # against the model of the controller, about a minute in Icarus
+#
+# The testbench also runs on the gate level netlist of the reference design of Gowin with a Micron model: see the header of tb/wb_sdram_gw_tb.v (-DGW_REAL).
+
+filesets:
+  rtl:
+    files:
+      - rtl/wb_sdram_gw.v
+    file_type: verilogSource
+    depend: ["yshestakov:ip:gowin_sdrc"]
+
+  tb:
+    files:
+      - tb/wb_sdram_gw_tb.v
+      - tb/wb_sdram_tb.mem: {file_type: user, copyto: wb_sdram_tb.mem}
+    file_type: verilogSource
+
+targets:
+  default: &default
+    filesets: [rtl]
+    toplevel: wb_sdram_gw
+
+  sim:
+    <<: *default
+    description: Testbench against the model of the Gowin controller
+    filesets: [rtl, tb]
+    default_tool: icarus
+    toplevel: wb_sdram_gw_tb
+    flags: {sdrc_model: true}
+    tools:
+      icarus:
+        iverilog_options: [-g2005]

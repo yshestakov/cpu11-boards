@@ -22,6 +22,7 @@ module wb_sdram_gw #(
    parameter IMG_WORDS = 0,                // number of words of the image, 0: none
    parameter SLOW_THR = 80,                // an access of more than this many wb_clk_i is counted as slow
    parameter CACHE_AW = 4,                 // log2 of the number of cache lines (at least 1)
+   parameter ACK_HOLD = 1,                 // clocks the acknowledge is held: 1 when the SoC runs on wb_clk_i, 2 when it runs on half of it (aligned)
    parameter BL       = 4                  // words (of 32 bit) per cache line = burst length: 2, 4 or 8 (at most 256 for the IP, but the line is kept in registers)
 )(
    input                wb_clk_i,          // the clock of the controller and of the SoC
@@ -160,6 +161,7 @@ reg        c_pend_set;
 
 // ---- the cache ------------------------------------------------------------------------------------------------------------------------------
 reg         done_r;
+reg  [1:0]  ack_age;                               // clocks since the acknowledge started
 wire        soc_req = cyc_i & stb_i & ready_r & ~done_r;
 reg  [31:0] rd_r;
 assign ack_o = done_r & cyc_i & stb_i;
@@ -260,7 +262,7 @@ begin
       st <= S_RST; ci <= 21'd0; cw <= 16'd0; clo <= 16'd0; ready_r <= 1'b0;
       cs <= C_IDLE; abort_r <= 1'b0; served <= 1'b0; k <= 0; v_tag <= 0; v_dirty <= 1'b0;
       vb_pend <= 1'b0; vb_go <= 1'b0; vb_base <= 21'd0; rq_rd <= 1'b0; rq_adr <= 21'd0;
-      done_r <= 1'b0; rd_r <= 32'd0;
+      done_r <= 1'b0; ack_age <= 2'd0; rd_r <= 32'd0;
       w_en <= 1'b0; w_a <= 0; w_d <= 0; w_be <= 0; t_en <= 1'b0; t_i <= 0; t_tag <= 0; t_v <= 1'b0; t_d <= 1'b0;
       q_adr <= 0; q_we <= 1'b0; q_dat <= 16'd0; q_sel <= 2'd0;
       cnt_hit <= 32'd0; cnt_miss <= 32'd0; cnt_evict <= 32'd0;
@@ -302,6 +304,15 @@ begin
 
       if (ready_r)
       begin
+         // the acknowledge lasts ACK_HOLD clocks (a SoC on wb_clk_i takes it in the first, a SoC on half of the clock in one of the two), it must not
+         // outlive the request: a master may put the next request on the bus in the clock after the acknowledge without releasing cyc and stb
+         if (done_r)
+         begin
+            ack_age <= ack_age + 1'b1;
+            if (ack_age == ACK_HOLD - 1) done_r <= 1'b0;
+         end
+         else
+            ack_age <= 2'd0;
          if (!(cyc_i & stb_i))
          begin
             done_r <= 1'b0;

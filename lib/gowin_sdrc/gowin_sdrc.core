@@ -1,0 +1,21 @@
+CAPI=2:
+name: yshestakov:ip:gowin_sdrc:0.1.0
+description: "Gowin SDRAM Controller IP for the embedded SDRAM of the GW2AR-18 (Tang Nano 20K): the IP stays in the Gowin installation, a model for simulation"
+
+# The IP (SDRAM_controller_top_SIP, ipcore/SDRC_EMB of the Gowin IDE) is encrypted and is not part of this repository: the file rtl/sdrc_emb.gowinip is a marker that
+# boards/nano20k/gw_project.py expands to the IP files of the installation (see the file). Without the flag sdrc_model the core is that marker plus rtl/sdrc_defines.v;
+# with the flag sdrc_model (simulation) it is tb/sdrc_model.v, a behavioural model of the user interface with the same module name and ports.
+# The cycle by cycle behaviour of the interface was taken from a gate level simulation of the netlist of Gowin's reference design (SDRC_2AR18K) against a Micron model.
+
+filesets:
+  ip:
+    files:
+      - rtl/sdrc_defines.v: {file_type: verilogSource}
+      - rtl/sdrc_emb.gowinip: {file_type: user}
+  model:
+    files:
+      - tb/sdrc_model.v: {file_type: verilogSource}
+
+targets:
+  default:
+    filesets: ["!sdrc_model? (ip)", "sdrc_model? (model)"]

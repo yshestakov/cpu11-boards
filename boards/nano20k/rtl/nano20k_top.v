@@ -17,7 +17,7 @@
 //   LED0..LED5 show the first 6 status LEDs of the SoC (the panel reports all 8).
 //
 // Macros (the defs file of the target): NANO20K_SYS_CLOCK (Hz), NANO20K_LINK_BAUD, NANO20K_CPU_ID, NANO20K_PLL_*, and the
-// optional NANO20K_START, NANO20K_DEBUG, NANO20K_MEM_AW, NANO20K_BTN_HIGH (1: a pressed button reads 1).
+// optional NANO20K_START, NANO20K_DEBUG, NANO20K_MEM_AW, NANO20K_GPIO_ADDR / _AMASK / _SEL, NANO20K_CPU_REGS, NANO20K_ACK_UNMAPPED, NANO20K_BTN_HIGH (1: a pressed button reads 1).
 //______________________________________________________________________________
 //
 `ifndef NANO20K_DEBUG
@@ -25,6 +25,21 @@
 `endif
 `ifndef NANO20K_MEM_AW
 `define NANO20K_MEM_AW 13           // RAM size, address width in words: 13 - 16 KB, 14 - 32 KB
+`endif
+`ifndef NANO20K_GPIO_ADDR
+`define NANO20K_GPIO_ADDR 4194240   // display registers: 22'o17777700 (decimal)
+`endif
+`ifndef NANO20K_GPIO_AMASK
+`define NANO20K_GPIO_AMASK 4194288  // 22'o17777760
+`endif
+`ifndef NANO20K_GPIO_SEL
+`define NANO20K_GPIO_SEL 0
+`endif
+`ifndef NANO20K_CPU_REGS
+`define NANO20K_CPU_REGS 0
+`endif
+`ifndef NANO20K_ACK_UNMAPPED
+`define NANO20K_ACK_UNMAPPED 0
 `endif
 `ifndef NANO20K_START
 `define NANO20K_START 0
@@ -93,6 +108,11 @@ wb_soc #(
    .PANEL_BOARD_ID(3),
    .READER(0),
    .MEM_AW(`NANO20K_MEM_AW),
+   .GPIO_ADDR(`NANO20K_GPIO_ADDR),
+   .GPIO_AMASK(`NANO20K_GPIO_AMASK),
+   .GPIO_SEL(`NANO20K_GPIO_SEL),
+   .CPU_REGS(`NANO20K_CPU_REGS),
+   .ACK_UNMAPPED(`NANO20K_ACK_UNMAPPED),
    .LINK_BAUD(`NANO20K_LINK_BAUD)
 ) soc
 (

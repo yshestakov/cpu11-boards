@@ -278,6 +278,44 @@ class CodecTest(unittest.TestCase):
         self.assertEqual(t, "cache: 970 hits, 30 misses (hit rate 97.0 %), 10 write-backs, longest access 57 clocks = 570 ns, 2 slow")
         self.assertIn("hit rate -", pp.stats_text({"hits": 0, "misses": 0, "evictions": 0, "slow": 0, "lat_max": 0}))
 
+    def test_stats_clk_ns(self):
+        s = pp.PanelState()
+        self.assertEqual(pp.stats_clk_ns(s), pp.UI_CLK_NS)                      # no records: the DDR3 clock
+        s.mem_type = 3; s.clock_10khz = 5000
+        self.assertEqual(pp.stats_clk_ns(s), pp.UI_CLK_NS)                      # DDR3: ui_clk, not the system clock
+        s.mem_type = 2; s.clock_10khz = 2700                                    # SDRAM: the system clock, 27 MHz
+        self.assertAlmostEqual(pp.stats_clk_ns(s), 37.037, places=2)
+        self.assertIn("86 clocks = 3185 ns", pp.stats_text({"hits": 1, "misses": 1, "evictions": 0, "slow": 0, "lat_max": 86}, pp.stats_clk_ns(s)))
+        s.clock_10khz = None
+        self.assertEqual(pp.stats_clk_ns(s), pp.UI_CLK_NS)
+
+    def test_memory_clock_record(self):
+        s = pp.PanelState()
+        rec = bytes([0xFA, 0xF1, 0xF0, 0xF2, 0xF7, 0xF0, 0xF0, 0xFB])      # kind 1, 27.00 MHz
+        mem = pp.memory_record(2, 13, 6)
+        ev = s.feed(bytes([0xFA, 0xF0, 0xF2, 0xF7, 0xF0, 0xF0, 0xFB]) + mem + rec)
+        self.assertEqual(s.pll_mhz, 27)
+        self.assertEqual((s.mem_clock_10khz, s.mem_clock_mhz), (2700, 27))
+        self.assertIn(("info", "memclock", 2700), ev)
+        self.assertEqual(s.mem_text, "SDRAM 8 MB, window 64 KB, clock 27 MHz")
+        self.assertAlmostEqual(pp.stats_clk_ns(s), 37.037, places=2)
+        s.mem_clock_10khz = 10000                                           # DDR3 ui_clk 100 MHz
+        self.assertEqual(pp.stats_clk_ns(s), 10)
+        # an old host: the record has six digits, the decoder of the clock drops it and keeps the old value
+        t = pp.PanelState(); t.feed(bytes([0xFA, 0xF0, 0xF5, 0xF0, 0xF0, 0xF0, 0xFB, 0xFA, 0xF1, 0xF0, 0xF2, 0xF7, 0xF0, 0xF0, 0xFB]))
+        self.assertEqual(t.clock_10khz, 5000)
+
+    def test_cache_record(self):
+        s = pp.PanelState()
+        s.feed(pp.memory_record(2, 13, 6))
+        self.assertIsNone(s.cache_text)
+        ev = s.feed(bytes([0xFA, 0xF2, 0xF0, 0xF4, 0xF0, 0xF4, 0xF2, 0xFB]))      # 16 lines, BL 4, 32 bit words
+        self.assertIn(("info", "cache", (4, 4, 2)), ev)
+        self.assertEqual((s.cache_lines, s.cache_line_bytes, s.cache_bytes), (16, 16, 256))
+        self.assertEqual(s.cache_text, "256 bytes, 16 lines of 16 bytes, BL 4")
+        s.feed(bytes([0xFA, 0xF2, 0xF1, 0xF1, 0xF0, 0xF8, 0xF1, 0xFB]))           # DDR3: 2048 lines, BL 8, 16 bit
+        self.assertEqual(s.cache_text, "32 KB, 2048 lines of 16 bytes, BL 8")
+
     def test_client_read_stats(self):
         import socket
         import panel_demo

@@ -84,12 +84,22 @@ def stats_record(stats):
     return bytes([0xFE, 0xB0 | STAT_DDR3_CACHE] + [0xB0 | int(c, 16) for c in digits] + [0xFF])
 
 
-def stats_text(stats):
-    """One line about the counters of the cache: the hit rate and the longest access."""
+def stats_clk_ns(state):
+    """Nanoseconds of one clock of the latency counter: from the memory clock record when the board sends it; else (older bitstreams) the DDR3 interface
+    clock UI_CLK_NS, and with an SDRAM (memory record type 2) the system clock of the board."""
+    if state is not None and state.mem_clock_10khz:
+        return 100000.0 / state.mem_clock_10khz
+    if state is not None and state.mem_type == 2 and state.pll_mhz:
+        return 1000.0 / state.pll_mhz
+    return UI_CLK_NS
+
+
+def stats_text(stats, clk_ns=UI_CLK_NS):
+    """One line about the counters of the cache: the hit rate and the longest access (clk_ns: nanoseconds of one clock of the counter)."""
     total = stats["hits"] + stats["misses"]
     rate = "%.1f %%" % (100.0 * stats["hits"] / total) if total else "-"
     return "cache: %d hits, %d misses (hit rate %s), %d write-backs, longest access %d clocks = %d ns, %d slow" % (
-        stats["hits"], stats["misses"], rate, stats["evictions"], stats["lat_max"], stats["lat_max"] * UI_CLK_NS, stats["slow"])
+        stats["hits"], stats["misses"], rate, stats["evictions"], stats["lat_max"], int(round(stats["lat_max"] * clk_ns)), stats["slow"])
 
 
 def cmd_report_info():
@@ -117,6 +127,8 @@ class PanelState:
         self.cpu_id = None
         self.pll_arg = None
         self.clock_10khz = None     # from the clock record (op 7), exact
+        self.cache_aw = self.cache_bl = self.cache_wb2 = None     # from the cache record (kind digit 2): log2 of the lines, words per line, log2 of the bytes of a word
+        self.mem_clock_10khz = None  # from the memory clock record (the clock record with the kind digit 1 in front): the clock of the latency counters
         self._rec = None            # digits of a record being received (the clock record or the memory record)
         self._rec_kind = None       # "clock" or "mem"
         self._srec = None           # nibbles of a statistics record being received (the first is the type)
@@ -157,7 +169,17 @@ class PanelState:
                         self._rec, self._rec_kind = [], ("clock" if arg == 0xA else "mem")      # a start discards a record that is open
                     elif arg in (0xB, 0xD):
                         rec, kind, self._rec, self._rec_kind = self._rec, self._rec_kind, None, None
-                        if rec is not None and len(rec) == 5 and kind == ("clock" if arg == 0xB else "mem"):
+                        if rec is not None and len(rec) == 6 and rec[0] == 2 and kind == "clock":
+                            val = (10 * rec[1] + rec[2], 10 * rec[3] + rec[4], rec[5])
+                            if val != (self.cache_aw, self.cache_bl, self.cache_wb2):
+                                self.cache_aw, self.cache_bl, self.cache_wb2 = val
+                                events.append(("info", "cache", val))
+                        elif rec is not None and len(rec) == 6 and rec[0] == 1 and kind == "clock":
+                            val = int("".join(str(d) for d in rec[1:]))
+                            if val != self.mem_clock_10khz:
+                                self.mem_clock_10khz = val
+                                events.append(("info", "memclock", val))
+                        elif rec is not None and len(rec) == 5 and kind == ("clock" if arg == 0xB else "mem"):
                             if kind == "clock":
                                 val = int("".join(str(d) for d in rec))
                                 if val != self.clock_10khz:
@@ -232,6 +254,35 @@ class PanelState:
         return MEM_TYPES.get(self.mem_type, "memory%d" % self.mem_type)
 
     @property
+    def mem_clock_mhz(self):
+        """Clock of the memory latency counters in MHz (SDRAM controller, DDR3 ui_clk), None if not reported."""
+        if not self.mem_clock_10khz:
+            return None
+        mhz = self.mem_clock_10khz / 100.0
+        return int(mhz) if mhz == int(mhz) else mhz
+
+    @property
+    def cache_lines(self):
+        return None if self.cache_aw is None else 1 << self.cache_aw
+
+    @property
+    def cache_line_bytes(self):
+        return None if self.cache_bl is None else self.cache_bl << self.cache_wb2
+
+    @property
+    def cache_bytes(self):
+        return None if self.cache_aw is None else self.cache_lines * self.cache_line_bytes
+
+    @property
+    def cache_text(self):
+        """"32 KB, 2048 lines of 16 bytes, BL 8", None if the board has no cache record."""
+        if self.cache_aw is None or not self.cache_bl:
+            return None
+        b = self.cache_bytes
+        size = "%d KB" % (b >> 10) if b >= 1024 and b % 1024 == 0 else "%d bytes" % b
+        return "%s, %d lines of %d bytes, BL %d" % (size, self.cache_lines, self.cache_line_bytes, self.cache_bl)
+
+    @property
     def mem_bytes(self):
         return None if self.mem_log2_kb is None else 1024 << self.mem_log2_kb
 
@@ -247,6 +298,8 @@ class PanelState:
         text = "%s %s" % (self.mem_name, size_text(self.mem_log2_kb))
         if self.win_log2_kb != self.mem_log2_kb:
             text += ", window %s" % size_text(self.win_log2_kb)
+        if self.mem_clock_10khz:
+            text += ", clock %s MHz" % self.mem_clock_mhz
         return text
 
     @staticmethod

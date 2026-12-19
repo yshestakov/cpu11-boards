@@ -66,6 +66,10 @@ module wb_soc #(
    parameter MEM_EXT      = 0,           // 1 - the RAM is outside (mem_* port, e.g. wb_ddr3), wb_mem is not instantiated
    parameter PANEL_DEBUG  = 0,           // PANEL: 1 - 7 more LEDs after the others show the state of the console UART (needs 8 + PANEL_XLEDS + 7 <= 15)
    parameter MEM_TYPE     = 0,           // PANEL: kind of the RAM for the memory record: 1 block RAM, 2 SDRAM, 3 DDR3; 0 - block RAM, or unknown if MEM_EXT = 1
+   parameter MEM_10KHZ    = 0,           // PANEL: the clock of the memory latency counters (the SDRAM controller, ui_clk of the DDR3) in units of 10 kHz, 0 - not reported
+   parameter MEM_CACHE_AW = 0,           // PANEL: cache record: log2 of the number of lines
+   parameter MEM_CACHE_BL = 0,           //   words of the memory per line (burst length), 0 - not reported
+   parameter MEM_CACHE_WB2 = 0,          //   log2 of the bytes of a word of the memory
    parameter MEM_KB_LOG2  = 0,           // PANEL: log2 of the size of the RAM in KB (DDR3 256 MB: 18); 0 - the window, 2**(MEM_AW + 1) bytes
    parameter PANEL_STAT_TYPE    = 0,     // PANEL: type of the statistics record (wb_panel STAT_TYPE; 1 - the counters of wb_ddr3), 0 - none
    parameter PANEL_STAT_NIBBLES = 0      // PANEL: its size in nibbles (36 for the type 1)
@@ -498,7 +502,7 @@ begin : g_mux
          .N_OUT(PANEL_LEDS), .N_IN(PANEL_KEYS), .CPU_ID(PANEL_CPU_ID), .PLL_MHZ(SYSCLK / 1000000), .PLL_10KHZ((SYSCLK + 5000) / 10000),
          .BOARD_ID(PANEL_BOARD_ID),
          .MEM_TYPE((MEM_TYPE != 0) ? MEM_TYPE : (MEM_EXT ? 0 : 1)),
-         .MEM_KB_LOG2((MEM_KB_LOG2 != 0) ? MEM_KB_LOG2 : (MEM_AW - 9)), .WIN_KB_LOG2(MEM_AW - 9),
+         .MEM_10KHZ(MEM_10KHZ), .CACHE_AW(MEM_CACHE_AW), .CACHE_BL(MEM_CACHE_BL), .CACHE_WB2(MEM_CACHE_WB2), .MEM_KB_LOG2((MEM_KB_LOG2 != 0) ? MEM_KB_LOG2 : (MEM_AW - 9)), .WIN_KB_LOG2(MEM_AW - 9),
          .STAT_TYPE(PANEL_STAT_TYPE), .STAT_NIBBLES(PANEL_STAT_NIBBLES),
          .STAT_GAP(MUX ? (SYSCLK / LINK_BAUD) * 10 + 10 : 0),
          .GAP_CLKS(SYSCLK / 1000), .REFRESH_CLKS(SYSCLK * 2)

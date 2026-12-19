@@ -71,6 +71,9 @@
 `define QA7_MEM_EXT 1
 `define QA7_MEM_TYPE 3              // reported by the panel: DDR3, 256 MB = 2**18 KB (MT41J128M16)
 `define QA7_MEM_KB_LOG2 18
+`define QA7_MEM_10KHZ 10000          // reported by the panel: ui_clk, 100 MHz, the clock of the latency counters
+`define QA7_MEM_CACHE_AW `QA7_DDR3_CACHE_AW
+`define QA7_MEM_CACHE_BL 8          // a line is a burst of 8 16-bit words
 `define QA7_STAT_TYPE 1             // the panel reports the cache counters of wb_ddr3 (statistics record type 1, 36 nibbles, docs/panel.md)
 `define QA7_STAT_NIBBLES 36
 `define QA7_PANEL_STAT {112'd0, cnt_hit, cnt_miss, cnt_evict, cnt_slow, lat_max}
@@ -90,6 +93,9 @@
 `define QA7_MEM_EXT 0
 `define QA7_MEM_TYPE 0              // block RAM (the panel computes the size from QA7_MEM_AW)
 `define QA7_MEM_KB_LOG2 0
+`define QA7_MEM_10KHZ 0
+`define QA7_MEM_CACHE_AW 0
+`define QA7_MEM_CACHE_BL 0
 `define QA7_STAT_TYPE 0
 `define QA7_STAT_NIBBLES 0
 `define QA7_PANEL_STAT 256'd0
@@ -237,6 +243,10 @@ wb_soc #(
    .MEM_GNT(`QA7_MEM_GNT),
    .MEM_TYPE(`QA7_MEM_TYPE),
    .MEM_KB_LOG2(`QA7_MEM_KB_LOG2),
+   .MEM_10KHZ(`QA7_MEM_10KHZ),
+   .MEM_CACHE_AW(`QA7_MEM_CACHE_AW),
+   .MEM_CACHE_BL(`QA7_MEM_CACHE_BL),
+   .MEM_CACHE_WB2(1),
    .PANEL_STAT_TYPE(`QA7_STAT_TYPE),
    .PANEL_STAT_NIBBLES(`QA7_STAT_NIBBLES),
    .GPIO_ADDR(`QA7_GPIO_ADDR),

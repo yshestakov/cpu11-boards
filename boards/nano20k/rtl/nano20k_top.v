@@ -207,6 +207,14 @@ wb_soc #(
 `ifdef NANO20K_SDRAM
    .MEM_EXT(1),
    .MEM_GNT(`NANO20K_MEM_GNT),
+   .MEM_TYPE(2),                            // the memory record of the panel: SDRAM, the 8 MB (2**13 KB) of the GW2AR-18; the window is MEM_AW
+   .MEM_KB_LOG2(13),
+   .MEM_10KHZ((SYSCLK * WBPS) / 10000),      // the clock of the latency counters: the controller clock
+   .MEM_CACHE_AW(`NANO20K_CACHE_AW),         // the cache record: lines, words per line (BL), 4 byte words
+   .MEM_CACHE_BL(`NANO20K_BL),
+   .MEM_CACHE_WB2(2),
+   .PANEL_STAT_TYPE(1),                     // the cache counters of wb_sdram, the record of wb_ddr3 (type 1, 36 nibbles; latency in clocks of the controller)
+   .PANEL_STAT_NIBBLES(36),
 `endif
    .GPIO_ADDR(`NANO20K_GPIO_ADDR),
    .GPIO_AMASK(`NANO20K_GPIO_AMASK),
@@ -259,7 +267,11 @@ wb_soc #(
 
    .panel_xleds_i(xleds),
    .panel_keys_i(keys_b),
+`ifdef NANO20K_SDRAM
+   .panel_stat_i({112'd0, cnt_hit, cnt_miss, cnt_evict, cnt_slow, lat_max}),
+`else
    .panel_stat_i(256'd0),
+`endif
    .panel_keys_o(keys_eff),
 
    .tty_end(tty_end),

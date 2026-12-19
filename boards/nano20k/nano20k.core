@@ -110,6 +110,14 @@ filesets:
     files:
       - syn/nano20k_vm1_90.v: {file_type: verilogSource}
 
+  defs_vm1_94_5:
+    files:
+      - syn/nano20k_vm1_94_5.v: {file_type: verilogSource}
+
+  defs_vm1_99:
+    files:
+      - syn/nano20k_vm1_99.v: {file_type: verilogSource}
+
   defs_vm3_40_5:
     files:
       - syn/nano20k_vm3_40_5.v: {file_type: verilogSource}
@@ -169,6 +177,10 @@ filesets:
   defs_lsi_75_6:
     files:
       - syn/nano20k_lsi_75_6.v: {file_type: verilogSource}
+
+  defs_lsi_81:
+    files:
+      - syn/nano20k_lsi_81.v: {file_type: verilogSource}
 
   defs_t11_40_5:
     files:
@@ -485,6 +497,18 @@ targets:
     filesets: [defs_vm1_90, rtl, constraints]
     flags: {cpu_vm1: true, image_vm1: true}
 
+  vm1_mux_94_5:
+    <<: *default
+    description: VM1 SoC at 94.5 MHz, console and panel over the USB UART
+    filesets: [defs_vm1_94_5, rtl, constraints]
+    flags: {cpu_vm1: true, image_vm1: true}
+
+  vm1_mux_99:
+    <<: *default
+    description: VM1 SoC at 99 MHz, console and panel over the USB UART
+    filesets: [defs_vm1_99, rtl, constraints]
+    flags: {cpu_vm1: true, image_vm1: true}
+
   vm3_mux_40_5:
     <<: *default
     description: VM3 SoC at 40.5 MHz, console and panel over the USB UART
@@ -573,6 +597,12 @@ targets:
     <<: *default
     description: LSI SoC at 75.6 MHz, console and panel over the USB UART
     filesets: [defs_lsi_75_6, rtl, constraints]
+    flags: {cpu_lsi: true, image_lsi: true}
+
+  lsi_mux_81:
+    <<: *default
+    description: LSI SoC at 81 MHz, console and panel over the USB UART
+    filesets: [defs_lsi_81, rtl, constraints]
     flags: {cpu_lsi: true, image_lsi: true}
 
   t11_mux_40_5:

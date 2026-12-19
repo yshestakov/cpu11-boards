@@ -15,7 +15,7 @@ flowchart LR
 
 ## Status
 
-Written and simulated; **not yet on a board**. The simulations of all seven CPUs start from the ROM, load the tape and run the program, and again after a reset over the
+**On the QA7 board** with the f11 and the DDR3 (`f11_ddr3_rom`, below). Simulated for all seven CPUs: the simulations start from the ROM, load the tape and run the program, and again after a reset over the
 link (`sim_bootrom_<cpu>` of `lib/soc/wb_soc.core`). The loader itself is tested in SIMH (`lib/wb_bootrom/sw/test_absldr.py`). The tape source is the host (channel 1) only.
 
 ## The ROM (`lib/wb_bootrom`)
@@ -83,8 +83,34 @@ The test bench is `wb_soc_boot_tb.v` with `WB_SOC_BOOTROM`: the host answers eve
 `LOADED` and `@`; then the PDP-11 is reset over the link (`ESC FE`) and has to do it again. It checks the text, one token per tape byte, no drops and no framing errors.
 The vm1, vm3 and t11 runs take the longest (minutes).
 
+## On the QA7: the f11 with the DDR3, the PI program loaded from a tape
+
+Target `f11_ddr3_rom`: the f11 at 100 MHz, the DDR3 as RAM with the grant (`QA7_MEM_GNT`, [ddr3.md](ddr3.md)), the boot ROM (`QA7_BOOT_ROM=1`), the reader on channel 1,
+**no preload**: the cache has 512 lines (8 KB) and the DDR3 is empty after the power-up, the program arrives only through the loader. WNS +0.202 ns, WHS +0.018 ns.
+The tape is `lib/soc/tst/pi_f11.lda`, made from the PI image of the f11 by `mem2lda.py` (10,646 bytes of program from 0 to 024005, zeros included because the DDR3 is not initialised, start 01622, 10,647 bytes of tape).
+
+```sh
+# program the FPGA, then the bridge serves the tape; --lda-repeat starts it again after every load, --reset warm makes the PDP-11 load it now
+.venv/bin/python tools/cpu11_mux.py run /dev/ttyUSB0 --link-dir /tmp/cpu11 --pidfile /tmp/cpu11.pid --lda lib/soc/tst/pi_f11.lda --lda-repeat --reset warm
+.venv/bin/python tools/board_rom_pi_test.py --pidfile /tmp/cpu11.pid --pi-digits 50     # resets, times the load, types 0 and the digits, checks PI
+.venv/bin/python tools/cpu11_panel.py --link-dir /tmp/cpu11 info
+.venv/bin/python tools/cpu11_panel.py --link-dir /tmp/cpu11 stats
+```
+
+Measured (2026-12-19): 3 resets in a row (warm, power, warm), each loads the whole tape and the PI program then runs correctly (the tool compares the first 50 digits, the reference it has).
+
+| Item | Result |
+|------|--------|
+| time from the reset to the banner (the tape loaded) | **9.4 s** for 10,647 bytes, about 0.9 ms per byte: one request token and one answer for every byte, through the Python bridge |
+| `cpu11_panel.py info` | `board qa7, CPU f11, system clock 100 MHz, 8 LEDs, 6 keys` and `memory DDR3 256 MB, window 2 MB` |
+| `cpu11_panel.py stats`, one reset + load + a 50 digit PI run (the difference of the counters) | 5.43 M accesses, **270 misses**, **264 write-backs**, 0 slow; the hit rate is 100.00 % because the PI program loops in 8 KB |
+| longest access since the configuration | 55 clocks = 550 ns (the f11 timer allows 640 ns; with the grant it would not matter) |
+
+Not understood: a load of 10 KB through an 8 KB write-allocate cache should allocate about 640 lines, the counters show 270 misses. The write counts may be per fill and not per line, or the loader's
+writes may hit lines that are already there; not investigated. The load time is the speed of the host side, not of the DDR3 or the loader; a tape source in the FPGA would load in milliseconds (below).
+
 ## Not done
 
-- A QA7 target that boots from the ROM (`QA7_BOOT_ROM=1`) and the check on the board; the DDR3 targets could then start with a **small cache and no preload** (the loader fills the DDR3), see the open item in [ddr3.md](ddr3.md).
+- The other QA7 CPUs as `*_rom` targets (only the f11 was run on the board), and a DDR3 target with a 2 KB cache and the loader for the 16-bit CPUs (see [ddr3.md](ddr3.md)).
 - Other tape sources behind the reader: a tape ROM in the bitstream (no host at all), the SPI flash; a strap or key to select the source. A key to select "run the ROM" or "start at 0 and keep the memory" for warm resets.
 - The disk emulation co-processor behind `wb_bootrom`.

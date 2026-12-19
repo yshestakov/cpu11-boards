@@ -255,6 +255,35 @@ Result: the memory test prints **`MWVOK` on 4 runs of 4** (simulated in the t11 
 through the console) passes **5 runs of 5**, each with two CPU restarts. (Run it with `--program t11`: the default expects the PI banner.) There is no PI program for the t11, so no speed comparison with block RAM was made.
 Build WNS +0.906 ns, WHS +0.008 ns.
 
+## The grant: stopping the bus timer (`MEM_GNT`)
+
+The bus timers of the vm1, vm2, vm3, lsi, f11 and am4 (51 to 64 CPU clocks) count only while the CPU's request is granted (`wbm_stb_o & wbm_gnt_i`); the t11 has no timer. `wb_soc` has the parameter `MEM_GNT` (with `MEM_EXT = 1`): the grant is
+withdrawn while a request to the external RAM is outstanding (`mem_cyc_o & mem_stb_o & ~mem_ack_i`), so the timer stands still for as long as the RAM needs, while the I/O page and the registers keep their timeout. It came with the SDRAM controller of the
+Nano 20K; the QA7 takes it with `QA7_MEM_GNT=1` (off by default, so the targets above are as they were tested). **The limits of the sections above that come from the bus timers (vm2 at 50 MHz, the thin f11 margin at 100 MHz) are the limits without the grant.**
+
+Targets with the grant: `f11_ddr3_gnt`, `vm1_ddr3_100`, `vm2_ddr3_100` (and `vm2_ddr3_100n`, the NetDelay_low strategy), the vm2 memory test `vm2_ddr3_100_mem` and its control `vm2_ddr3_100_mem_nogrant`. The vm1 and vm2 run at `ui_clk` (100 MHz) instead of 50;
+the vm3, lsi, am4 and t11 stay at 50 MHz (their best clocks, 85, 85, 90 and 75 MHz, are not a ratio of `ui_clk` that the unsynchronised crossing allows).
+
+| Target | Timing (WNS) | Link test | PI, 600 digits |
+|--------|--------------|-----------|----------------|
+| `vm2_ddr3_100` (100 MHz) | +0.019 ns (the default strategy closes it) | pass | **45 ticks** (83 at 50 MHz, 47 for the block RAM vm2 at 95 MHz) |
+| `vm2_ddr3_100n` | +0.078 ns | pass | 45 ticks |
+| `vm1_ddr3_100` | +0.690 ns | pass | **209 ticks** (394 at 50 MHz, 167 for the block RAM vm1 at 125 MHz) |
+| `f11_ddr3_gnt` | +0.191 ns | pass | 114 ticks |
+
+**The control.** The PI programs never miss in the cache (see below), so they do not need the grant. The vm2 memory test (48 KB through the 32 KB cache) does miss, and the longest access, 51 clocks = 510 ns, is exactly the vm2 timer
+(51 clocks at 100 MHz). Results on the board, 100 MHz, the same sources, only `QA7_MEM_GNT` differs:
+
+| Target | Result |
+|--------|--------|
+| `vm2_ddr3_100_mem` (`QA7_MEM_GNT=1`) | **`MWVOK`, 7 runs of 7**; 438 M hits, 34,017 misses, 17,061 write-backs, longest access 510 ns, 0 slow |
+| `vm2_ddr3_100_mem_nogrant` (`QA7_MEM_GNT=0`) | **no output in 60 s, 7 runs of 7**; the panel shows 8,439 misses and then only hits (the CPU loops in the cache), so it stopped making progress after the first misses; the cause was not examined (a bus error on a slow access is the expected one: the longest access is 510 ns, the timer 510 ns) |
+
+So at 100 MHz the vm2 needs the grant: without it the memory test fails (very probably by a bus error on a slow access), with it the same design passes. (WNS +0.019 ns with, +0.005 ns without; both met.)
+
+**The cache is large for the 16-bit CPUs.** 32 KB (`QA7_DDR3_CACHE_AW=11`, 2048 lines) is half of the 64 KB address space of the vm1, vm2, lsi, am4 and t11, and the cache is preloaded from the image: the PI programs run entirely from it (0 misses on the panel, longest access 2 clocks), so
+those targets hardly exercise the DDR3. The size suits the 2 MB window of the vm3 and the f11. A small cache (2 KB, `QA7_DDR3_CACHE_AW=7`, 128 lines) for the 16-bit CPUs would make the DDR3 really work for them, and a PI run would measure what the latency costs; not built.
+
 ## The counters on the panel
 
 The counters of the bridge (`cnt_hit`, `cnt_miss`, `cnt_evict`, `cnt_slow`, `lat_max`) are readable while a CPU runs from the DDR3, over the panel channel of the link: `tools/cpu11_panel.py stats [--watch N]`, the WebUI line, the WebSocket

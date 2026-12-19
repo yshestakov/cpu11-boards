@@ -321,6 +321,23 @@ targets:
     flags: {cpu_am4: true, image_vm2_memtest: true}
     parameters: [WB_SOC_CPU=cpu_adapt_am4, QA7_CPU_ID=7, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=50000000, QA7_DDR3_DIV=16, QA7_DDR3_ACK_HOLD=2, QA7_LINK_BAUD=925000, QA7_MEM_AW=15, QA7_DDR3_CACHE_AW=11, QA7_DDR3_IMG_LINES=1024, 'M4_FILE_MICROM="mc.rom"']
 
+  # lsi with the DDR3 as its RAM (M4 of docs/ddr3.md). No MMU. The bus timer of the lsi is 64 clocks too (qtim), its best clock is 85 MHz, so the SoC runs at
+  # 50 MHz = ui_clk / 2 (timer 1.28 us). The image is 16 KB (1024 lines), the window 64 KB (QA7_MEM_AW 15). 50 MHz / 925000: divisor 54, 925926 baud (+0.1 %)
+  lsi_ddr3:
+    <<: *default
+    description: LSI-11 SoC at 50 MHz with the RAM in the DDR3, console over the multiplexed link
+    filesets: [rtl, ddr3, ddr3_ip, constraints]
+    flags: {cpu_lsi: true, image_lsi: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_lsi, QA7_CPU_ID=4, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=50000000, QA7_DDR3_DIV=16, QA7_DDR3_ACK_HOLD=2, QA7_LINK_BAUD=925000, QA7_MEM_AW=15, QA7_DDR3_CACHE_AW=11, QA7_DDR3_IMG_LINES=1024, 'LSI11_FILE_MICROM="all_22b.rom"']
+
+  # the memory test of lib/soc/tst/vm2_memtest.s (any CPU without an MMU) on the lsi
+  lsi_ddr3_mem:
+    <<: *default
+    description: LSI-11 SoC at 50 MHz with the RAM in the DDR3, runs the memory test
+    filesets: [rtl, ddr3, ddr3_ip, constraints]
+    flags: {cpu_lsi: true, image_vm2_memtest: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_lsi, QA7_CPU_ID=4, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=50000000, QA7_DDR3_DIV=16, QA7_DDR3_ACK_HOLD=2, QA7_LINK_BAUD=925000, QA7_MEM_AW=15, QA7_DDR3_CACHE_AW=11, QA7_DDR3_IMG_LINES=1024, 'LSI11_FILE_MICROM="all_22b.rom"']
+
   # the t11 boot test program ends in WAIT: serve lib/soc/tst/boot_test_wait.tape (see docs/bootloader.md)
   t11_boot:
     <<: *default

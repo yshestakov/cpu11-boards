@@ -16,6 +16,7 @@ Wishbone peripheral library and board support for the PDP-11 CPU replicas of
 | [wb-dbg.md](wb-dbg.md) | **specification**: the debug module's transport frames, commands and registers (nothing implemented) |
 | [gdb-plan.md](gdb-plan.md) | **plan, not implemented**: GDB remote debugging of the PDP-11 SoCs with a debug module in the fabric (hardware breakpoints, watchpoints, Ctrl-C), why stock GDB cannot be the client, the per-CPU facts and the decisions needed |
 | [board-de0.md](board-de0.md) | the Terasic DE0 board core: RS-232 link, switches and buttons as panel keys, what was and was not checked (no Quartus yet) |
+| [board-nano20k.md](board-nano20k.md) | the Sipeed Tang Nano 20K board core (Gowin GW2AR-18C): vm2 on the USB UART of the BL616, the Gowin build flow, the clock ladder of the vm2 and what was checked |
 | [panel.md](panel.md) | `wb_panel`: LEDs and keys over the serial link, protocol, `tools/cpu11_panel.py` |
 | [board-qa7.md](board-qa7.md) | the QA7 board core: pins, clock, build result, how to run |
 | [verification.md](verification.md) | how every block was checked, the commands, the results and what is not covered |

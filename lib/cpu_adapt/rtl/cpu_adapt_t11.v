@@ -50,6 +50,7 @@ module cpu_adapt_t11 #(
    output [1:0]         wbm_sel_o,
    output               wbm_stb_o,
    input                wbm_ack_i,
+   input                bus_gnt_i,     // 0: the bus timer of the CPU stands still (the RAM is slow: wb_sdram); 1 normally. Not used by the t11, which has no bus timer
                                        //
    input  [15:0]        wbi_dat_i,     // interrupt vector (wb_vic)
    input                wbi_ack_i,     // (not used, the T-11 acknowledge cycle cannot be stalled)

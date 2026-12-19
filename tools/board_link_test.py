@@ -2,7 +2,7 @@
 """Link test of a board running wb_soc with MUX = 1 (for example boards/qa7, target vm2_mux).
 
 Start the bridge first:   tools/cpu11_mux.py run /dev/ttyUSB0 --link-dir /tmp/cpu11 --pidfile /tmp/cpu11.pid
-then:                     tools/board_link_test.py [--link-dir /tmp/cpu11] [--pidfile /tmp/cpu11.pid] [--pi-digits 30]
+then:                     tools/board_link_test.py [--link-dir /tmp/cpu11] [--pidfile /tmp/cpu11.pid] [--pi-digits 30] [--chunk 32]
 
 The pid file is used to send the reset requests (signals) to the bridge. Without --pidfile the
 bridge is looked up by its command line (a process started as `python .../cpu11_mux.py run`), which
@@ -45,6 +45,17 @@ def opn(path):
     return fd
 
 
+def wr(fd, data, chunk=0, gap=0.0):
+    """Write data; with chunk > 0 in pieces of chunk bytes with gap seconds between them (a USB-UART without flow control, the BL616 of
+    the Tang Nano 20K, loses the bytes of a burst of more than about 64 bytes)."""
+    if not chunk:
+        os.write(fd, data)
+        return
+    for i in range(0, len(data), chunk):
+        os.write(fd, data[i:i + chunk])
+        time.sleep(gap)
+
+
 def rd(fd, n=None, t=2.0, until=None):
     got, end = b"", time.time() + t
     while time.time() < end:
@@ -84,6 +95,8 @@ def main():
     ap.add_argument("--pi-digits", type=int, default=30)
     ap.add_argument("--attempts", type=int, default=6, help="t11: how often a reset is repeated until the CPU restarts")
     ap.add_argument("--program", choices=("pi", "t11"), default="pi", help="the test program the board runs")
+    ap.add_argument("--chunk", type=int, default=0, help="write the echo test data in pieces of this many bytes (default: in one piece)")
+    ap.add_argument("--chunk-gap", type=float, default=0.003, help="seconds between the pieces of --chunk (default 0.003)")
     args = ap.parse_args()
     ch0, ch1, ch2 = (opn(os.path.join(args.link_dir, "ch%d" % i)) for i in range(3))
     pid = bridge_pid(args.pidfile)
@@ -99,14 +112,14 @@ def main():
     for name, data in (("text", b"hello supervisor"),
                        ("ESC, 0xFF, 0x80", bytes([0x10, 0xFF, 0x80, 0x10, 0x10, 0x41])),
                        ("all 256 values", bytes(range(256)))):
-        os.write(ch2, data)
+        wr(ch2, data, args.chunk, args.chunk_gap)
         got = rd(ch2, len(data))
         check("ch2 echo: " + name, got == data, "(%d of %d bytes)" % (len(got), len(data)))
     random.seed(1)
     data = bytes(random.randrange(256) for _ in range(20000))
     got, t0 = b"", time.time()
     for i in range(0, len(data), 200):
-        os.write(ch2, data[i:i + 200])
+        wr(ch2, data[i:i + 200], args.chunk, args.chunk_gap)
         got += rd(ch2, 200, t=2)
     check("ch2 echo: 20000 random bytes", got == data, "(%d bytes back, %.1f s)" % (len(got), time.time() - t0))
 

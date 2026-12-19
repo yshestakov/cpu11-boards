@@ -372,6 +372,51 @@ targets:
     flags: {cpu_t11: true, image_vm1_memtest: true}
     parameters: [WB_SOC_CPU=cpu_adapt_t11, QA7_CPU_ID=5, QA7_CPU_REGS=2, QA7_ACK_UNMAPPED=1, QA7_START=5, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=50000000, QA7_DDR3_DIV=16, QA7_DDR3_ACK_HOLD=2, QA7_LINK_BAUD=925000, QA7_MEM_AW=15, QA7_DDR3_CACHE_AW=11, QA7_DDR3_IMG_LINES=1024]
 
+  # MEM_GNT (wb_soc): the grant of the CPU is withdrawn while a RAM access is outstanding, so the bus timer of the CPU (51 to 64 clocks) stands still and a slow DDR3 access
+  # cannot cause a bus error. The CPUs run at their own best clock, at ui_clk (100 MHz) where they close timing (vm1, vm2, f11); the vm3, lsi, am4 and t11 stay at ui_clk / 2.
+  f11_ddr3_gnt:
+    <<: *default
+    description: F11 SoC at 100 MHz with a 2 MB RAM in the DDR3, the bus timer stopped during the RAM accesses (QA7_MEM_GNT)
+    filesets: [rtl, ddr3, ddr3_ip, constraints]
+    flags: {cpu_f11: true, image_f11: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_f11, QA7_CPU_ID=6, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=100000000, QA7_DDR3_DIV=8, QA7_DDR3_ACK_HOLD=1, QA7_LINK_BAUD=925000, QA7_MEM_AW=20, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=0, QA7_DDR3_CACHE_AW=11, QA7_DDR3_IMG_LINES=2048, 'F11_FILE_MICROM_000="000.rom"', 'F11_FILE_MICROM_001="001.rom"', 'F11_FILE_MICROM_002="002.rom"', QA7_MEM_GNT=1]
+
+  vm1_ddr3_100:
+    <<: *default
+    description: VM1 SoC at 100 MHz with the RAM in the DDR3 (64 KB window), the bus timer stopped during the RAM accesses
+    filesets: [rtl, ddr3, ddr3_ip, constraints]
+    flags: {cpu_vm1: true, image_vm1: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm1, QA7_CPU_ID=1, QA7_CPU_REGS=1, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=100000000, QA7_DDR3_DIV=8, QA7_DDR3_ACK_HOLD=1, QA7_LINK_BAUD=925000, QA7_MEM_AW=15, QA7_DDR3_CACHE_AW=11, QA7_DDR3_IMG_LINES=1024, QA7_MEM_GNT=1]
+
+  vm2_ddr3_100:
+    <<: *default
+    description: VM2 SoC at 100 MHz with the RAM in the DDR3 (64 KB window), the bus timer stopped during the RAM accesses
+    filesets: [rtl, ddr3, ddr3_ip, constraints]
+    flags: {cpu_vm2: true, image_vm2: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, QA7_CPU_ID=2, QA7_CPU_REGS=0, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=100000000, QA7_DDR3_DIV=8, QA7_DDR3_ACK_HOLD=1, QA7_LINK_BAUD=925000, QA7_MEM_AW=15, QA7_DDR3_CACHE_AW=11, QA7_DDR3_IMG_LINES=1024, QA7_MEM_GNT=1]
+
+  vm2_ddr3_100n:
+    <<: *default
+    description: VM2 at 100 MHz with the DDR3, the strategy Performance_NetDelay_low (as vm2_mux_100)
+    filesets: [rtl, ddr3, ddr3_ip, constraints_100]
+    flags: {cpu_vm2: true, image_vm2: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, QA7_CPU_ID=2, QA7_CPU_REGS=0, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=100000000, QA7_DDR3_DIV=8, QA7_DDR3_ACK_HOLD=1, QA7_LINK_BAUD=925000, QA7_MEM_AW=15, QA7_DDR3_CACHE_AW=11, QA7_DDR3_IMG_LINES=1024, QA7_MEM_GNT=1]
+
+  # the memory test of the vm2 (48 KB through a 32 KB cache: misses) at 100 MHz, with the grant (QA7_MEM_GNT=1) and without it, as a control: the vm2 timer is 51 clocks = 510 ns
+  vm2_ddr3_100_mem:
+    <<: *default
+    description: VM2 at 100 MHz with the DDR3, the memory test, the bus timer stopped during the RAM accesses
+    filesets: [rtl, ddr3, ddr3_ip, constraints]
+    flags: {cpu_vm2: true, image_vm2_memtest: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, QA7_CPU_ID=2, QA7_CPU_REGS=0, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=100000000, QA7_DDR3_DIV=8, QA7_DDR3_ACK_HOLD=1, QA7_LINK_BAUD=925000, QA7_MEM_AW=15, QA7_DDR3_CACHE_AW=11, QA7_DDR3_IMG_LINES=1024, QA7_MEM_GNT=1]
+
+  vm2_ddr3_100_mem_nogrant:
+    <<: *default
+    description: VM2 at 100 MHz with the DDR3, the memory test, the bus timer NOT stopped (control)
+    filesets: [rtl, ddr3, ddr3_ip, constraints]
+    flags: {cpu_vm2: true, image_vm2_memtest: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, QA7_CPU_ID=2, QA7_CPU_REGS=0, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=100000000, QA7_DDR3_DIV=8, QA7_DDR3_ACK_HOLD=1, QA7_LINK_BAUD=925000, QA7_MEM_AW=15, QA7_DDR3_CACHE_AW=11, QA7_DDR3_IMG_LINES=1024, QA7_MEM_GNT=0]
+
   # the t11 boot test program ends in WAIT: serve lib/soc/tst/boot_test_wait.tape (see docs/bootloader.md)
   t11_boot:
     <<: *default
@@ -457,6 +502,10 @@ parameters:
   QA7_DDR3_ACK_HOLD:
     datatype: int
     description: clocks the DDR3 bridge holds the acknowledge (2 for a SoC at half of ui_clk, 1 at the same rate)
+    paramtype: vlogdefine
+  QA7_MEM_GNT:
+    datatype: int
+    description: 1 (with the DDR3) - wb_soc MEM_GNT, the bus timer of the CPU stands still while a RAM access is outstanding
     paramtype: vlogdefine
   QA7_DDR3_CACHE_AW:
     datatype: int

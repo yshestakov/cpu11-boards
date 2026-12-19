@@ -60,6 +60,10 @@
 `define QA7_GPIO_SEL 0              // address bit that selects display register 1
 `endif
 
+`ifndef QA7_MEM_GNT
+`define QA7_MEM_GNT 0               // 1 (with the DDR3) - the grant of the CPU is withdrawn while a RAM access is outstanding: the bus timer of the CPU stands still (wb_soc MEM_GNT)
+`endif
+
 `ifdef QA7_DDR3
 // The RAM of the PDP-11 is the DDR3 (boards/qa7/ddr3, docs/ddr3.md): MIG + the cache bridge wb_ddr3; the SoC clock is made from the
 // ui_clk (100 MHz) of the MIG by an MMCM (QA7_DDR3_DIV), the CPU is held in reset until the DDR3 is calibrated.
@@ -230,6 +234,7 @@ wb_soc #(
    .READER(`QA7_READER),
    .MEM_AW(`QA7_MEM_AW),
    .MEM_EXT(`QA7_MEM_EXT),
+   .MEM_GNT(`QA7_MEM_GNT),
    .MEM_TYPE(`QA7_MEM_TYPE),
    .MEM_KB_LOG2(`QA7_MEM_KB_LOG2),
    .PANEL_STAT_TYPE(`QA7_STAT_TYPE),

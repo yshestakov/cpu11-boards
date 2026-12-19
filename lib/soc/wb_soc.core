@@ -27,6 +27,11 @@ filesets:
     files: [tb/wb_soc_tb.v]
     file_type: verilogSource
 
+  # the tape of the boot ROM tests (the program prints LOADED CR LF @), 64 bytes: a copy of lib/wb_bootrom/sw/hello.lda.hex (mkhello.py)
+  bootrom_tape:
+    files:
+      - tst/bootrom_hello.lda.hex: {file_type: user, copyto: boot_test.tape.hex}
+
   tb_boot:
     files: [tb/wb_soc_boot_tb.v]
     file_type: verilogSource
@@ -335,6 +340,90 @@ targets:
     flags: {cpu_lsi: true}
     toplevel: wb_soc_tb
     parameters: [WB_SOC_CPU=cpu_adapt_lsi, WB_SOC_END_IO=true, 'LSI11_FILE_MICROM="all_22b.rom"']
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  # the CPU starts from 0173000 (the start options of the adapter), the boot ROM reads a .lda tape from the reader channel
+  sim_bootrom_vm2:
+    description: Simulate the vm2 SoC starting from the boot ROM and loading a program from an absolute (.lda) tape
+    default_tool: icarus
+    filesets: [rtl, tb_boot, bootrom_tape]
+    flags: {cpu_vm2: true}
+    toplevel: wb_soc_boot_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, WB_SOC_BOOTROM=true, TAPE_N=64]
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  # the CPU starts from 0173000 (the start options of the adapter), the boot ROM reads a .lda tape from the reader channel
+  sim_bootrom_vm1:
+    description: Simulate the vm1 SoC starting from the boot ROM and loading a program from an absolute (.lda) tape
+    default_tool: icarus
+    filesets: [rtl, tb_boot, bootrom_tape]
+    flags: {cpu_vm1: true}
+    toplevel: wb_soc_boot_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_vm1, WB_SOC_VM1=true, WB_SOC_BOOTROM=true, TAPE_N=64]
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  # the CPU starts from 0173000 (the start options of the adapter), the boot ROM reads a .lda tape from the reader channel
+  sim_bootrom_vm3:
+    description: Simulate the vm3 SoC starting from the boot ROM and loading a program from an absolute (.lda) tape
+    default_tool: icarus
+    filesets: [rtl, tb_boot, bootrom_tape]
+    flags: {cpu_vm3: true}
+    toplevel: wb_soc_boot_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_vm3, WB_SOC_MEM32=true, WB_SOC_GPIO14=true, WB_SOC_GPIO_SEL1=true, WB_SOC_BOOTROM=true, TAPE_N=64]
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  # the CPU starts from 0173000 (the start options of the adapter), the boot ROM reads a .lda tape from the reader channel
+  sim_bootrom_t11:
+    description: Simulate the t11 SoC starting from the boot ROM and loading a program from an absolute (.lda) tape
+    default_tool: icarus
+    filesets: [rtl, tb_boot, bootrom_tape]
+    flags: {cpu_t11: true}
+    toplevel: wb_soc_boot_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_t11, WB_SOC_T11=true, WB_SOC_START=5, WB_SOC_BOOTROM=true, TAPE_N=64]
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  # the CPU starts from 0173000 (the start options of the adapter), the boot ROM reads a .lda tape from the reader channel
+  sim_bootrom_am4:
+    description: Simulate the am4 SoC starting from the boot ROM and loading a program from an absolute (.lda) tape
+    default_tool: icarus
+    filesets: [rtl, tb_boot, bootrom_tape]
+    flags: {cpu_am4: true}
+    toplevel: wb_soc_boot_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_am4, 'M4_FILE_MICROM="mc.rom"', WB_SOC_BOOTROM=true, TAPE_N=64]
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  # the CPU starts from 0173000 (the start options of the adapter), the boot ROM reads a .lda tape from the reader channel
+  sim_bootrom_f11:
+    description: Simulate the f11 SoC starting from the boot ROM and loading a program from an absolute (.lda) tape
+    default_tool: icarus
+    filesets: [rtl, tb_boot, bootrom_tape]
+    flags: {cpu_f11: true}
+    toplevel: wb_soc_boot_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_f11, WB_SOC_MEM32=true, WB_SOC_GPIO14=true, 'F11_FILE_MICROM_000="000.rom"', 'F11_FILE_MICROM_001="001.rom"', 'F11_FILE_MICROM_002="002.rom"', WB_SOC_BOOTROM=true, TAPE_N=64]
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  # the CPU starts from 0173000 (the start options of the adapter), the boot ROM reads a .lda tape from the reader channel
+  sim_bootrom_lsi:
+    description: Simulate the lsi SoC starting from the boot ROM and loading a program from an absolute (.lda) tape
+    default_tool: icarus
+    filesets: [rtl, tb_boot, bootrom_tape]
+    flags: {cpu_lsi: true}
+    toplevel: wb_soc_boot_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_lsi, 'LSI11_FILE_MICROM="all_22b.rom"', WB_SOC_BOOTROM=true, TAPE_N=64]
     tools:
       icarus:
         iverilog_options: [-g2005]
@@ -760,6 +849,14 @@ parameters:
   WB_SOC_VM1:
     datatype: bool
     description: Test bench only - the vm1 settings of wb_soc (CPU register block, stop addresses)
+    paramtype: vlogdefine
+  WB_SOC_BOOTROM:
+    datatype: bool
+    description: Test bench only - boot ROM (BOOT_ROM = 1, ext_bootrom = 1) instead of the bootstrap loader in the RAM
+    paramtype: vlogdefine
+  TAPE_N:
+    datatype: int
+    description: Test bench only - the number of bytes of the tape (one request token each)
     paramtype: vlogdefine
   WB_SOC_CPU:
     datatype: str

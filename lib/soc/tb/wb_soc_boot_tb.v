@@ -18,6 +18,12 @@
 `define WB_SOC_START 0               // the start word / BSEL of the CPU (t11: 5 = start at 0)
 `endif
 
+`ifdef WB_SOC_BOOTROM
+`define BOOTROM_P 1                  // the CPU starts from 0173000, the boot ROM (wb_bootrom) has the absolute loader; the tape is a .lda (lib/wb_bootrom/sw)
+`else
+`define BOOTROM_P 0
+`endif
+
 `ifndef WB_TB_END_US
 `define WB_TB_END_US 9000
 `endif
@@ -204,6 +210,7 @@ wb_soc #(
    .BAUD_RATE(921600),
    .MUX(1),
    .READER(1),
+   .BOOT_ROM(`BOOTROM_P),
    .LINK_BAUD(LINK_BAUD)
 ) dut
 (
@@ -222,6 +229,7 @@ wb_soc #(
    .sup_pwr(1'b0),
    .ext_una(`WB_SOC_START),
    .ext_boot(2'b11),
+   .ext_bootrom(`BOOTROM_P),
    .ext_halt(1'b0),
    .ena_timer(1'b1),
    .ena_slow(1'b0),

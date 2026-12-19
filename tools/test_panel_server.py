@@ -72,7 +72,8 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_state_on_connect(self):
         ws, st = await self.connect()
-        self.assertEqual(st["info"], {"board": "qa7", "cpu": "vm2", "pll_mhz": 95, "leds": 8, "keys": 5})
+        self.assertEqual(st["info"], {"board": "qa7", "cpu": "vm2", "pll_mhz": 95, "leds": 8, "keys": 5,
+                                      "memory": None, "memory_bytes": None, "window_bytes": None})       # this FPGA does not send the memory record
         self.assertEqual(st["leds"], [1, 0, 1, 0, 0, 1, 0, 1])
         self.assertEqual(st["keys"], [0] * 5)
         self.assertEqual(st["virtual"], [False] * 5)
@@ -275,7 +276,8 @@ class CommandLineTest(unittest.IsolatedAsyncioTestCase):
                         break
                     await asyncio.sleep(0.1)
                 self.assertTrue(js["link"])
-                self.assertEqual(js["info"], {"board": "qa7", "cpu": "f11", "pll_mhz": 100, "leds": 15, "keys": 10})
+                self.assertEqual(js["info"], {"board": "qa7", "cpu": "f11", "pll_mhz": 100, "leds": 15, "keys": 10,
+                                         "memory": None, "memory_bytes": None, "window_bytes": None})
         finally:
             proc.terminate()
             proc.wait(5)

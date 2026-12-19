@@ -1,8 +1,8 @@
 //
 // Test bench of wb_panel. The same sequence runs on two instances with different sizes and ID parameters:
-//   8 LEDs / 5 keys, CPU 2, PLL 95 MHz        (partial last nibble)
+//   8 LEDs / 5 keys, CPU 2, PLL 95 MHz, block RAM 16 KB in the memory record (partial last nibble)
 //   15 LEDs / 10 keys, no CPU/PLL information (three key nibbles)
-//   8 LEDs / 5 keys, CPU 3, 60 MHz as 60.75 MHz in the clock record (op 7), the nibble of op 5 is rounded
+//   8 LEDs / 5 keys, CPU 3, 60 MHz as 60.75 MHz in the clock record (op 7), the nibble of op 5 is rounded; DDR3 256 MB with a 2 MB window
 //   8 LEDs / 5 keys, CPU 5, 27.00 MHz: only the clock record (op 5 is not sent below 50 MHz)
 // A model of the host decodes every byte the panel sends (the same decoding the host software does).
 //
@@ -21,7 +21,10 @@ module wb_panel_unit #(
    parameter CPU   = 0,
    parameter PLL   = 0,
    parameter PLLK  = 0,                    // clock in 10 kHz units (0: PLL * 100)
-   parameter BOARD = 0
+   parameter BOARD = 0,
+   parameter MT    = 0,                    // memory record: type (0 - none), log2 of the memory in KB, log2 of the window in KB
+   parameter MK    = 0,
+   parameter WK    = 0
 )(
    input        clk,
    output reg   done,
@@ -50,7 +53,7 @@ reg              stall = 0;
 reg  [3:0]       div = 0;
 wire             tx_ready = stall ? div[1] : 1'b1;
 
-wb_panel #(.N_OUT(N_OUT), .N_IN(N_IN), .CPU_ID(CPU), .PLL_MHZ(PLL), .PLL_10KHZ(PLLK), .BOARD_ID(BOARD), .GAP_CLKS(GAP), .REFRESH_CLKS(REFRESH)) dut
+wb_panel #(.N_OUT(N_OUT), .N_IN(N_IN), .CPU_ID(CPU), .PLL_MHZ(PLL), .PLL_10KHZ(PLLK), .BOARD_ID(BOARD), .MEM_TYPE(MT), .MEM_KB_LOG2(MK), .WIN_KB_LOG2(WK), .GAP_CLKS(GAP), .REFRESH_CLKS(REFRESH)) dut
 (
    .clk(clk), .rst(rst), .out_i(out_i), .in_i(in_i), .in_o(in_o),
    .rx_data_i(rx_data), .rx_valid_i(rx_valid), .rx_ready_o(rx_ready),
@@ -73,6 +76,8 @@ integer     j;
 initial begin for (j = 0; j < 8; j = j + 1) begin slot_n[j] = 0; info_seen[j] = 0; info_val[j] = 0; end end
 integer     rec_n = 0, rec_val = 0, rec_final = -1, rec_count = 0;     // the clock record as a host decodes it
 reg         rec_open = 0;
+integer     mrec_n = 0, mrec_val = 0, mrec_final = -1, mrec_count = 0; // the memory record: t*10000 + mm*100 + ww
+reg         mrec_open = 0;
 
 always @(posedge clk)
 begin
@@ -91,9 +96,14 @@ begin
          info_seen[tx_data[6:4]] = 1; info_val[tx_data[6:4]] = tx_data[3:0];
          if (tx_data[6:4] == 3'd7)
             case (tx_data[3:0])
-               4'hA: begin rec_open = 1; rec_n = 0; rec_val = 0; end
+               4'hA: begin rec_open = 1; rec_n = 0; rec_val = 0; mrec_open = 0; end
                4'hB: begin if (rec_open && rec_n == 5) begin rec_final = rec_val; rec_count = rec_count + 1; end rec_open = 0; end
-               default: if (rec_open && tx_data[3:0] <= 4'd9) begin rec_val = rec_val * 10 + tx_data[3:0]; rec_n = rec_n + 1; end
+               4'hC: begin mrec_open = 1; mrec_n = 0; mrec_val = 0; rec_open = 0; end
+               4'hD: begin if (mrec_open && mrec_n == 5) begin mrec_final = mrec_val; mrec_count = mrec_count + 1; end mrec_open = 0; end
+               default: if (tx_data[3:0] <= 4'd9) begin
+                           if (rec_open) begin rec_val = rec_val * 10 + tx_data[3:0]; rec_n = rec_n + 1; end
+                           if (mrec_open) begin mrec_val = mrec_val * 10 + tx_data[3:0]; mrec_n = mrec_n + 1; end
+                        end
             endcase
       end
    end
@@ -233,7 +243,7 @@ begin
    // 6. INFO, report on request, refresh
    host(8'h81);
    repeat (100) @(posedge clk);
-   expect_n(2 + ((CPU != 0) ? 1 : 0) + ((PLL >= 50) ? 1 : 0) + ((BOARD != 0) ? 1 : 0) + ((CLK10 != 0) ? 7 : 0), "INFO bytes");
+   expect_n(2 + ((CPU != 0) ? 1 : 0) + ((PLL >= 50) ? 1 : 0) + ((BOARD != 0) ? 1 : 0) + ((CLK10 != 0) ? 7 : 0) + ((MT != 0) ? 7 : 0), "INFO bytes");
    if (!info_seen[1] || info_val[1] !== N_OUT) fail("LED count");
    if (!info_seen[2] || info_val[2] !== N_IN)  fail("KEY count");
    if (CPU != 0 && (!info_seen[4] || info_val[4] !== CPU)) fail("CPU id");
@@ -244,7 +254,9 @@ begin
    if (BOARD == 0 && info_seen[6]) fail("board id sent although unknown");
    if (CLK10 != 0 && (rec_count != 1 || rec_final != CLK10)) begin errors = errors + 1; $display("FAIL %0d/%0d: clock record: %0d records, value %0d, want %0d", N_OUT, N_IN, rec_count, rec_final, CLK10); end
    if (CLK10 == 0 && rec_count != 0) fail("clock record sent although the clock is unknown");
-   last_info = (CLK10 != 0) ? {1'b1, 3'd7, 4'hB} : (BOARD != 0) ? {1'b1, 3'd6, BRD4} : (PLL >= 50) ? {1'b1, 3'd5, PLLA} : ((CPU != 0) ? {1'b1, 3'd4, CPU4} : {1'b1, 3'd2, NIN4});
+   if (MT != 0 && (mrec_count != 1 || mrec_final != MT * 10000 + MK * 100 + WK)) begin errors = errors + 1; $display("FAIL %0d/%0d: memory record: %0d records, value %0d, want %0d", N_OUT, N_IN, mrec_count, mrec_final, MT * 10000 + MK * 100 + WK); end
+   if (MT == 0 && mrec_count != 0) fail("memory record sent although the memory is unknown");
+   last_info = (MT != 0) ? {1'b1, 3'd7, 4'hD} : (CLK10 != 0) ? {1'b1, 3'd7, 4'hB} : (BOARD != 0) ? {1'b1, 3'd6, BRD4} : (PLL >= 50) ? {1'b1, 3'd5, PLLA} : ((CPU != 0) ? {1'b1, 3'd4, CPU4} : {1'b1, 3'd2, NIN4});
    expect_last(last_info, "INFO ends with the last item");
 
    for (j = 0; j < 8; j = j + 1) slot_n[j] = 0;
@@ -273,9 +285,9 @@ reg clk = 0;
 initial forever #5 clk = ~clk;
 wire d0, d1, d2, d3;
 wire [31:0] e0, e1, e2, e3;
-wb_panel_unit #(.N_OUT(8),  .N_IN(5),  .CPU(2), .PLL(95), .BOARD(1)) u0 (.clk(clk), .done(d0), .errors(e0));
+wb_panel_unit #(.N_OUT(8),  .N_IN(5),  .CPU(2), .PLL(95), .BOARD(1), .MT(1), .MK(4), .WK(4)) u0 (.clk(clk), .done(d0), .errors(e0));
 wb_panel_unit #(.N_OUT(15), .N_IN(10), .CPU(0), .PLL(0), .BOARD(0))  u1 (.clk(clk), .done(d1), .errors(e1));
-wb_panel_unit #(.N_OUT(8),  .N_IN(5),  .CPU(3), .PLL(60), .PLLK(6075), .BOARD(3)) u2 (.clk(clk), .done(d2), .errors(e2));
+wb_panel_unit #(.N_OUT(8),  .N_IN(5),  .CPU(3), .PLL(60), .PLLK(6075), .BOARD(3), .MT(3), .MK(18), .WK(11)) u2 (.clk(clk), .done(d2), .errors(e2));
 wb_panel_unit #(.N_OUT(8),  .N_IN(5),  .CPU(5), .PLL(0), .PLLK(2700), .BOARD(3)) u3 (.clk(clk), .done(d3), .errors(e3));
 initial
 begin

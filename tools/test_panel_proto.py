@@ -172,6 +172,61 @@ class CodecTest(unittest.TestCase):
                 pp.clock_record(bad)
         self.assertEqual(pp.clock_record(0.01), bytes([0xFA, 0xF0, 0xF0, 0xF0, 0xF0, 0xF1, 0xFB]))
 
+    def test_memory_record(self):
+        s = pp.PanelState()
+        self.assertEqual((s.mem_type, s.mem_name, s.mem_text, s.mem_bytes, s.win_bytes), (None, None, None, None, None))
+        ev = s.feed(pp.memory_record(3, 18, 11))
+        self.assertEqual(ev, [("info", "memory", (3, 18, 11))])
+        self.assertEqual((s.mem_name, s.mem_bytes, s.win_bytes), ("DDR3", 256 << 20, 2 << 20))
+        self.assertEqual(s.mem_text, "DDR3 256 MB, window 2 MB")
+        self.assertEqual(pp.memory_record(3, 18, 11), bytes([0xFC, 0xF3, 0xF1, 0xF8, 0xF1, 0xF1, 0xFD]))
+        self.assertEqual(s.feed(pp.memory_record(3, 18, 11)), [])                  # no change, no event
+        s.feed(pp.memory_record(1, 4, 4))
+        self.assertEqual(s.mem_text, "block RAM 16 KB")                              # the window is all of it
+        s.feed(pp.memory_record(2, 13, 5))
+        self.assertEqual(s.mem_text, "SDRAM 8 MB, window 32 KB")
+        s.feed(pp.memory_record(9, 0, 0))
+        self.assertEqual(s.mem_text, "memory9 1 KB")
+
+    def test_memory_record_does_not_disturb_the_clock_record(self):
+        s = pp.PanelState()
+        s.feed(pp.clock_record(60.75) + pp.memory_record(3, 18, 11))
+        self.assertEqual((s.pll_mhz, s.mem_type), (60.75, 3))
+        s.feed(pp.memory_record(1, 4, 4) + pp.clock_record(85.5))                    # the other way round
+        self.assertEqual((s.pll_mhz, s.mem_type), (85.5, 1))
+        s.feed(bytes([0xFC, 0xF3, 0xF1]) + pp.clock_record(100) + pp.memory_record(2, 12, 12))   # an unfinished memory record, a clock record, a good one
+        self.assertEqual((s.pll_mhz, s.mem_type, s.mem_log2_kb), (100, 2, 12))
+
+    def test_damaged_memory_record_is_dropped(self):
+        s = pp.PanelState()
+        s.feed(pp.memory_record(3, 18, 11))
+        rec = pp.memory_record(1, 4, 4)
+        s.feed(rec[:3] + rec[4:])                                                     # a digit lost
+        s.feed(rec[:2] + bytes([0xF0]) + rec[2:])                                     # one too many
+        s.feed(bytes([0xFA]) + rec[1:])                                               # started as a clock record, ended by the memory end marker
+        s.feed(bytes([0xFC, 0xF1, 0xF0, 0xF4, 0xF0, 0xF4, 0xFB]))                     # started as a memory record, ended by the clock end marker
+        s.feed(rec[1:])                                                               # no start
+        self.assertEqual((s.mem_type, s.mem_log2_kb, s.win_log2_kb), (3, 18, 11))     # the old value is kept
+        self.assertIsNone(s.clock_10khz)
+        s.feed(rec)
+        self.assertEqual((s.mem_type, s.mem_log2_kb), (1, 4))
+
+    def test_memory_record_range(self):
+        for bad in ((0, 4, 4), (10, 4, 4), (1, 100, 4), (1, 4, 100), (1, -1, 4)):
+            with self.assertRaises(ValueError):
+                pp.memory_record(*bad)
+
+    def test_size_text(self):
+        self.assertEqual([pp.size_text(n) for n in (0, 4, 9, 10, 11, 18, 19, 20, 30)],
+                         ["1 KB", "16 KB", "512 KB", "1 MB", "2 MB", "256 MB", "512 MB", "1 GB", "1 TB"])
+
+    def test_memory_digits_without_a_start_are_ignored(self):
+        # digits of op 7 outside a record (a lost start byte) are ignored; the host does not need to know the memory record for this
+        s = pp.PanelState()
+        s.feed(pp.clock_record(95))
+        s.feed(pp.memory_record(3, 18, 11)[1:-1])                                     # digits only, no clock record open: ignored
+        self.assertEqual((s.pll_mhz, s.mem_type), (95, None))
+
     def test_board_names(self):
         self.assertEqual((pp.BOARD_NAMES[1], pp.BOARD_NAMES[2], pp.BOARD_NAMES[3]), ("qa7", "de0", "nano20k"))
 

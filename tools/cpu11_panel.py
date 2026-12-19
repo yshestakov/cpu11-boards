@@ -46,6 +46,7 @@ def describe(state, labels=None):
     cpu = state.cpu_name or "unknown"
     pll = "%g MHz" % state.pll_mhz if state.pll_mhz else "unknown"
     lines.append("board %s, CPU %s, system clock %s, %s LEDs, %s keys" % (state.board_name or "unknown", cpu, pll, state.n_leds, state.n_keys))
+    lines.append("memory %s" % (state.mem_text or "not reported"))
     return "\n".join(lines)
 
 

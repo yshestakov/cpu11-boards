@@ -14,15 +14,16 @@ import time
 import panel_proto as pp
 
 BOARDS = {
-    "qa7": dict(n_leds=8, n_keys=6, cpu=2, pll=95, board=1),
-    "de0": dict(n_leds=10, n_keys=13, cpu=3, pll=100, board=2),
-    "nano20k": dict(n_leds=8, n_keys=5, cpu=2, pll=60.75, board=3),
+    "qa7": dict(n_leds=8, n_keys=6, cpu=2, pll=95, board=1, mem=(1, 4, 4)),          # (type, log2 of the memory in KB, log2 of the window)
+    "de0": dict(n_leds=10, n_keys=13, cpu=3, pll=100, board=2, mem=(1, 5, 5)),
+    "nano20k": dict(n_leds=8, n_keys=5, cpu=2, pll=60.75, board=3, mem=(1, 4, 4)),
 }
 
 
 class DemoPanel:
-    def __init__(self, fd, n_leds, n_keys, cpu, pll, board, name="demo", animate=True):
+    def __init__(self, fd, n_leds, n_keys, cpu, pll, board, name="demo", animate=True, mem=None):
         self.fd, self.n_leds, self.n_keys, self.cpu, self.pll, self.board = fd, n_leds, n_keys, cpu, pll, board
+        self.mem = mem                                             # None, or (type, log2 of the memory in KB, log2 of the window in KB)
         self.name = name
         self.leds = 0
         self.phys = 0
@@ -71,6 +72,8 @@ class DemoPanel:
             out += bytes([0x80 | (6 << 4) | self.board])
         if self.pll > 0:
             out += pp.clock_record(self.pll)                       # op 7: exact
+        if self.mem:
+            out += pp.memory_record(*self.mem)                     # op 7: the memory record
         self.emit(out)
 
     def set_leds(self, mask):

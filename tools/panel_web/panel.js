@@ -5,7 +5,7 @@
  * engine. The second part is the DOM glue and runs only in a browser.
  *
  * Messages (see tools/panel_server.py):
- *   server: {"type": "state", "link", "info": {board, cpu, pll_mhz, leds, keys}, "leds": [0|1|null],
+ *   server: {"type": "state", "link", "info": {board, cpu, pll_mhz, leds, keys, memory, memory_bytes, window_bytes}, "leds": [0|1|null],
  *            "keys": [0|1|null], "virtual": [bool], "labels": {}}      {"type": "error", "message"}
  *   client: {"cmd": "press"|"release", "key": n, "momentary": bool}    {"cmd": "release"}  {"cmd": "refresh"}
  */
@@ -85,16 +85,29 @@ const PanelLogic = (function () {
     return {text: "connected", level: "success"};
   }
 
+  /** 16384 -> "16 KB", 268435456 -> "256 MB" (powers of two). */
+  function sizeText(bytes) {
+    const units = ["B", "KB", "MB", "GB", "TB"];
+    let v = bytes, i = 0;
+    while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+    return Math.round(v * 10) / 10 + " " + units[i];
+  }
+
   function infoBadges(info) {
     const out = [];
     if (!info) return out;
     if (info.board) out.push(info.board);
     if (info.cpu) out.push("CPU " + info.cpu);
     if (info.pll_mhz) out.push(info.pll_mhz + " MHz");
+    if (info.memory && info.memory_bytes) {
+      let m = info.memory + " " + sizeText(info.memory_bytes);
+      if (info.window_bytes && info.window_bytes !== info.memory_bytes) m += ", window " + sizeText(info.window_bytes);
+      out.push(m);
+    }
     return out;
   }
 
-  return {boardUrl, mergeLayout, displayOrder, keyView, ledView, command, linkStatus, infoBadges};
+  return {boardUrl, mergeLayout, displayOrder, keyView, ledView, command, linkStatus, infoBadges, sizeText};
 })();
 
 if (typeof document !== "undefined") {

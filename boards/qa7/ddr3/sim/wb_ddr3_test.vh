@@ -23,12 +23,12 @@ task wb_cycle;
    integer       t;
    reg           done;
    begin
-      @(posedge ui_clk); #1;
+      @(posedge mclk); #1;
       wb_adr = adr; wb_dat_w = dat; wb_we = we; wb_sel = sel; wb_cyc = 1'b1; wb_stb = 1'b1;
       done = 1'b0; t = 0; q = 16'hxxxx;
       while (!done)
       begin
-         @(posedge ui_clk);
+         @(posedge mclk);
          if (wb_ack) begin q = wb_dat_r; done = 1'b1; end
          t = t + 1;
          if (t > 5000) begin
@@ -85,10 +85,24 @@ begin : wb_test
    errors = 0; nops = 0; nreads = 0; nwrites = 0; ncmp = 0; seed = 32'h1234_5678;
    for (t_i = 0; t_i < NB; t_i = t_i + 1) begin refb[t_i] = 8'h00; refv[t_i] = 1'b0; end
 
+`ifdef WB_DDR3_TB_PRELOAD_CHECK
+   // the image preloaded into the cache (tb_img.mem, word i = i * 9E37 + 1234): the model starts with it
+   for (t_i = 0; t_i < `WB_DDR3_TB_PRELOAD * 8; t_i = t_i + 1)
+   begin
+      t_d = t_i * 16'h9E37 + 16'h1234;
+      refb[2*t_i] = t_d[7:0]; refv[2*t_i] = 1'b1; refb[2*t_i+1] = t_d[15:8]; refv[2*t_i+1] = 1'b1;
+   end
+`endif
    wait (init_calib_complete);
    $display("Calibration Done at %0t", $time);
-   repeat (20) @(posedge ui_clk);
+   repeat (20) @(posedge mclk);
 
+`ifdef WB_DDR3_TB_PRELOAD_CHECK
+   // 0. the preloaded image reads back from the cache without a DDR3 access (hits only)
+   for (t_i = 0; t_i < `WB_DDR3_TB_PRELOAD * 8; t_i = t_i + 7) rd(2*t_i);
+   if (cnt_miss != 0) begin errors = errors + 1; $display("ERROR: the preloaded image caused %0d misses", cnt_miss); end
+   $display("directed 0 (preloaded image) done, %0d errors, %0d misses", errors, cnt_miss);
+`endif
    // 1. sequential words (cold misses, write allocate), read back (hits)
    for (t_i = 0; t_i < 64; t_i = t_i + 1) wr(2*t_i, 16'hA000 + t_i, 2'b11);
    for (t_i = 0; t_i < 64; t_i = t_i + 1) rd(2*t_i);
@@ -142,7 +156,7 @@ end
 
 `ifdef WB_DDR3_TB_TRACE
 // the transactions on the user interface of the MIG
-always @(posedge ui_clk)
+always @(posedge mclk)
 begin
    if (u_ip_top.app_en && u_ip_top.app_rdy)
       $display("TRACE %0t cmd %0d app_addr %h", $time, u_ip_top.app_cmd, u_ip_top.app_addr);

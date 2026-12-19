@@ -29,7 +29,7 @@ s = s[:m.end()] + '\n`include "wb_ddr3_test_decl.vh"\n' + s[m.end():]
 i = s.index("example_top #")
 j = s.index(".sys_rst             (sys_rst)", i)
 k = s.index(");", j) + 2
-dut = """wb_ddr3_mig #(.ADDR_W(22), .CACHE_AW(`WB_DDR3_TB_CACHE_AW), .PRELOAD_LINES(0), .MEMF("")) u_ip_top
+dut = """wb_ddr3_mig #(.ADDR_W(22), .CACHE_AW(`WB_DDR3_TB_CACHE_AW), .PRELOAD_LINES(`WB_DDR3_TB_PRELOAD), .ACK_HOLD(`WB_DDR3_TB_ACK_HOLD), .IMG_WIDE(`WB_DDR3_TB_WIDE), .MEMF("tb_img.mem")) u_ip_top
      (
      .ddr3_dq              (ddr3_dq_fpga),
      .ddr3_dqs_n           (ddr3_dqs_n_fpga),

@@ -3,7 +3,7 @@
 Goal: more RAM for the PDP-11 CPUs on the QMTech QA7 (`QM_XC7A35T_DDR3`), above all for the vm3 and f11 with their MMU (22-bit physical address, 4 MB),
 where the block RAM allows only 16 to 32 KB. Plan and decisions: the milestones M0 to M4 below.
 
-**Status (2026-12-19): M0 to M4 (f11) are done: the bridge works in xsim against the real MIG and DDR3 model, the whole 256 MB passes the tests on the QA7 board, and the vm3 and the f11 run from the DDR3 and test 2 MB of it through their 22-bit MMUs.** The vm2 runs from the DDR3 too (at 50 MHz, no MMU). The vm1, lsi, am4 and t11 are not done.
+**Status (2026-12-19): M0 to M4 (f11) are done: the bridge works in xsim against the real MIG and DDR3 model, the whole 256 MB passes the tests on the QA7 board, and the vm3 and the f11 run from the DDR3 and test 2 MB of it through their 22-bit MMUs.** The vm2 and the am4 run from the DDR3 too (at 50 MHz, no MMU). The vm1, lsi and t11 are not done.
 
 ## The memory
 
@@ -19,6 +19,30 @@ From the QMTech example `Test04_DDR3_mig_7series_0_ex` (`QM_XC7A35T_DDR3/Softwar
 
 A PDP-11 CPU of the 22-bit class (vm3, f11, lsi) addresses at most 4 MB (`wb_soc`: `ADDR_W = 22`), so the DDR3 is far larger than any physical memory the CPUs can use.
 The rest could be a backing store for emulated disks (not planned yet).
+
+## The clocks, and how they relate
+
+```
+50 MHz oscillator
+   |  qa7_pll200 (MMCM, xpll.v)                     200 MHz  = sys_clk_i of the MIG (also the reference clock of its IDELAYCTRL)
+   |     |  MIG: its own MMCM, VCO = 200 x 4 = 800 MHz (qa7_ddr3_mig.prj: InputClkFreq 200, MMCM_VCO 800)
+   |     |     VCO / 2 = 400 MHz   the DDR3 clock CK (TimePeriod 2500 ps)    -> 800 Mbit/s on every data pin (both edges), DDR3-800
+   |     |     VCO / 8 = 100 MHz   ui_clk = CK / 4 (PHY ratio 4:1)           -> 128 bit per ui_clk = one burst of 8 x 16 bit
+   |     |                 |  qa7_ui_pll (MMCM from ui_clk): 800 MHz VCO / DIV    -> the SoC clock sys_clk_p / sys_clk_n (QA7_DDR3_DIV)
+   |     |                 |       DIV = 8: 100 MHz (f11),  DIV = 16: 50 MHz (vm3, vm2, am4)
+```
+
+- **The DDR3 speed is fixed by the MIG, not by the SoC.** `TimePeriod` (2500 ps) and the 200 MHz input clock set the DDR3 clock, the burst timing and the refresh interval (the MIG computes the memory timings, tRFC, tREFI, CAS latency, as counts of its clocks
+  for that period). The MIG accepts the 200 MHz input only for certain periods: 3000, 3125, 3200 and 3300 ps were refused ("setting to nearest possible input clock period"), and a mismatch would run the memory at a clock its refresh counts were not computed for.
+  Other periods need another input clock (a different MMCM multiplier), not tried.
+- **`ui_clk` is the DDR3 clock divided by 4.** One 128-bit word per `ui_clk` (16 bytes per 10 ns = 1.6 GB/s) is exactly the data rate of the 16-bit DDR3 at 800 Mbit/s, which is why the PHY ratio is 4:1. The bridge works in `ui_clk`.
+- **The SoC clock is independent of the DDR3 speed**, it only has to be related to `ui_clk` by a ratio that keeps the edges aligned (1 or 1/2 here, a ratio like 4/5 would leave 2.5 ns windows). It does not make the memory faster or slower. What it changes is
+  how the fixed memory time looks to the CPU: a hit is 30 ns (3 `ui_clk`), a miss about 300 to 380 ns, the longest access 570 ns, in nanoseconds whatever the SoC clock is; counted in SoC clocks that is twice as many at 100 MHz as at 50 MHz,
+  which matters for the bus timers of the CPUs (f11 and am4: 64 clocks, vm2: 51 clocks).
+- **Constraints.** The MIG's own constraint file (generated with the IP) holds the pins and I/O standards of the DDR3 (SSTL15), the bank and delay-group settings of the PHY and the false paths inside it; it has no clock period of its own in the "No Buffer"
+  mode. The clocks are not constrained by hand: the 50 MHz input has a `create_clock` in `qa7.xdc`, Vivado derives the 200 MHz, the MIG's clocks and the SoC clock through the MMCMs, and times the paths between `ui_clk` and the SoC clock as paths between
+  related clocks (a 10 ns or 20 ns window), which is why the slack of the DDR3 builds is small (WNS +0.1 to +0.9 ns, WHS +0.01 to +0.04 ns): they are the MIG's own paths and the crossing.
+- **Open:** the data sheet limit of the speed grade -1 for DDR3 (400 MHz is accepted by the MIG 4.2 and works on the board; the limit itself was not checked).
 
 ## What is in the repository
 
@@ -38,6 +62,7 @@ The rest could be a backing store for emulated disks (not planned yet).
 | `lib/soc/tst/vm3_mmutest.s`, `.mem`, `mkmem.py` | M3: the MMU test program of the vm3 and the script that makes its image |
 | `boards/qa7/qa7.core`: targets `f11_ddr3`, `f11_ddr3_mmu`, `f11_ddr3_mmu_50` | M4: the f11 with a 2 MB RAM window in the DDR3 at 100 MHz (PI program / MMU test), and the MMU test at 50 MHz |
 | `boards/qa7/qa7.core`: targets `vm2_ddr3`, `vm2_ddr3_mem`; `lib/soc/tst/vm2_memtest.s`, `.mem` | M4: the vm2 with the RAM in the DDR3 at 50 MHz (PI program / memory test) |
+| `boards/qa7/qa7.core`: targets `am4_ddr3`, `am4_ddr3_mem` | M4: the am4 with the RAM in the DDR3 at 50 MHz (PI program / the memory test of the vm2) |
 
 The Xilinx testbench (clocks, reset, wire delays and the Micron DDR3 model) is example code of the generated MIG and is **not kept in the repository**: `mk_tb.py` patches it at run time.
 
@@ -200,6 +225,12 @@ access of the bridge (570 ns); at 50 MHz it is 1.02 us. (This is read from `vm2_
 As for the others the DDR3 costs nothing on this program (within a few percent). `vm2_ddr3` passes the link test. **The memory test** (`lib/soc/tst/vm2_memtest.s`, target `vm2_ddr3_mem`) writes a pattern over 8 KB .. 56 KB (above the
 image and the stack, 24,576 words) and verifies it: **`MWVOK` on the board, 4 runs of 4**; first simulated in the vm2 SoC (a 1 KB range). Build WNS +0.906 ns, WHS +0.019 ns.
 
+### The am4
+
+`am4_ddr3` and `am4_ddr3_mem`. The am4 (a replica of the LSI-11M, microcoded) has no MMU, and the **same 64 clock bus timer as the f11**; its best clock is 90 MHz (95 MHz does not close timing), so the SoC runs at **50 MHz** (timer 1.28 us).
+Window 64 KB, image 16 KB. PI, 600 digits: **102 ticks** at 50 MHz with the DDR3, **62 ticks at 90 MHz with the block RAM (112 scaled to 50 MHz)**: no slower (the speed of these CPUs does not scale exactly with the clock). The link test passes, and
+the memory test of the vm2 (`vm2_memtest.s`, it works on any CPU without an MMU: it starts through 0/2 and 024/026) prints **`MWVOK` on 4 runs of 4**, after a simulation in the am4 SoC. Build WNS +0.906 ns, WHS +0.015 ns.
+
 ## Milestones
 
 | | Content | State |
@@ -208,7 +239,7 @@ image and the stack, 24,576 words) and verifies it: **`MWVOK` on the board, 4 ru
 | M1 | the bridge and its simulation against the real MIG, DDR3 model | **done** (this document) |
 | M2 | a board target without a CPU: MIG + bridge + a host master on the link (`wb_hostmem`, not the `wb_dbg` window), the 200 MHz MMCM, throughput and the memory test | **done on the board** |
 | M3 | the vm3 with 2 MB through the bridge: `wb_soc` memory port, SoC clock `ui_clk` / 2, the reset held until the calibration, PI time against the block RAM, the MMU memory test | **done on the board** (cache counters on the panel and a window up to 4 MB: not done) |
-| M4 | the f11 (done on the board, with the bus timer caveat above), the vm2 (done at 50 MHz) and the other CPUs (vm1, lsi, am4, t11: not started) | f11, vm2 **done**, the others open |
+| M4 | the f11 (done on the board, with the bus timer caveat above), the vm2 and the am4 (done at 50 MHz) and the other CPUs (vm1, lsi, t11: not started) | f11, vm2, am4 **done**, the others open |
 
 ## Open points
 

@@ -121,5 +121,27 @@ class LoaderTest(unittest.TestCase):
         self.assertLessEqual(len(self.loader), 512)                   # the window of wb_bootrom
 
 
+class Mem2LdaTest(unittest.TestCase):
+    """mem2lda.py: the tape of a RAM image holds exactly the image (zeros included) and starts at the PC of its vector."""
+
+    def test_pi_f11_roundtrip(self):
+        import mem2lda
+        tst = os.path.join(HERE, "..", "..", "soc", "tst")
+        segs, start = lda.parse(open(os.path.join(tst, "pi_f11.lda"), "rb").read())
+        img = mem2lda.read_image(os.path.join(tst, "f11.mem"))
+        mem = bytearray(2 * (max(img) + 1))
+        for a, d in segs:
+            mem[a:a + len(d)] = d
+        top = segs[-1][0] + len(segs[-1][1])
+        self.assertEqual(top, 0o24006)                                              # up to the last non-zero byte of the image
+        for a, w in img.items():
+            if 2 * a < top:
+                self.assertEqual(mem[2 * a] | mem[2 * a + 1] << 8, w, oct(2 * a))
+            else:
+                self.assertEqual(w, 0, oct(2 * a))                                  # nothing is cut off
+        self.assertEqual(start, img[0])                                             # the PC of the vector at 0
+        self.assertEqual(sum(len(d) for _, d in segs), top)                         # contiguous: the zeros are on the tape
+
+
 if __name__ == "__main__":
     unittest.main()

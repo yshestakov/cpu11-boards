@@ -231,6 +231,11 @@ filesets:
     files:
       - tst/vm2.mem: {file_type: mem, copyto: test.mem}
 
+  # an empty image (the DDR3 cache is not preloaded: the program is loaded by the boot ROM)
+  image_none:
+    files:
+      - tst/empty.mem: {file_type: mem, copyto: test.mem}
+
   # the vm1 variant of the memory test (tst/vm1_memtest.s: it starts with jmp @#start at address 0)
   image_vm1_memtest:
     files:
@@ -255,7 +260,7 @@ filesets:
 targets:
   default:
     filesets: [rtl]
-    filesets_append: ["image_vm2? (image_vm2)", "image_vm2_memtest? (image_vm2_memtest)", "image_vm1_memtest? (image_vm1_memtest)", "image_vm3_mmutest? (image_vm3_mmutest)", "image_vm1? (image_vm1)", "image_dbg_demo_vm2? (image_dbg_demo_vm2)", "image_dbg_demo_vm3? (image_dbg_demo_vm3)", "image_dbg_demo_t11? (image_dbg_demo_t11)", "image_dbg_demo_vm1? (image_dbg_demo_vm1)", "image_boot_vm2? (image_boot_vm2)", "image_vm3? (image_vm3)", "image_am4? (image_am4)", "image_lsi? (image_lsi)", "image_boot_vm3? (image_boot_vm3)", "image_boot_am4? (image_boot_am4)", "image_f11? (image_f11)", "image_t11? (image_t11)", "image_boot_f11? (image_boot_f11)", "image_boot_t11? (image_boot_t11)"]
+    filesets_append: ["image_vm2? (image_vm2)", "image_vm2_memtest? (image_vm2_memtest)", "image_vm1_memtest? (image_vm1_memtest)", "image_none? (image_none)", "image_vm3_mmutest? (image_vm3_mmutest)", "image_vm1? (image_vm1)", "image_dbg_demo_vm2? (image_dbg_demo_vm2)", "image_dbg_demo_vm3? (image_dbg_demo_vm3)", "image_dbg_demo_t11? (image_dbg_demo_t11)", "image_dbg_demo_vm1? (image_dbg_demo_vm1)", "image_boot_vm2? (image_boot_vm2)", "image_vm3? (image_vm3)", "image_am4? (image_am4)", "image_lsi? (image_lsi)", "image_boot_vm3? (image_boot_vm3)", "image_boot_am4? (image_boot_am4)", "image_f11? (image_f11)", "image_t11? (image_t11)", "image_boot_f11? (image_boot_f11)", "image_boot_t11? (image_boot_t11)"]
     toplevel: wb_soc
     parameters: [WB_SOC_CPU]
 

@@ -251,6 +251,15 @@ targets:
     flags: {cpu_vm3: true, image_vm3: true}
     parameters: [WB_SOC_CPU=cpu_adapt_vm3, QA7_CPU_ID=3, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=50000000, QA7_LINK_BAUD=925000, QA7_MEM_AW=20, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=1, QA7_DDR3_CACHE_AW=11, QA7_DDR3_IMG_LINES=2048]
 
+  # the same with the MMU test of the vm3 (lib/soc/tst/vm3_mmutest.s): 22-bit mapping, a window slides over the physical memory 64 KB .. 2 MB (the
+  # DDR3), a pattern is written and verified; the console prints M W V and OK (or ERR and the first bad window), then @
+  vm3_ddr3_mmu:
+    <<: *default
+    description: VM3 SoC at 50 MHz with a 2 MB RAM in the DDR3, runs the MMU / memory test
+    filesets: [rtl, ddr3, ddr3_ip, constraints]
+    flags: {cpu_vm3: true, image_vm3_mmutest: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm3, QA7_CPU_ID=3, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=50000000, QA7_LINK_BAUD=925000, QA7_MEM_AW=20, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=1, QA7_DDR3_CACHE_AW=11, QA7_DDR3_IMG_LINES=2048]
+
   # the t11 boot test program ends in WAIT: serve lib/soc/tst/boot_test_wait.tape (see docs/bootloader.md)
   t11_boot:
     <<: *default

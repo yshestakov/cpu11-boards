@@ -1,7 +1,7 @@
 # Adapting `freecores/mem_ctrl` and giving it FuseSoC metadata
 
-The notes began on 2026-12-19 as a hand-over (what was looked at, what was not verified). **Status (2026-12-19, later): the controller has a FuseSoC core, simulates in Icarus, and the Wishbone wrapper
-`lib/wb_sdram` passes its testbench against the Micron SDRAM models (one 16-bit chip and a 32-bit chip). Nothing is on a board yet.** What was done and found is in section 6; sections 1 to 5 are the original plan and
+The notes began on 2026-12-19 as a hand-over (what was looked at, what was not verified). **Status (2026-12-19, later): the controller has a FuseSoC core, simulates in Icarus, the Wishbone wrapper
+`lib/wb_sdram` passes its testbench against the Micron SDRAM models (one 16-bit chip and a 32-bit chip), and the SDRAM in the package of the Tang Nano 20K passes the memory suite on the board (no cache yet, no CPU yet; the DE0 is not tried).** What was done and found is in section 6; sections 1 to 5 are the original plan and
 are kept where they still apply (the items marked **(check)** that section 6 answers are marked **(answered in 6)**).
 
 ## 1. What it is, and what it is not for
@@ -151,5 +151,12 @@ evince doc/mc_doc.pdf                               # the specification
   that must be kept at the top level with these names and need **no pin constraints** (IPUG279 3.2 and 6.2). The reference design `/opt/gowin/IDE/doc/ENG/SDRC_2AR18K.rar` (an evaluation board, GW2AR-18 LQFP144) uses a PLL whose `CLKOUT` (165.6 MHz from 50 MHz) is the controller clock and `CLKOUTP`,
   shifted by 45 degrees (`PSDA_SEL = "0001"`), the clock of the chip, both at the same frequency. The Gowin controller of that design is encrypted; ours replaces it.
   It is not yet known whether the tool places the `O_sdram_*` ports without the vendor IP, and whether `IO_sdram_dq` needs the vendor's I/O primitives: try with a small design first.
+
+**First board result: the embedded SDRAM of the Tang Nano 20K works (2026-12-19).** Target `sdram_test_54` of `boards/nano20k` (`rtl/nano20k_sdram_test.v`, `rtl/nano20k_sdram_pll.v`): one rPLL gives `clk_wb` = 54 MHz and, from the same divider chain,
+`clk_mc` = 27 MHz (aligned, the controller's rule) which is also the clock of the chip, **unshifted**; `wb_sdram` with `WIDE = 1`, `wb_hostmem` (id `SD`) and the link on the USB UART. The Gowin tool takes the ports `O_sdram_*` and `IO_sdram_dq` without any constraint (they are not
+placed on package pins: the I/O bank report counts only the 10 ordinary pins) and the controller works with the chip on the first try. 3341 LUT, Fmax of `clk_wb` 78.8 MHz against 54 MHz. On the board (`tools/ddr3_test.py --id SD --clock 54 --mem-bytes 0x400000`):
+`info` shows ready, a write of 4 words reads back, **`suite` ALL OK**: 21 spot checks (8 words at every address bit, up to the top of the 4 MB window), a sequential test of 1M words (2 MB) and at the top of the window, a stride-8 test (one access per 16-byte line) and a stride-4096 test (8 KB), all with 0 errors.
+Rates measured by the self test (the window of the SoC is 16 bit, one word per access, no cache): write **182 ns per word (11.0 MB/s)**, read **404 ns per word (4.9 MB/s)**; the longest access of the whole suite was **91 clocks of `clk_wb`** (1.7 us), 61504 accesses took more than 80 clocks.
+So a CPU on this memory, without a cache, sees about 10 clocks of `clk_wb` per write and 22 per read, and an occasional 91: for the bus timers of the CPUs (51 to 64 clocks, counted in the clock of the CPU, which here is `clk_wb`) the worst case is too close or over; this is what the cache is for (the next step).
 
 **Decisions taken** (against the open questions of section 3): the VLNV is `yshestakov:ip:mem_ctrl`; the repository root is the core root; the licence is left as in the file headers (the core file says so, the field was not set to an SPDX id); the alternatives of section 1 were not evaluated, because the controller works.

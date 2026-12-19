@@ -3,7 +3,7 @@
 Goal: more RAM for the PDP-11 CPUs on the QMTech QA7 (`QM_XC7A35T_DDR3`), above all for the vm3 and f11 with their MMU (22-bit physical address, 4 MB),
 where the block RAM allows only 16 to 32 KB. Plan and decisions: the milestones M0 to M4 below.
 
-**Status (2026-12-19): M0 to M4 (f11) are done: the bridge works in xsim against the real MIG and DDR3 model, the whole 256 MB passes the tests on the QA7 board, and the vm3 and the f11 run from the DDR3 and test 2 MB of it through their 22-bit MMUs.** The vm1, vm2, lsi, am4 and t11 are not done.
+**Status (2026-12-19): M0 to M4 (f11) are done: the bridge works in xsim against the real MIG and DDR3 model, the whole 256 MB passes the tests on the QA7 board, and the vm3 and the f11 run from the DDR3 and test 2 MB of it through their 22-bit MMUs.** The vm2 runs from the DDR3 too (at 50 MHz, no MMU). The vm1, lsi, am4 and t11 are not done.
 
 ## The memory
 
@@ -37,6 +37,7 @@ The rest could be a backing store for emulated disks (not planned yet).
 | `lib/soc/rtl/wb_soc.v` (`MEM_EXT`), `boards/qa7/rtl/qa7_top.v` (`QA7_DDR3`) | M3: the RAM port of the SoC and the DDR3 variant of the board top |
 | `lib/soc/tst/vm3_mmutest.s`, `.mem`, `mkmem.py` | M3: the MMU test program of the vm3 and the script that makes its image |
 | `boards/qa7/qa7.core`: targets `f11_ddr3`, `f11_ddr3_mmu`, `f11_ddr3_mmu_50` | M4: the f11 with a 2 MB RAM window in the DDR3 at 100 MHz (PI program / MMU test), and the MMU test at 50 MHz |
+| `boards/qa7/qa7.core`: targets `vm2_ddr3`, `vm2_ddr3_mem`; `lib/soc/tst/vm2_memtest.s`, `.mem` | M4: the vm2 with the RAM in the DDR3 at 50 MHz (PI program / memory test) |
 
 The Xilinx testbench (clocks, reset, wire delays and the Micron DDR3 model) is example code of the generated MIG and is **not kept in the repository**: `mk_tb.py` patches it at run time.
 
@@ -185,6 +186,20 @@ independent CPU clock that does not shorten the 64 clocks. Build: WNS +0.139 ns 
 With the new bridge the vm3 was re-verified: `vm3_ddr3` all checks, 96 ticks for 600 digits (as before); `vm3_ddr3_mmu` `MWVOK` (write pass 0.78 s, verify pass 0.98 s). The xsim variants (plain, 512 lines, wide preload with the half-rate master) pass with identical counters, and the four new
 mutants (no victim write, no merge into the arriving line, wrong victim address, a missing dirty flag) are caught (13, 37, 39 and 9 errors).
 
+### The vm2
+
+`vm2_ddr3` (the PI program) and `vm2_ddr3_mem` (a memory test). The vm2 has **no MMU**, a 16-bit address space, so at most 56 KB of RAM: the DDR3 gives it no capacity, this is about the integration and the bus behaviour.
+**The SoC runs at 50 MHz** (`QA7_DDR3_DIV=16`, `ACK_HOLD=2`): the vm2 wrapper has a Q-bus timer too, which aborts a bus cycle when its counter (`qtim`, bits 0, 1, 4 and 5) reaches 51 clocks, **510 ns at 100 MHz**, below the longest
+access of the bridge (570 ns); at 50 MHz it is 1.02 us. (This is read from `vm2_wb.v`; the vm2 was not run at 100 MHz.) Window 64 KB (`QA7_MEM_AW = 15`; the part above 56 KB is hidden by the I/O page), image 16 KB (1024 lines).
+
+| PI, 600 digits | Ticks (20 ms) | Scaled to 50 MHz |
+|----------------|---------------|------------------|
+| vm2, DDR3 RAM, 50 MHz (`vm2_ddr3`) | 83 | 83 |
+| vm2, block RAM, 95 MHz (`vm2_mux`) | 47 | 89 |
+
+As for the others the DDR3 costs nothing on this program (within a few percent). `vm2_ddr3` passes the link test. **The memory test** (`lib/soc/tst/vm2_memtest.s`, target `vm2_ddr3_mem`) writes a pattern over 8 KB .. 56 KB (above the
+image and the stack, 24,576 words) and verifies it: **`MWVOK` on the board, 4 runs of 4**; first simulated in the vm2 SoC (a 1 KB range). Build WNS +0.906 ns, WHS +0.019 ns.
+
 ## Milestones
 
 | | Content | State |
@@ -193,7 +208,7 @@ mutants (no victim write, no merge into the arriving line, wrong victim address,
 | M1 | the bridge and its simulation against the real MIG, DDR3 model | **done** (this document) |
 | M2 | a board target without a CPU: MIG + bridge + a host master on the link (`wb_hostmem`, not the `wb_dbg` window), the 200 MHz MMCM, throughput and the memory test | **done on the board** |
 | M3 | the vm3 with 2 MB through the bridge: `wb_soc` memory port, SoC clock `ui_clk` / 2, the reset held until the calibration, PI time against the block RAM, the MMU memory test | **done on the board** (cache counters on the panel and a window up to 4 MB: not done) |
-| M4 | the f11 (done on the board, with the bus timer caveat above) and the other CPUs (vm1, vm2, lsi, am4, t11: not started) | f11 **done**, the others open |
+| M4 | the f11 (done on the board, with the bus timer caveat above), the vm2 (done at 50 MHz) and the other CPUs (vm1, lsi, am4, t11: not started) | f11, vm2 **done**, the others open |
 
 ## Open points
 

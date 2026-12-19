@@ -1,7 +1,7 @@
 # Adapting `freecores/mem_ctrl` and giving it FuseSoC metadata
 
 The notes began on 2026-12-19 as a hand-over (what was looked at, what was not verified). **Status (2026-12-19, later): the controller has a FuseSoC core, simulates in Icarus, the Wishbone wrapper
-`lib/wb_sdram` passes its testbench against the Micron SDRAM models (one 16-bit chip and a 32-bit chip), and the SDRAM in the package of the Tang Nano 20K passes the memory suite on the board (no cache yet, no CPU yet; the DE0 is not tried).** What was done and found is in section 6; sections 1 to 5 are the original plan and
+`lib/wb_sdram` (with an optional write-back cache) passes its testbench against the Micron SDRAM models (one 16-bit chip and a 32-bit chip), and the SDRAM in the package of the Tang Nano 20K passes the memory suite on the board, without and with the cache (no CPU yet; the DE0 is not tried).** What was done and found is in section 6; sections 1 to 5 are the original plan and
 are kept where they still apply (the items marked **(check)** that section 6 answers are marked **(answered in 6)**).
 
 ## 1. What it is, and what it is not for
@@ -158,5 +158,36 @@ placed on package pins: the I/O bank report counts only the 10 ordinary pins) an
 `info` shows ready, a write of 4 words reads back, **`suite` ALL OK**: 21 spot checks (8 words at every address bit, up to the top of the 4 MB window), a sequential test of 1M words (2 MB) and at the top of the window, a stride-8 test (one access per 16-byte line) and a stride-4096 test (8 KB), all with 0 errors.
 Rates measured by the self test (the window of the SoC is 16 bit, one word per access, no cache): write **182 ns per word (11.0 MB/s)**, read **404 ns per word (4.9 MB/s)**; the longest access of the whole suite was **91 clocks of `clk_wb`** (1.7 us), 61504 accesses took more than 80 clocks.
 So a CPU on this memory, without a cache, sees about 10 clocks of `clk_wb` per write and 22 per read, and an occasional 91: for the bus timers of the CPUs (51 to 64 clocks, counted in the clock of the CPU, which here is `clk_wb`) the worst case is too close or over; this is what the cache is for (the next step).
+
+**The write-back cache of `wb_sdram` (2026-12-19, simulated and on the Nano 20K, see after the table).** Parameters `CACHE_AW` (log2 of the lines, 0 = none) and `BL` (burst length of the SDRAM mode register = words of the controller per line: 2, 4 or 8).
+Direct mapped, write-back, write-allocate; a line is one burst of the controller (`BL` words of the controller: `2 * BL` bytes with one 16-bit chip, `4 * BL` bytes with a 32-bit memory). Three things were learned from the controller on the way:
+- **Reads are a burst only if `cyc` is held**: the controller treats the beats of a Wishbone cycle (`cyc` high, `stb` per beat) as a burst and serves the words after the first from its read FIFO; with `cyc` dropped between the words every word paid the full latency (about 18 clocks per word). The line fill holds `cyc`: sequential reads dropped from 20 to 6..9 clocks per word.
+- **Writes are single cycles** (from reading `mc_wb_if.v`: a write beat after an acknowledge within the same cycle, `cyc` held, is taken for a read-modify-write, `rmw_en`; **not tried in simulation**: the one experiment with `cyc` held for the write-back was run without its image file and proves nothing), so the write-back is `BL` single writes (about 9 clocks each).
+- **An aborted request must not be answered later**: a CPU whose bus timer expires drops `cyc`/`stb` without an acknowledge and then runs its trap handler, which makes a new request; a fill that finishes for the old request must not acknowledge the new one with the old data (found with a testbench that dropped a request). `abort_r` makes the cache discard the answer, and a dropped write is not done.
+To keep the first answer fast, as `wb_ddr3` does: a dirty victim is copied into a buffer first, the new line is read **and the request is answered when its word arrives** (a write is merged into that word), the buffer is written back in the background while the SoC goes on with hits; the next miss waits until the buffer is in the SDRAM.
+Testbench (Icarus, `lib/wb_sdram/tb`): seven units, 0 errors: no cache (both widths, the master in either clock), and the cache with a 16-bit chip BL 8 / 16 lines, a 32-bit memory BL 4 / 16 lines and BL 8 / 32 lines (random accesses over the 4 MB window, aborted reads and writes, the write-behind). Clocks of the master per word:
+
+| | sequential reads (2048) | hit loop (64 words) | sequential writes (2048) |
+|---|---|---|---|
+| no cache | 20 | 20 | 9 |
+| cache, 16-bit chip, BL 8 | 9 | 4 | 14 |
+| cache, 32-bit memory, BL 4 | 7 | 4 | 8 |
+| cache, 32-bit memory, BL 8 | 6 | 4 | 7 |
+
+Isolated misses, clocks of `wb_clk` from the request to the answer: first word of the line 23 to 27; last word 32 (32-bit, BL 4) to 48 (16-bit chip, BL 8) with a clean victim, 42 (32-bit, BL 4), 46 (32-bit, BL 8), 54 (16-bit, BL 8) with a dirty victim. The bus timers of the CPUs are 51 (vm2), 56 to 63 (vm1), 64 (f11, lsi, am4):
+**BL 4 with a 32-bit memory is within the vm2's timer; a 16-bit chip needs BL 4 as well (8-byte lines) to stay under it.** A miss behind a running write-back waits for it (up to `BL * 9` clocks more), a case the random test shows (maximum 216 clocks) and the CPU load has to be checked for.
+The target `sdram_test_cache_54` of `boards/nano20k` has the cache (512 lines of 16 bytes = 8 KB, 3898 LUT, 10 % of the BSRAM, Fmax 78.7 MHz against 54); the hits, misses and write-backs are in the `info` of `tools/ddr3_test.py`.
+
+**The cache on the board (Tang Nano 20K, `sdram_test_cache_54`, 2026-12-19): the suite passes, ALL OK** (21 spot checks over the window, 1M words sequential, stride 8 and 4096, the top of the window; 0 errors). Rates of the self test (one 16-bit word per access, `clk_wb` 54 MHz):
+
+| pattern | no cache: write / read | cache 8 KB, lines of 16 bytes: write / read |
+|---|---|---|
+| sequential 1M words | 182 / 404 ns per word | 205 / **166** ns per word (12.1 MB/s read) |
+| stride 8 words (a line per word: a miss every time) | 183 / 405 | 1640 / 606 |
+| stride 4096 words (8 KB: every access a conflict) | 321 / 521 | 1642 / 757 |
+
+Sequential reads, what a CPU fetching code does, are 2.4 times faster; the hit loop of the simulation (3 to 4 clocks) is not in the table. The cost is the patterns without any locality: a write that misses allocates a line (fill, and later the write-back of the victim), 1.6 us per word
+instead of 0.18 us, and sequential writes are 12 % slower. The counters of the run: 3.67 M hits, 1.18 M misses, 0.59 M write-backs; the longest access was 154 clocks (the queue of a miss behind a write-back), 389401 accesses took more than 62 clocks (of about 4.8 M).
+A CPU program has locality, but how a real load fares against the bus timers (51 to 64 clocks) is only known by running a CPU from it.
 
 **Decisions taken** (against the open questions of section 3): the VLNV is `yshestakov:ip:mem_ctrl`; the repository root is the core root; the licence is left as in the file headers (the core file says so, the field was not set to an SPDX id); the alternatives of section 1 were not evaluated, because the controller works.

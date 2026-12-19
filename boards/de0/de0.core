@@ -22,6 +22,32 @@ filesets:
     file_type: verilogSource
     depend: ["yshestakov:wb:wb_soc"]
 
+  # string macros of the lsi core
+  macros_lsi:
+    files:
+      - syn/de0_macros_lsi.tcl: {file_type: tclSource}
+
+  # string macros of the f11 core
+  macros_f11:
+    files:
+      - syn/de0_macros_f11.tcl: {file_type: tclSource}
+
+  # string macros of the am4 core
+  macros_am4:
+    files:
+      - syn/de0_macros_am4.tcl: {file_type: tclSource}
+
+  # the register file RAM of the vm1 as an altsyncram (flag ram_vendor of the vm1 core removes the generic one)
+  ram_vm1:
+    files:
+      - rtl/de0_vm1_vcram.v
+    file_type: verilogSource
+
+  # Quartus options for speed (experiments above 100 MHz)
+  speed:
+    files:
+      - syn/de0_speed.tcl: {file_type: tclSource}
+
   pll:
     files:
       - rtl/de0_pll.v
@@ -77,6 +103,118 @@ targets:
     flags: {cpu_vm2: true, image_dbg_demo_vm2: true}
     parameters: [WB_SOC_CPU=cpu_adapt_vm2, DE0_CPU_ID=2, DE0_PLL=de0_pll100, DE0_SYS_CLOCK=100000000, DE0_LINK_BAUD=460800, DE0_DEBUG=1, WB_MEM_BYTE_LANES=true]
 
+  # vm2 at 120 MHz with the Quartus speed options of syn/de0_speed.tcl (setup slack at the 85 C model: see docs/board-de0.md); link divisor 260, 461538 baud (+0.16 %)
+  vm2_mux_120:
+    <<: *default
+    description: VM2 SoC at 120 MHz, speed options
+    filesets: [rtl, pll, constraints, speed]
+    flags: {cpu_vm2: true, image_vm2: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, DE0_CPU_ID=2, DE0_PLL=de0_pll120, DE0_SYS_CLOCK=120000000, DE0_LINK_BAUD=461538, WB_MEM_BYTE_LANES=true]
+
+  # vm2 at 110 MHz with the debug module with the Quartus speed options of syn/de0_speed.tcl (setup slack at the 85 C model: see docs/board-de0.md); link divisor 239, 460251 baud (-0.12 %)
+  vm2_mux_dbg_110:
+    <<: *default
+    description: VM2 SoC at 110 MHz with the debug module, speed options
+    filesets: [rtl, pll, constraints, speed]
+    flags: {cpu_vm2: true, image_dbg_demo_vm2: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, DE0_CPU_ID=2, DE0_PLL=de0_pll110, DE0_SYS_CLOCK=110000000, DE0_LINK_BAUD=460251, DE0_DEBUG=1, WB_MEM_BYTE_LANES=true]
+
+  # f11 at 120 MHz with the debug module, Quartus speed options (link divisor 260, 461538 baud, +0.16 %)
+  f11_mux_dbg_120:
+    <<: *default
+    description: F11 SoC at 120 MHz with the debug module, speed options
+    filesets: [rtl, pll, constraints, speed, macros_f11]
+    flags: {cpu_f11: true, image_dbg_demo_vm3: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_f11, DE0_CPU_ID=6, DE0_PLL=de0_pll120, DE0_SYS_CLOCK=120000000, DE0_LINK_BAUD=461538, DE0_MEM_AW=14, DE0_GPIO_ADDR=4194252, DE0_GPIO_AMASK=4194300, DE0_GPIO_SEL=0, DE0_DEBUG=1, WB_MEM_BYTE_LANES=true]
+
+  # am4 at 70 MHz with the debug module, Quartus speed options (link divisor 152, 460526 baud, -0.06 %)
+  am4_mux_dbg_70:
+    <<: *default
+    description: AM4 SoC at 70 MHz with the debug module, speed options
+    filesets: [rtl, pll, constraints, speed, macros_am4]
+    flags: {cpu_am4: true, image_dbg_demo_vm3: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_am4, DE0_CPU_ID=7, DE0_PLL=de0_pll70, DE0_SYS_CLOCK=70000000, DE0_LINK_BAUD=460526, DE0_DEBUG=1, WB_MEM_BYTE_LANES=true]
+
+  # f11 at 115 MHz, Quartus speed options (link divisor 250, 460000 baud, -0.17 %)
+  f11_mux_115:
+    <<: *default
+    description: F11 SoC at 115 MHz, speed options
+    filesets: [rtl, pll, constraints, speed, macros_f11]
+    flags: {cpu_f11: true, image_f11: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_f11, DE0_CPU_ID=6, DE0_PLL=de0_pll115, DE0_SYS_CLOCK=115000000, DE0_LINK_BAUD=460000, DE0_MEM_AW=14, DE0_GPIO_ADDR=4194252, DE0_GPIO_AMASK=4194300, DE0_GPIO_SEL=0, WB_MEM_BYTE_LANES=true]
+
+  # lsi at 85 MHz, Quartus speed options (link divisor 184, 461957 baud, +0.25 %)
+  lsi_mux_85:
+    <<: *default
+    description: LSI SoC at 85 MHz, speed options
+    filesets: [rtl, pll, constraints, speed, macros_lsi]
+    flags: {cpu_lsi: true, image_lsi: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_lsi, DE0_CPU_ID=4, DE0_PLL=de0_pll85, DE0_SYS_CLOCK=85000000, DE0_LINK_BAUD=461956, WB_MEM_BYTE_LANES=true]
+
+  # lsi at 90 MHz with the debug module, Quartus speed options (link divisor 195, 461538 baud, +0.16 %)
+  lsi_mux_dbg_90:
+    <<: *default
+    description: LSI SoC at 90 MHz with the debug module, speed options
+    filesets: [rtl, pll, constraints, speed, macros_lsi]
+    flags: {cpu_lsi: true, image_dbg_demo_vm3: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_lsi, DE0_CPU_ID=4, DE0_PLL=de0_pll90, DE0_SYS_CLOCK=90000000, DE0_LINK_BAUD=461538, DE0_DEBUG=1, WB_MEM_BYTE_LANES=true]
+
+  # t11 at 95 MHz, Quartus speed options (link divisor 206, 461165 baud, +0.08 %)
+  t11_mux_95:
+    <<: *default
+    description: T11 SoC at 95 MHz, speed options
+    filesets: [rtl, pll, constraints, speed]
+    flags: {cpu_t11: true, image_t11: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_t11, DE0_CPU_ID=5, DE0_PLL=de0_pll95, DE0_SYS_CLOCK=95000000, DE0_LINK_BAUD=461165, DE0_CPU_REGS=2, DE0_ACK_UNMAPPED=1, DE0_START=5, WB_MEM_BYTE_LANES=true]
+
+  # t11 at 95 MHz with the debug module, Quartus speed options (link divisor 206, 461165 baud, +0.08 %)
+  t11_mux_dbg_95:
+    <<: *default
+    description: T11 SoC at 95 MHz with the debug module, speed options
+    filesets: [rtl, pll, constraints, speed]
+    flags: {cpu_t11: true, image_dbg_demo_t11: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_t11, DE0_CPU_ID=5, DE0_PLL=de0_pll95, DE0_SYS_CLOCK=95000000, DE0_LINK_BAUD=461165, DE0_CPU_REGS=2, DE0_ACK_UNMAPPED=1, DE0_START=5, DE0_DEBUG=1, WB_MEM_BYTE_LANES=true]
+
+  # vm3 at 95 MHz, Quartus speed options (link divisor 206, 461165 baud, +0.08 %)
+  vm3_mux_95:
+    <<: *default
+    description: VM3 SoC at 95 MHz, speed options
+    filesets: [rtl, pll, constraints, speed]
+    flags: {cpu_vm3: true, image_vm3: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm3, DE0_CPU_ID=3, DE0_PLL=de0_pll95, DE0_SYS_CLOCK=95000000, DE0_LINK_BAUD=461165, DE0_MEM_AW=14, DE0_GPIO_ADDR=4194252, DE0_GPIO_AMASK=4194300, DE0_GPIO_SEL=1, WB_MEM_BYTE_LANES=true]
+
+  # vm3 at 95 MHz with the debug module, Quartus speed options (link divisor 206, 461165 baud, +0.08 %)
+  vm3_mux_dbg_95:
+    <<: *default
+    description: VM3 SoC at 95 MHz with the debug module, speed options
+    filesets: [rtl, pll, constraints, speed]
+    flags: {cpu_vm3: true, image_dbg_demo_vm3: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm3, DE0_CPU_ID=3, DE0_PLL=de0_pll95, DE0_SYS_CLOCK=95000000, DE0_LINK_BAUD=461165, DE0_MEM_AW=14, DE0_GPIO_ADDR=4194252, DE0_GPIO_AMASK=4194300, DE0_GPIO_SEL=1, DE0_DEBUG=1, WB_MEM_BYTE_LANES=true]
+
+  # am4 at 65 MHz, Quartus speed options (link divisor 141, 460993 baud, +0.04 %)
+  am4_mux_65:
+    <<: *default
+    description: AM4 SoC at 65 MHz, speed options
+    filesets: [rtl, pll, constraints, speed, macros_am4]
+    flags: {cpu_am4: true, image_am4: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_am4, DE0_CPU_ID=7, DE0_PLL=de0_pll65, DE0_SYS_CLOCK=65000000, DE0_LINK_BAUD=460992, WB_MEM_BYTE_LANES=true]
+
+  # vm1 at 95 MHz, Quartus speed options (link divisor 206, 461165 baud, +0.08 %)
+  vm1_mux_95:
+    <<: *default
+    description: VM1 SoC at 95 MHz, speed options
+    filesets: [rtl, pll, constraints, speed, ram_vm1]
+    flags: {cpu_vm1: true, ram_vendor: true, image_vm1: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm1, DE0_CPU_ID=1, DE0_PLL=de0_pll95, DE0_SYS_CLOCK=95000000, DE0_LINK_BAUD=461165, DE0_CPU_REGS=1, WB_MEM_BYTE_LANES=true]
+
+  # vm1 at 105 MHz with the debug module, Quartus speed options (link divisor 228, 460526 baud, -0.06 %)
+  vm1_mux_dbg_105:
+    <<: *default
+    description: VM1 SoC at 105 MHz with the debug module, speed options
+    filesets: [rtl, pll, constraints, speed, ram_vm1]
+    flags: {cpu_vm1: true, ram_vendor: true, image_dbg_demo_vm1: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm1, DE0_CPU_ID=1, DE0_PLL=de0_pll105, DE0_SYS_CLOCK=105000000, DE0_LINK_BAUD=460526, DE0_CPU_REGS=1, DE0_DEBUG=1, WB_MEM_BYTE_LANES=true]
+
   # Simulation of the whole top with the stand-in PLL, the pins as a user sees them
   sim_vm2:
     description: 'Simulate the DE0 top (vm2, 100 MHz): banner, panel INFO, switches and buttons, reset by BUTTON0 and by a virtual key'
@@ -90,6 +228,30 @@ targets:
         iverilog_options: [-g2005]
 
 parameters:
+  DE0_GPIO_ADDR:
+    datatype: int
+    description: address of the display registers (22 bit, decimal)
+    paramtype: vlogdefine
+  DE0_GPIO_AMASK:
+    datatype: int
+    description: address mask of the display registers
+    paramtype: vlogdefine
+  DE0_GPIO_SEL:
+    datatype: int
+    description: select bit of the display registers
+    paramtype: vlogdefine
+  DE0_CPU_REGS:
+    datatype: int
+    description: wb_soc CPU_REGS (1 - vm1 register block, 2 - t11 IREQ/IVEC)
+    paramtype: vlogdefine
+  DE0_ACK_UNMAPPED:
+    datatype: int
+    description: 1 - acknowledge unmapped addresses (t11 has no bus timeout)
+    paramtype: vlogdefine
+  DE0_MEM_AW:
+    datatype: int
+    description: RAM size, address width in words (13 - 16 KB, 14 - 32 KB)
+    paramtype: vlogdefine
   DE0_PLL:
     datatype: str
     description: Module name of the PLL of de0_pll.v

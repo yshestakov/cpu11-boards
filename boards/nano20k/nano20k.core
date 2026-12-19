@@ -34,6 +34,21 @@ filesets:
       - yshestakov:wb:wb_hostmem
       - yshestakov:wb:wb_uart_mux
 
+  # the same bring-up with the Gowin SDRAM controller IP and wb_sdram_gw
+  rtl_sdram_gw:
+    files:
+      - rtl/nano20k_sdram_test.v
+      - rtl/nano20k_sdram_pll.v
+    file_type: verilogSource
+    depend:
+      - yshestakov:wb:wb_sdram_gw
+      - yshestakov:wb:wb_hostmem
+      - yshestakov:wb:wb_uart_mux
+
+  defs_gwsdram_test_cache_54:
+    files:
+      - syn/nano20k_gwsdram_test_cache_54.v: {file_type: verilogSource}
+
   defs_sdram_test_54:
     files:
       - syn/nano20k_sdram_test_54.v: {file_type: verilogSource}
@@ -48,6 +63,13 @@ filesets:
       - rtl/nano20k_sdram_pll.v
     file_type: verilogSource
     depend: ["yshestakov:wb:wb_sdram"]
+
+  # the same with the Gowin controller IP (macro NANO20K_SDRC_GW): wb_sdram_gw, the IP files come from the Gowin installation (gw_project.py)
+  sdram_gw_soc:
+    files:
+      - rtl/nano20k_sdram_pll.v
+    file_type: verilogSource
+    depend: ["yshestakov:wb:wb_sdram_gw"]
 
   # sdram filesets begin
   defs_vm2_sdram_27:
@@ -91,6 +113,29 @@ filesets:
       - syn/nano20k_t11_sdram_27.v: {file_type: verilogSource}
 
   # sdram filesets end
+
+  # gwsdram filesets begin
+  defs_vm2_gwsdram_27:
+    files:
+      - syn/nano20k_vm2_gwsdram_27.v: {file_type: verilogSource}
+
+  defs_vm2_gwsdram_mem_27:
+    files:
+      - syn/nano20k_vm2_gwsdram_mem_27.v: {file_type: verilogSource}
+
+  defs_vm2_gwsdram_54:
+    files:
+      - syn/nano20k_vm2_gwsdram_54.v: {file_type: verilogSource}
+
+  defs_vm2_gwsdram_mem_54:
+    files:
+      - syn/nano20k_vm2_gwsdram_mem_54.v: {file_type: verilogSource}
+
+  defs_vm2_gwsdram_108:
+    files:
+      - syn/nano20k_vm2_gwsdram_108.v: {file_type: verilogSource}
+
+  # gwsdram filesets end
 
   # ladder filesets begin
   defs_vm2_49_5:
@@ -542,6 +587,13 @@ targets:
     filesets: [defs_sdram_test_54, rtl_sdram, constraints]
     toplevel: nano20k_sdram
 
+  gwsdram_test_cache_54:
+    <<: *default
+    description: SDRAM bring-up at 54 MHz with the Gowin controller IP and the cache, host memory test over the USB UART
+    filesets: [defs_gwsdram_test_cache_54, rtl_sdram_gw, constraints]
+    flags: {sdrc_model: false}
+    toplevel: nano20k_sdram
+
   # the CPUs with the RAM in the SDRAM (embedded SDRAM + OpenCores controller + write-back cache, docs/mem_ctrl.md): the program is copied from test.mem into the SDRAM at the
   # start, the CPU waits for it; panel LED8..11: an access of more than 40 clocks, the longest access over 50 and 63 clocks of the SoC, SDRAM ready. The SoC runs on the
   # memory clock (27 MHz), the controller at 54 MHz: with the SoC on the clock of the controller (49.5 MHz) the vm2 printed nothing, its bus timer (51 clocks) is
@@ -608,6 +660,39 @@ targets:
     flags: {cpu_t11: true, image_t11: true}
 
   # sdram targets end
+
+  # gwsdram targets begin
+  vm2_gwsdram_27:
+    <<: *default
+    description: VM2 SoC at 27 MHz with the RAM in the embedded SDRAM, Gowin controller IP at 54 MHz and the cache, the test program (PI)
+    filesets: [defs_vm2_gwsdram_27, rtl, sdram_gw_soc, constraints]
+    flags: {cpu_vm2: true, image_vm2: true, sdrc_model: false}
+
+  vm2_gwsdram_mem_27:
+    <<: *default
+    description: VM2 SoC at 27 MHz with the RAM in the embedded SDRAM, Gowin controller IP at 54 MHz and the cache, the memory test (a pattern over 8 KB .. 56 KB)
+    filesets: [defs_vm2_gwsdram_mem_27, rtl, sdram_gw_soc, constraints]
+    flags: {cpu_vm2: true, image_vm2_memtest: true, sdrc_model: false}
+
+  vm2_gwsdram_54:
+    <<: *default
+    description: VM2 SoC at 54 MHz with the RAM in the embedded SDRAM, Gowin controller IP at 54 MHz and the cache, the test program (PI)
+    filesets: [defs_vm2_gwsdram_54, rtl, sdram_gw_soc, constraints]
+    flags: {cpu_vm2: true, image_vm2: true, sdrc_model: false}
+
+  vm2_gwsdram_mem_54:
+    <<: *default
+    description: VM2 SoC at 54 MHz with the RAM in the embedded SDRAM, Gowin controller IP at 54 MHz and the cache, the memory test (a pattern over 8 KB .. 56 KB)
+    filesets: [defs_vm2_gwsdram_mem_54, rtl, sdram_gw_soc, constraints]
+    flags: {cpu_vm2: true, image_vm2_memtest: true, sdrc_model: false}
+
+  vm2_gwsdram_108:
+    <<: *default
+    description: VM2 SoC at 54 MHz with the RAM in the embedded SDRAM, Gowin controller IP at 108 MHz and the cache, the test program (PI), the controller at 108 MHz
+    filesets: [defs_vm2_gwsdram_108, rtl, sdram_gw_soc, constraints]
+    flags: {cpu_vm2: true, image_vm2: true, sdrc_model: false}
+
+  # gwsdram targets end
 
   # Board test (2026-12-19): link test 9/9 with --chunk 32 (a build before the key fix of nano20k_top.v: Fmax 54.2 MHz, S1 was wired to the
   # halt key). The same target with the keys fixed and place_option 1, route_option 2 builds with Fmax 54.3 MHz (+0.3 MHz, not run on the board).

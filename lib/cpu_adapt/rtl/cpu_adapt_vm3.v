@@ -43,6 +43,7 @@ module cpu_adapt_vm3 #(
    output [1:0]         wbm_sel_o,
    output               wbm_stb_o,
    input                wbm_ack_i,
+   input                bus_gnt_i,     // 0: the bus timer of the CPU stands still (the RAM is slow: wb_sdram); 1 normally. Not used by the t11, which has no bus timer
                                        //
    input  [15:0]        wbi_dat_i,     // interrupt vector (wb_vic)
    input                wbi_ack_i,
@@ -82,7 +83,7 @@ vm3_wb #(
    .vm_hltm(),
    .vm_bsel(~boot_i[1]),
 
-   .wbm_gnt_i(1'b1),
+   .wbm_gnt_i(bus_gnt_i),
    .wbm_ios_o(ios),
    .wbm_adr_o(adr),
    .wbm_dat_o(wbm_dat_o),

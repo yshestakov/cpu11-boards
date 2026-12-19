@@ -52,6 +52,22 @@ TARGETS = [
 ]
 
 
+# the targets with the RAM in the SDRAM (macro NANO20K_SDRAM, docs/mem_ctrl.md): the SoC on the memory clock (27 MHz), the controller at 54 MHz.
+# (target name, cpu, image flag, MEM_AW (RAM window, words), IMG_WORDS (words of test.mem copied into the SDRAM), description of the program)
+SDRAM = [
+    ('vm2_sdram_27',        'vm2', 'image_vm2',          15, 8192,  'the test program (PI)'),
+    ('vm2_sdram_mem_27',    'vm2', 'image_vm2_memtest',  15, 8192,  'the memory test (a pattern over 8 KB .. 56 KB)'),
+    ('vm3_sdram_27',        'vm3', 'image_vm3',          20, 8192,  'the test program (PI), a 2 MB RAM window'),
+    ('vm3_sdram_mmu_27',    'vm3', 'image_vm3_mmutest',  20, 16384, 'the 22-bit MMU memory test over 64 KB .. 2 MB'),
+    ('f11_sdram_27',        'f11', 'image_f11',          20, 8192,  'the test program (PI), a 2 MB RAM window'),
+    ('f11_sdram_mmu_27',    'f11', 'image_vm3_mmutest',  20, 16384, 'the 22-bit MMU memory test over 64 KB .. 2 MB'),
+    ('vm1_sdram_27',        'vm1', 'image_vm1',          15, 8192,  'the test program (PI)'),
+    ('lsi_sdram_27',        'lsi', 'image_lsi',          15, 8192,  'the test program (PI)'),
+    ('am4_sdram_27',        'am4', 'image_am4',          15, 8192,  'the test program (PI)'),
+    ('t11_sdram_27',        't11', 'image_t11',          15, 8192,  'the test program'),
+]
+
+
 def name(f):
     return ('%g' % f).replace('.', '_')
 
@@ -94,6 +110,23 @@ def generate():
             region[1] += ("  %s_%s:\n    <<: *default\n    description: %s SoC at %g MHz%s, console and panel over the USB UART\n"
                           "    filesets: [defs_%s_%s, rtl, constraints]\n    flags: {%s}\n\n" %
                           (tag, n, cpu.upper(), f, " with the debug module on channel 4" if dbg else "", dn, n, flags))
+    # the targets with the RAM in the SDRAM
+    sd = regions['sdram'] = ['', '']
+    for tname, cpu, img, maw, words, what in SDRAM:
+        cid, flags, extra = CPU[cpu]
+        extra = dict(extra)
+        extra['MEM_AW'] = maw
+        lines = ["// Macros of the target %s: the %s with the RAM in the SDRAM (docs/mem_ctrl.md), the SoC on the memory clock: the controller (wb_clk) runs at 54 MHz, the memory clock and the SoC at" % (tname, cpu),
+                 "// 27 MHz, link divisor 29 (931034 baud). RAM window 2**%d words, %d words of the image are copied into the SDRAM: %s." % (maw, words, what),
+                 "`define NANO20K_SDRAM 1", "`define NANO20K_SOC_HALF 1", "`define NANO20K_SYS_CLOCK 27000000", "`define NANO20K_LINK_BAUD 930000",
+                 "`define NANO20K_CPU_ID %d" % cid, "`define NANO20K_PLL_IDIV 0", "`define NANO20K_PLL_FBDIV 1", "`define NANO20K_PLL_ODIV 16",
+                 "`define NANO20K_IMG_WORDS %d" % words]
+        lines += ["`define NANO20K_%s %s" % (k, v) for k, v in extra.items()]
+        dn = 'defs_' + tname
+        files['syn/nano20k_%s.v' % tname] = '\n'.join(lines) + '\n'
+        sd[0] += "  %s:\n    files:\n      - syn/nano20k_%s.v: {file_type: verilogSource}\n\n" % (dn, tname)
+        sd[1] += ("  %s:\n    <<: *default\n    description: %s SoC at 27 MHz (the memory clock) with the RAM in the embedded SDRAM, %s\n"
+                  "    filesets: [%s, rtl, sdram_soc, constraints]\n    flags: {%s: true, %s: true}\n\n" % (tname, cpu.upper(), what, dn, 'cpu_' + cpu, img))
     return files, regions
 
 

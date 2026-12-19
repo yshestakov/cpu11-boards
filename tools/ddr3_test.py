@@ -11,6 +11,9 @@ channel 0 is wb_hostmem (commands I, W, R, T, see boards/qa7/ddr3/rtl/wb_hostmem
   .venv/bin/python tools/ddr3_test.py test 0 0x100000 [--stride 1] [--seed 1]      # 1M words: write, read back, compare
   .venv/bin/python tools/ddr3_test.py suite [--full]                                # the standard bring-up tests
 
+For the SDRAM bring-up of the Nano 20K (boards/nano20k, target sdram_test): --id SD --clock 54 --mem-bytes 0x400000 (MHz, bytes), for example
+  .venv/bin/python tools/ddr3_test.py --id SD --clock 54 --mem-bytes 0x400000 suite
+
 Addresses are byte addresses (even), counts are words (16 bit); the memory is 256 MB = 0x10000000 bytes = 0x8000000 words.
 """
 import argparse
@@ -21,8 +24,9 @@ import sys
 import time
 import tty
 
-CLOCK = 100e6                 # ui_clk of the MIG, Hz
-MEM_BYTES = 1 << 28
+CLOCK = 100e6                 # clock of the bridge (ui_clk of the MIG), Hz: --clock
+MEM_BYTES = 1 << 28           # size of the memory: --mem-bytes
+ID = b"D3"                    # the first two bytes of the reply to I (wb_hostmem parameter ID): --id (SD for wb_sdram)
 
 
 class HostMem:
@@ -56,7 +60,7 @@ class HostMem:
     def info(self):
         self.send(b"I")
         r = self.recv(23, 5)
-        assert r[:2] == b"D3" and r[22:] == b"k", r
+        assert r[:2] == ID and r[22:] == b"k", r
         hit, miss, evict, lat, slow = struct.unpack("<IIIHI", r[4:22])
         return {"calibrated": bool(r[2]), "addr_w": r[3], "hits": hit, "misses": miss, "evictions": evict,
                 "latency_max_clocks": lat, "slow_over_62": slow}
@@ -112,9 +116,9 @@ def suite(hm, full):
         print("FAIL: the DDR3 is not calibrated")
         return False
     # spot checks: words at addresses all over the 256 MB (address lines)
-    spots = [0x0, 0x100, 0x3FFFF0, 0x400000, 0x1000000, 0x8000000, 0x10000000 - 0x20]
+    spots = [0x0, 0x100, 0x3FFFF0, 0x400000, 0x1000000, 0x8000000, MEM_BYTES - 0x20]
     spots += [1 << b for b in range(4, 28)]
-    spots = list(dict.fromkeys(spots))                  # every address once: a later pattern would overwrite an earlier one
+    spots = [a for a in dict.fromkeys(spots) if a + 16 <= MEM_BYTES]    # every address once (a later pattern would overwrite an earlier one), inside the memory
     bad = 0
     for i, a in enumerate(spots):
         w = [(0xA000 + i * 16 + k) & 0xFFFF for k in range(8)]
@@ -125,14 +129,17 @@ def suite(hm, full):
         if r != w:
             bad += 1
             print("    spot %#x: wrote %s read %s" % (a, ["%04x" % x for x in w], ["%04x" % x for x in r]))
-    print("%-34s %s  (%d addresses, 8 words each, one per address bit)" % ("spot checks over the 256 MB", "OK  " if not bad else "FAIL", len(spots)))
+    print("%-34s %s  (%d addresses, 8 words each, one per address bit)" % ("spot checks over the %d MB" % (MEM_BYTES >> 20), "OK  " if not bad else "FAIL", len(spots)))
     ok &= not bad
     # self tests: sequential, one word per line, and the conflict pattern of the cache
     n = 1 << 20
     ok &= show("sequential 1M words (2 MB)", n, hm.test(0x0, n, 1, 0x1111))
     ok &= show("stride 8 words (a miss per word)", 1 << 18, hm.test(0x0, 1 << 18, 8, 0x2222), False, False)
     ok &= show("stride 4096 words (8 KB: conflicts)", 1 << 16, hm.test(0x0, 1 << 16, 4096, 0x3333))
-    ok &= show("sequential 1M words at 128 MB", n, hm.test(0x8000000, n, 1, 0x4444))
+    if MEM_BYTES > 0x8000000 + 2 * n:
+        ok &= show("sequential 1M words at 128 MB", n, hm.test(0x8000000, n, 1, 0x4444))
+    else:
+        ok &= show("sequential 1M words at the top", n, hm.test(MEM_BYTES - 2 * n, n, 1, 0x4444))
     if full:
         total = MEM_BYTES // 2
         ok &= show("whole memory, 128M words", total, hm.test(0x0, total, 1, 0x5555, timeout=600))
@@ -153,6 +160,9 @@ def num(s):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--dev", default="/tmp/cpu11/ch0", help="channel 0 of the link")
+    ap.add_argument("--id", default="D3", help="the first two bytes of the reply to I: D3 (DDR3), SD (SDRAM)")
+    ap.add_argument("--clock", type=float, default=100.0, help="clock of the bridge, MHz (for the rates)")
+    ap.add_argument("--mem-bytes", type=num, default=1 << 28, help="size of the memory (the suite stays inside it)")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("info")
     w = sub.add_parser("write"); w.add_argument("addr", type=num); w.add_argument("words", type=num, nargs="+")
@@ -162,6 +172,8 @@ def main():
     t.add_argument("--flags", type=num, default=0, help="1 skip the write phase, 2 skip the read phase")
     s = sub.add_parser("suite"); s.add_argument("--full", action="store_true", help="also the whole 256 MB and a retention test")
     a = ap.parse_args()
+    global CLOCK, MEM_BYTES, ID
+    CLOCK, MEM_BYTES, ID = a.clock * 1e6, a.mem_bytes, a.id.encode()
     hm = HostMem(a.dev)
     if a.cmd == "info":
         print(hm.info())

@@ -1,0 +1,32 @@
+CAPI=2:
+name: yshestakov:wb:wb_hostmem:0.1.0
+description: The host reads, writes and tests the memory behind a Wishbone slave over a channel of wb_uart_mux (commands I, W, R, T), for the bring-up of a RAM bridge without a CPU
+
+# Moved from boards/qa7/ddr3 (the DDR3 bring-up) so that more than one board can use it; the SDRAM bring-up of the Nano 20K uses it too.
+# The host side is tools/ddr3_test.py (it takes the id of the reply with --id).
+
+filesets:
+  rtl:
+    files:
+      - rtl/wb_hostmem.v
+    file_type: verilogSource
+
+  tb:
+    files:
+      - tb/wb_hostmem_tb.v
+    file_type: verilogSource
+
+targets:
+  default: &default
+    filesets: [rtl]
+    toplevel: wb_hostmem
+
+  sim:
+    <<: *default
+    description: wb_hostmem against a behavioural Wishbone RAM
+    filesets: [rtl, tb]
+    default_tool: icarus
+    toplevel: wb_hostmem_tb
+    tools:
+      icarus:
+        iverilog_options: [-g2005]

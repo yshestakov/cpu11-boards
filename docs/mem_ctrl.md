@@ -1,7 +1,8 @@
 # Adapting `freecores/mem_ctrl` and giving it FuseSoC metadata
 
-Written 2026-12-19 as hand-over notes: the work is to be done on another machine. It records what was **looked at** (the repository was cloned and its file layout, ports, defines and Makefile read),
-and what is **not verified** (nothing was simulated, no tool but `git` and a text viewer touched it). Items marked **(check)** need verification.
+The notes began on 2026-12-19 as a hand-over (what was looked at, what was not verified). **Status (2026-12-19, later): the controller has a FuseSoC core, simulates in Icarus, the Wishbone wrapper
+`lib/wb_sdram` (with an optional write-back cache) passes its testbench against the Micron SDRAM models (one 16-bit chip and a 32-bit chip), and the SDRAM in the package of the Tang Nano 20K passes the memory suite on the board, without and with the cache (a vm2 runs its memory test from it with the bus grant; the DE0 is not tried).** What was done and found is in section 6; sections 1 to 5 are the original plan and
+are kept where they still apply (the items marked **(check)** that section 6 answers are marked **(answered in 6)**).
 
 ## 1. What it is, and what it is not for
 
@@ -117,3 +118,86 @@ sed -n 30,60p sim/rtl_sim/bin/Makefile              # the file lists of the desi
 iverilog -g2005 -I rtl/verilog -I bench/verilog -o /tmp/mc.vvp <the _TARGETS_ and _TB_ of the Makefile> 2>&1 | head -50
 evince doc/mc_doc.pdf                               # the specification
 ```
+
+## 6. What was done (2026-12-19) and what was found
+
+**Where things are.** The controller is the user's fork `yshestakov/mem_ctrl` (local clone `~/work/mem_ctrl`), branch `fusesoc` (not pushed): the only change to the repository is the file `mem_ctrl.core` at its root
+(`yshestakov:ip:mem_ctrl:0.1.0`; the RTL is unchanged). The wrapper is `lib/wb_sdram` of this repository (`yshestakov:wb:wb_sdram`), the library entry `mem_ctrl` is in `fusesoc.conf` (location `deps/mem_ctrl`,
+`deps/` is not tracked: clone the fork there, or link the working copy).
+
+| What | Result |
+|------|--------|
+| `fusesoc --cores-root ~/work/mem_ctrl run --target=sim yshestakov:ip:mem_ctrl` | sets up with the file order of the author's Makefile; compiles with `iverilog -g2005` **without a single change to the RTL**. The testbench instantiates `mt48lc16m16a2`, which the Makefile does not list: the core lists it (`bench/verilog/sdram_models/16Mx16`) |
+| the author's testbench in Icarus | runs; **the first SDRAM test (`sdram_rd1`, size, delay and mode, 10 modes) finishes with 0 errors** after about 7 minutes of simulation. The short regression is hours long in Icarus (not run to the end); the first test of the short regression, the flash boot test (`boot`), fails in the Icarus runs (the flash model has its image files in the working directory, the core copies them; the cause was not studied): not an SDRAM test, and the SDRAM tests do not depend on it (they were run with the flash left out) |
+| `target=lint` | elaborates `mc_top` alone with Icarus (no Verilator on this machine) |
+| `lib/wb_sdram` testbench (`fusesoc --config fusesoc.conf run --target=sim yshestakov:wb:wb_sdram`) | **PASS** for both widths: ready after 424 SoC clocks (the initialisation is mostly the controller's own power-on delay and the mode register load), the image (32 words) is read back, 400 random 16-bit accesses (word writes, byte writes of both bytes, reads) over the whole 4 MB window match a model, 20000 SoC clocks of pause (several refresh intervals) and the image again, no acknowledge before `ready_o`. Latency per access (SoC clocks): mean 9.7, **maximum 44**, 13 of 864 over 30 |
+
+**Facts about the controller that the wrapper depends on** (from `doc/mc_doc.pdf` and the sources):
+- **The memory clock is the Wishbone clock divided by two, phase-aligned** (mc_doc 2.9, Appendix E): the SoC cannot run on the same clock as the memory. `wb_sdram` has `wb_clk_i` (2x) and `soc_clk_i` (= the memory clock = the clock of the SoC, `mc_clk_i`).
+  On a board that means a PLL with a 2x output, the 1x output aligned to it, and a third, phase shifted 1x clock for the pin of the SDRAM chip. The wrapper holds the acknowledge until the SoC has dropped its request (the two clocks are related, as in `wb_ddr3`).
+- **The registers** live at `0x6000_0000` (`wb_addr[31:29] = 011`); memory is `wb_addr[31:29] = 0`. The wrapper writes `BA_MASK` (0xF0), `CSC0`, `TMS0` (this also loads the SDRAM mode register) and `CSR` (the refresh) after the reset, then copies the image.
+  `CSC0` = keep row open (KRO, bit 10), 64 Mbit (MS 0), `BW` = the width of **one device** (1 for a 16-bit chip, 2 for a 32-bit device; the total bus is always 32 bits), EN. `TMS0` fields are `delay / memory clock period - 2`; burst length 8 and CL 2 as in the author's tests.
+  `CSR`: the refresh prescaler is the number of Wishbone clocks in 488 ns minus 1, `REF_INT` 4 is 15.6 us.
+- **One 16-bit chip (the DE0)** is the `WIDE = 0` mode: a 16-bit word of the SoC is a whole 32-bit word of the controller (address = word number x 4, the upper 16 bits unused, data pins 31:16 left open), which wastes half of the bus and nothing of the 8 MB of the chip.
+  The controller's own organisation table (2 chips of 16 bits = 32 bits) is for two chips; one chip works because the controller cannot tell.
+- **A 32-bit memory (the Nano 20K)** is `WIDE = 1`: two words of the SoC share one 32-bit word (address bit 1 selects the half, the byte selects follow). The embedded SDRAM of the GW2AR-18 is 32 bits wide, 2 bank bits, 11 row bits, 8 column bits (2M x 32 = 8 MB), see below.
+- The power-on configuration word is read from the data bus during the reset; the wrapper supplies a constant (`0x8`), the registers are programmed anyway.
+- **Latency** (in the testbench, with the clocks of the master included): 9.7 SoC clocks on average, the worst access 44 SoC clocks (which accesses these are was not analysed: a row change or an access that meets a refresh are the candidates). The bus timers of the CPUs are 51 (vm2), 56 to 63 (vm1) and 64 (f11, lsi, am4) clocks, so the margin is small and **the latency has to be measured in the SoC** (`lat_max`, `cnt_slow` of the wrapper)
+  before a CPU runs from it; the t11 has no bus timer. A smaller burst length (BL 1) and the keep-row-open setting are the things to try if 44 is too close.
+
+**The boards** (to be done):
+- **DE0:** one SDRAM chip, 8 MB, 16 bits, 4 banks, the pins are `de0_dram_*` in `deps/cpu11/xen/de0/syn/de0.qsf` (addr[12:0], ba[1:0], dq[15:0], ldqm, udqm, cs_n, ras_n, cas_n, we_n, cke, clk). The chip clock needs a phase shifted PLL output (the altpll has the outputs).
+- **Tang Nano 20K:** the SDRAM is in the package of the GW2AR-18 and is reached through ports named `O_sdram_clk`, `O_sdram_cke`, `O_sdram_cs_n`, `O_sdram_ras_n`, `O_sdram_cas_n`, `O_sdram_wen_n`, `O_sdram_dqm[3:0]`, `O_sdram_addr[10:0]`, `O_sdram_ba[1:0]`, `IO_sdram_dq[31:0]`
+  that must be kept at the top level with these names and need **no pin constraints** (IPUG279 3.2 and 6.2). The reference design `/opt/gowin/IDE/doc/ENG/SDRC_2AR18K.rar` (an evaluation board, GW2AR-18 LQFP144) uses a PLL whose `CLKOUT` (165.6 MHz from 50 MHz) is the controller clock and `CLKOUTP`,
+  shifted by 45 degrees (`PSDA_SEL = "0001"`), the clock of the chip, both at the same frequency. The Gowin controller of that design is encrypted; ours replaces it.
+  It is not yet known whether the tool places the `O_sdram_*` ports without the vendor IP, and whether `IO_sdram_dq` needs the vendor's I/O primitives: try with a small design first.
+
+**First board result: the embedded SDRAM of the Tang Nano 20K works (2026-12-19).** Target `sdram_test_54` of `boards/nano20k` (`rtl/nano20k_sdram_test.v`, `rtl/nano20k_sdram_pll.v`): one rPLL gives `clk_wb` = 54 MHz and, from the same divider chain,
+`clk_mc` = 27 MHz (aligned, the controller's rule) which is also the clock of the chip, **unshifted**; `wb_sdram` with `WIDE = 1`, `wb_hostmem` (id `SD`) and the link on the USB UART. The Gowin tool takes the ports `O_sdram_*` and `IO_sdram_dq` without any constraint (they are not
+placed on package pins: the I/O bank report counts only the 10 ordinary pins) and the controller works with the chip on the first try. 3341 LUT, Fmax of `clk_wb` 78.8 MHz against 54 MHz. On the board (`tools/ddr3_test.py --id SD --clock 54 --mem-bytes 0x400000`):
+`info` shows ready, a write of 4 words reads back, **`suite` ALL OK**: 21 spot checks (8 words at every address bit, up to the top of the 4 MB window), a sequential test of 1M words (2 MB) and at the top of the window, a stride-8 test (one access per 16-byte line) and a stride-4096 test (8 KB), all with 0 errors.
+Rates measured by the self test (the window of the SoC is 16 bit, one word per access, no cache): write **182 ns per word (11.0 MB/s)**, read **404 ns per word (4.9 MB/s)**; the longest access of the whole suite was **91 clocks of `clk_wb`** (1.7 us), 61504 accesses took more than 80 clocks.
+So a CPU on this memory, without a cache, sees about 10 clocks of `clk_wb` per write and 22 per read, and an occasional 91: for the bus timers of the CPUs (51 to 64 clocks, counted in the clock of the CPU, which here is `clk_wb`) the worst case is too close or over; this is what the cache is for (the next step).
+
+**The write-back cache of `wb_sdram` (2026-12-19, simulated and on the Nano 20K, see after the table).** Parameters `CACHE_AW` (log2 of the lines, 0 = none) and `BL` (burst length of the SDRAM mode register = words of the controller per line: 2, 4 or 8).
+Direct mapped, write-back, write-allocate; a line is one burst of the controller (`BL` words of the controller: `2 * BL` bytes with one 16-bit chip, `4 * BL` bytes with a 32-bit memory). Three things were learned from the controller on the way:
+- **Reads are a burst only if `cyc` is held**: the controller treats the beats of a Wishbone cycle (`cyc` high, `stb` per beat) as a burst and serves the words after the first from its read FIFO; with `cyc` dropped between the words every word paid the full latency (about 18 clocks per word). The line fill holds `cyc`: sequential reads dropped from 20 to 6..9 clocks per word.
+- **Writes are single cycles** (from reading `mc_wb_if.v`: a write beat after an acknowledge within the same cycle, `cyc` held, is taken for a read-modify-write, `rmw_en`; **not tried in simulation**: the one experiment with `cyc` held for the write-back was run without its image file and proves nothing), so the write-back is `BL` single writes (about 9 clocks each).
+- **An aborted request must not be answered later**: a CPU whose bus timer expires drops `cyc`/`stb` without an acknowledge and then runs its trap handler, which makes a new request; a fill that finishes for the old request must not acknowledge the new one with the old data (found with a testbench that dropped a request). `abort_r` makes the cache discard the answer, and a dropped write is not done.
+To keep the first answer fast, as `wb_ddr3` does: a dirty victim is copied into a buffer first, the new line is read **and the request is answered when its word arrives** (a write is merged into that word), the buffer is written back in the background while the SoC goes on with hits; the next miss waits until the buffer is in the SDRAM.
+Testbench (Icarus, `lib/wb_sdram/tb`): seven units, 0 errors: no cache (both widths, the master in either clock), and the cache with a 16-bit chip BL 8 / 16 lines, a 32-bit memory BL 4 / 16 lines and BL 8 / 32 lines (random accesses over the 4 MB window, aborted reads and writes, the write-behind). Clocks of the master per word:
+
+| | sequential reads (2048) | hit loop (64 words) | sequential writes (2048) |
+|---|---|---|---|
+| no cache | 20 | 20 | 9 |
+| cache, 16-bit chip, BL 8 | 9 | 4 | 14 |
+| cache, 32-bit memory, BL 4 | 7 | 4 | 8 |
+| cache, 32-bit memory, BL 8 | 6 | 4 | 7 |
+
+Isolated misses, clocks of `wb_clk` from the request to the answer: first word of the line 23 to 27; last word 32 (32-bit, BL 4) to 48 (16-bit chip, BL 8) with a clean victim, 42 (32-bit, BL 4), 46 (32-bit, BL 8), 54 (16-bit, BL 8) with a dirty victim. The bus timers of the CPUs are 51 (vm2), 56 to 63 (vm1), 64 (f11, lsi, am4):
+**BL 4 with a 32-bit memory is within the vm2's timer; a 16-bit chip needs BL 4 as well (8-byte lines) to stay under it.** A miss behind a running write-back waits for it (up to `BL * 9` clocks more), a case the random test shows (maximum 216 clocks) and the CPU load has to be checked for.
+The target `sdram_test_cache_54` of `boards/nano20k` has the cache (512 lines of 16 bytes = 8 KB, 3898 LUT, 10 % of the BSRAM, Fmax 78.7 MHz against 54); the hits, misses and write-backs are in the `info` of `tools/ddr3_test.py`.
+
+**The cache on the board (Tang Nano 20K, `sdram_test_cache_54`, 2026-12-19): the suite passes, ALL OK** (21 spot checks over the window, 1M words sequential, stride 8 and 4096, the top of the window; 0 errors). Rates of the self test (one 16-bit word per access, `clk_wb` 54 MHz):
+
+| pattern | no cache: write / read | cache 8 KB, lines of 16 bytes: write / read |
+|---|---|---|
+| sequential 1M words | 182 / 404 ns per word | 205 / **166** ns per word (12.1 MB/s read) |
+| stride 8 words (a line per word: a miss every time) | 183 / 405 | 1640 / 606 |
+| stride 4096 words (8 KB: every access a conflict) | 321 / 521 | 1642 / 757 |
+
+Sequential reads, what a CPU fetching code does, are 2.4 times faster; the hit loop of the simulation (3 to 4 clocks) is not in the table. The cost is the patterns without any locality: a write that misses allocates a line (fill, and later the write-back of the victim), 1.6 us per word
+instead of 0.18 us, and sequential writes are 12 % slower. The counters of the run: 3.67 M hits, 1.18 M misses, 0.59 M write-backs; the longest access was 154 clocks (the queue of a miss behind a write-back), 389401 accesses took more than 62 clocks (of about 4.8 M).
+A CPU program has locality, but how a real load fares against the bus timers (51 to 64 clocks) is only known by running a CPU from it.
+
+**A PDP-11 CPU running from the SDRAM (Tang Nano 20K, 2026-12-19).** `nano20k_top.v` with the macro `NANO20K_SDRAM`: `wb_soc` with `MEM_EXT = 1`, `wb_sdram` (cache 8 KB, lines of 16 bytes) as the RAM, `ext_ready` held low until the SDRAM is initialised and the program image (`IMG_WORDS` words of `test.mem`) has been copied into it, panel LED8 to LED11
+(an access of more than 40 clocks, the longest access over 50 and over 63 clocks of the SoC, SDRAM ready). Generated targets `<cpu>_sdram_27` (`gen_targets.py`): the controller at 54 MHz, the memory clock and the SoC at 27 MHz (`NANO20K_SOC_HALF`), link divisor 29.
+- **vm2, the SoC on the clock of the controller (49.5 MHz), no grant: the console is silent** (the panel shows an access of over 50 clocks; the bus timer of the vm2 is 51 clocks and a miss behind a write-back takes more).
+- **vm2, the SoC on the memory clock (27 MHz), no grant:** the PI program passes the link test 9/9, the memory test (`lib/soc/tst/vm2_memtest.s`) prints `M` and stops (a bus timeout in the write pass, the longest access over 50 clocks again).
+- **The grant of the CPUs (`wbm_gnt_i`) is the right fix** (the author of `cpu11` pointed to it): vm1, vm2, vm3, lsi, f11 and am4 count their bus timer only while `wbm_stb_o & wbm_gnt_i` (the interrupt vector cycle is not gated); the t11 has no bus timer. The adapters of this repository tied it to 1; they now have a port `bus_gnt_i`
+  and `wb_soc` has a parameter `MEM_GNT` (with `MEM_EXT = 1`): the grant is low while a request to the external RAM is outstanding (`mem_cyc_o & mem_stb_o & ~mem_ack_i`), so the timer of the CPU stands still while the SDRAM is busy, whatever the latency (the I/O page and the registers keep their bus timeout). **With it the vm2 memory test passes from the SDRAM, 4 runs of 4 (`MWVOK`).**
+  A CPU can then run at any clock, the SoC no longer has to be slower than the controller for the sake of its bus timer.
+- **Not tested on the board:** the other nine targets (`vm2_sdram_27` PI again with the grant, `vm3`, `f11`, `vm1`, `lsi`, `am4`, `t11` PI programs and the `vm3` and `f11` MMU memory tests over a 2 MB window) were built with the grant (all meet timing, Fmax of the 54 MHz clock 63 to 86 MHz) but not loaded.
+`tools/board_console_check.py` resets the CPU over the link and checks the console text (`--expect MWVOK`).
+
+**Decisions taken** (against the open questions of section 3): the VLNV is `yshestakov:ip:mem_ctrl`; the repository root is the core root; the licence is left as in the file headers (the core file says so, the field was not set to an SPDX id); the alternatives of section 1 were not evaluated, because the controller works.

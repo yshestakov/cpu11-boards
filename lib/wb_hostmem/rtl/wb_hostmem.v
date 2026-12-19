@@ -4,7 +4,7 @@
 // A Wishbone master (16-bit data, byte address ADDR_W) controlled by commands on a channel of wb_uart_mux, for the bring-up of
 // the DDR3 (wb_ddr3) without a CPU. Everything is little endian; every reply ends with 'k' (0x6B).
 //
-//   'I'                                  info:    'D' '3' calib(1) ADDR_W(1) hits(4) misses(4) evictions(4) latency_max(2) slow(4) 'k'
+//   'I'                                  info:    ID(2: 'D3' for the DDR3 bridge, 'SD' for wb_sdram) calib(1) ADDR_W(1) hits(4) misses(4) evictions(4) latency_max(2) slow(4) 'k'
 //                                        (latency_max: the longest access of the bridge in clocks; slow: accesses over 62 clocks)
 //   'W' addr(4) n(2) data(2n)            write n words from the byte address addr                           'k'
 //   'R' addr(4) n(2)                     read n words                                                       data(2n) 'k'
@@ -20,7 +20,8 @@
 //
 module wb_hostmem #(
    parameter ADDR_W = 28,
-   parameter TX_GAP = 1200
+   parameter TX_GAP = 1200,
+   parameter [15:0] ID = "D3"          // the first two bytes of the reply to 'I'
 )(
    input                clk,
    input                rst,
@@ -175,7 +176,7 @@ begin
             ia <= 4'd0;
             case (rx_data_i)
             "I": begin
-                    rb[0] <= "D"; rb[1] <= "3"; rb[2] <= {7'd0, calib_i}; rb[3] <= ADDR_W;
+                    rb[0] <= ID[15:8]; rb[1] <= ID[7:0]; rb[2] <= {7'd0, calib_i}; rb[3] <= ADDR_W;
                     rb[4]  <= hit_i[7:0];   rb[5]  <= hit_i[15:8];   rb[6]  <= hit_i[23:16];   rb[7]  <= hit_i[31:24];
                     rb[8]  <= miss_i[7:0];  rb[9]  <= miss_i[15:8];  rb[10] <= miss_i[23:16];  rb[11] <= miss_i[31:24];
                     rb[12] <= evict_i[7:0]; rb[13] <= evict_i[15:8]; rb[14] <= evict_i[23:16]; rb[15] <= evict_i[31:24];

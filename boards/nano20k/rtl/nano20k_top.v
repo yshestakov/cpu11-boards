@@ -51,6 +51,26 @@
 `define NANO20K_CPU_ID 2            // CPU ID reported by the panel: 1 vm1, 2 vm2, 3 vm3, 4 lsi, 5 t11, 6 f11, 7 am4
 `endif
 
+// NANO20K_SDRAM: the RAM of the PDP-11 is the SDRAM in the package of the GW2AR-18 behind wb_sdram (the OpenCores controller and a write-back cache, docs/mem_ctrl.md):
+// wb_soc with MEM_EXT = 1, the clocks come from nano20k_sdram_pll (the SoC runs on clk_wb, the memory clock is half of it), the CPU is held (ext_ready) until the SDRAM is
+// initialised and the program image (NANO20K_IMG_WORDS words of test.mem) is in it. NANO20K_MEM_AW is the RAM window (words), NANO20K_CACHE_AW and NANO20K_BL
+// the cache. NANO20K_SOC_HALF: the SoC runs on the memory clock (the Wishbone clock of the controller / 2) instead of on the Wishbone clock: a bus timer of a CPU
+// (51..64 clocks of the CPU) then lasts twice as long in clocks of the controller: with the SoC on the controller's clock the vm2 took bus errors, a miss behind
+// a write-back takes up to about 75 clocks; with NANO20K_MEM_GNT (default 1) the CPU's grant is withdrawn while the SDRAM has not answered and its bus timer stands still. NANO20K_SYS_CLOCK is the clock of the SoC. LED8..LED11 of the panel (in clocks of the SoC): 8 an access took more than
+// 40 clocks, 9 the longest access was over 50 clocks, 10 over 63 clocks (the bus timers of the CPUs are 51..64), 11 the SDRAM is ready.
+`ifndef NANO20K_MEM_GNT
+`define NANO20K_MEM_GNT 1           // the grant of the CPUs is withdrawn while the SDRAM has not answered: the bus timer stands still (wb_soc MEM_GNT)
+`endif
+`ifndef NANO20K_IMG_WORDS
+`define NANO20K_IMG_WORDS 0
+`endif
+`ifndef NANO20K_CACHE_AW
+`define NANO20K_CACHE_AW 9
+`endif
+`ifndef NANO20K_BL
+`define NANO20K_BL 4
+`endif
+
 module nano20k
 (
    input          clk27,            // 27 MHz oscillator
@@ -58,6 +78,19 @@ module nano20k
    output   [5:0] led,              // LEDs, 0 = lit
    output         uart_txd,         // to the BL616 (host RX)
    input          uart_rxd          // from the BL616 (host TX)
+`ifdef NANO20K_SDRAM
+   ,
+   output         O_sdram_clk,      // the embedded SDRAM (names of the Gowin tool, no constraints)
+   output         O_sdram_cke,
+   output         O_sdram_cs_n,
+   output         O_sdram_cas_n,
+   output         O_sdram_ras_n,
+   output         O_sdram_wen_n,
+   output   [3:0] O_sdram_dqm,
+   output  [10:0] O_sdram_addr,
+   output   [1:0] O_sdram_ba,
+   inout   [31:0] IO_sdram_dq
+`endif
 );
 
 localparam SYSCLK = `NANO20K_SYS_CLOCK;
@@ -76,6 +109,60 @@ wire        ch2_valid, ch2_ready;
 wire  [7:0] ch1_data;
 wire        ch1_valid;
 
+wire        mem_cyc, mem_stb, mem_we, mem_ack, mem_ready;
+wire [21:0] mem_adr;
+wire [15:0] mem_dat_w, mem_dat_r;
+wire  [1:0] mem_sel;
+wire  [3:0] xleds;
+
+`ifdef NANO20K_SDRAM
+wire        clk_wb, clk_mc;
+nano20k_sdram_pll corepll
+(
+   .clkin(clk27),
+   .clk_wb(clk_wb),
+   .clk_mc(clk_mc),
+   .locked(sys_plock)
+);
+`ifdef NANO20K_SOC_HALF
+localparam WBPS = 2;                            // clocks of the controller per clock of the SoC
+assign sys_clk_p = clk_mc;
+`else
+localparam WBPS = 1;
+assign sys_clk_p = clk_wb;
+`endif
+assign sys_clk_n = ~sys_clk_p;                  // as in nano20k_pll.v: the inverter gives a working 180 degree copy
+
+wire        sd_cke, sd_cs_n, sd_ras_n, sd_cas_n, sd_we_n, sd_oe, sdram_rst;
+wire  [3:0] sd_dqm;
+wire [12:0] sd_a;
+wire  [1:0] sd_ba;
+wire [31:0] sd_dq_o;
+wire [15:0] lat_max;
+wire [31:0] cnt_slow, cnt_hit, cnt_miss, cnt_evict;
+assign sdram_rst = ~sys_plock;                  // not the reset of the CPU: a CPU reset must not wipe the RAM
+
+wb_sdram #(.ADDR_W(22), .WIDE(1), .WB_HZ(SYSCLK * WBPS), .MEMF("test.mem"), .IMG_WORDS(`NANO20K_IMG_WORDS), .CACHE_AW(`NANO20K_CACHE_AW), .BL(`NANO20K_BL), .SLOW_THR(40 * WBPS)) sdram
+(
+   .wb_clk_i(clk_wb), .mc_clk_i(clk_mc), .rst_i(sdram_rst),
+   .adr_i(mem_adr), .dat_i(mem_dat_w), .dat_o(mem_dat_r), .cyc_i(mem_cyc), .stb_i(mem_stb), .we_i(mem_we), .sel_i(mem_sel), .ack_o(mem_ack),
+   .ready_o(mem_ready),
+   .sd_cke(sd_cke), .sd_cs_n(sd_cs_n), .sd_ras_n(sd_ras_n), .sd_cas_n(sd_cas_n), .sd_we_n(sd_we_n), .sd_dqm(sd_dqm), .sd_a(sd_a), .sd_ba(sd_ba),
+   .sd_dq_o(sd_dq_o), .sd_dq_oe(sd_oe), .sd_dq_i(IO_sdram_dq),
+   .lat_max(lat_max), .cnt_slow(cnt_slow), .cnt_hit(cnt_hit), .cnt_miss(cnt_miss), .cnt_evict(cnt_evict)
+);
+assign O_sdram_clk   = clk_mc;
+assign O_sdram_cke   = sd_cke;
+assign O_sdram_cs_n  = sd_cs_n;
+assign O_sdram_cas_n = sd_cas_n;
+assign O_sdram_ras_n = sd_ras_n;
+assign O_sdram_wen_n = sd_we_n;
+assign O_sdram_dqm   = sd_dqm;
+assign O_sdram_addr  = sd_a[10:0];
+assign O_sdram_ba    = sd_ba;
+assign IO_sdram_dq   = sd_oe ? sd_dq_o : 32'bz;
+assign xleds = {mem_ready, lat_max > 63 * WBPS, lat_max > 50 * WBPS, cnt_slow != 32'd0};
+`else
 nano20k_pll corepll
 (
    .clkin(clk27),
@@ -83,6 +170,11 @@ nano20k_pll corepll
    .clk_n(sys_clk_n),
    .locked(sys_plock)
 );
+assign mem_dat_r = 16'h0000;
+assign mem_ack   = 1'b0;
+assign mem_ready = 1'b1;
+assign xleds     = 4'b0000;
+`endif
 
 // the buttons are asynchronous: two flip-flops of the system clock, 1 = pressed
 reg  [4:0] keys_a, keys_b;
@@ -103,11 +195,19 @@ wb_soc #(
    .DEBUG(`NANO20K_DEBUG),
    .PANEL(1),
    .PANEL_KEYS(5),
+`ifdef NANO20K_SDRAM
+   .PANEL_XLEDS(4),
+`else
    .PANEL_XLEDS(0),
+`endif
    .PANEL_CPU_ID(`NANO20K_CPU_ID),
    .PANEL_BOARD_ID(3),
    .READER(0),
    .MEM_AW(`NANO20K_MEM_AW),
+`ifdef NANO20K_SDRAM
+   .MEM_EXT(1),
+   .MEM_GNT(`NANO20K_MEM_GNT),
+`endif
    .GPIO_ADDR(`NANO20K_GPIO_ADDR),
    .GPIO_AMASK(`NANO20K_GPIO_AMASK),
    .GPIO_SEL(`NANO20K_GPIO_SEL),
@@ -126,7 +226,7 @@ wb_soc #(
    .pwr_rst(pwr_rst),
 
    .ext_reset(reset_btn_n),
-   .ext_ready(1'b1),
+   .ext_ready(mem_ready),
    .sup_rst(1'b0),
    .sup_pwr(1'b0),
    .ext_una(`NANO20K_START),
@@ -157,7 +257,7 @@ wb_soc #(
    .mux_rx_drops_o(),
    .mux_tx_drops_o(),
 
-   .panel_xleds_i(4'b0000),
+   .panel_xleds_i(xleds),
    .panel_keys_i(keys_b),
    .panel_keys_o(keys_eff),
 
@@ -169,7 +269,16 @@ wb_soc #(
    .seg_hex1(seg_hex1),
    .seg_hex2(seg_hex2),
    .seg_hex3(seg_hex3),
-   .leds(leds)
+   .leds(leds),
+
+   .mem_adr_o(mem_adr),
+   .mem_dat_o(mem_dat_w),
+   .mem_dat_i(mem_dat_r),
+   .mem_cyc_o(mem_cyc),
+   .mem_stb_o(mem_stb),
+   .mem_we_o(mem_we),
+   .mem_sel_o(mem_sel),
+   .mem_ack_i(mem_ack)
 );
 
 assign led = ~leds[5:0];

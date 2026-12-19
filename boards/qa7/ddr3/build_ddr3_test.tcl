@@ -15,7 +15,7 @@ create_project -force ddr3_test $work/prj -part $part
 add_files [list \
     $here/rtl/qa7_ddr3_top.v \
     $here/rtl/wb_ddr3_mig.v \
-    $here/rtl/wb_hostmem.v \
+    $root/lib/wb_hostmem/rtl/wb_hostmem.v \
     $root/lib/wb_ddr3/rtl/wb_ddr3.v \
     $root/lib/wb_uart_mux/rtl/wb_uart_mux.v \
     $root/lib/wb_uart_mux/rtl/wb_byte_fifo.v \

@@ -62,6 +62,7 @@ module wb_soc #(
    parameter PANEL_XLEDS  = 0,           // PANEL: extra LEDs of the board after the 8 of the SoC, 0..4 (panel_xleds_i)
    parameter DEBUG        = 0,
    parameter [11:0] DBG_VEC = 12'o310,    // DEBUG = 1: vector of the debug interrupt (priority 7)           // 1 - debug module wb_dbg between the CPU and the interconnect (ports dbg_*; docs/wb-dbg.md)
+   parameter MEM_GNT      = 0,           // 1 (with MEM_EXT = 1) - the bus timer of the CPU is stopped (grant low) while an access to the external RAM is outstanding
    parameter MEM_EXT      = 0,           // 1 - the RAM is outside (mem_* port, e.g. wb_ddr3), wb_mem is not instantiated
    parameter PANEL_DEBUG  = 0,           // PANEL: 1 - 7 more LEDs after the others show the state of the console UART (needs 8 + PANEL_XLEDS + 7 <= 15)
    parameter MEM_TYPE     = 0,           // PANEL: kind of the RAM for the memory record: 1 block RAM, 2 SDRAM, 3 DDR3; 0 - block RAM, or unknown if MEM_EXT = 1
@@ -210,8 +211,14 @@ wb_rst #(
 
 //______________________________________________________________________________
 //
+// The bus timers of the CPUs (vm1, vm2, vm3, lsi, f11, am4: 51 to 64 clocks) count only while the request is granted (wbm_stb_o & wbm_gnt_i). With an external RAM of
+// a variable latency (SDRAM behind a cache: an access can take 100 clocks) the grant is withdrawn while the RAM has not answered, so the timer stands still and the
+// CPU waits as long as the RAM needs. The other accesses (the I/O page, the registers) keep their bus timeout. The t11 has no bus timer.
+wire cpu_gnt = (MEM_EXT && MEM_GNT) ? ~(mem_cyc_o & mem_stb_o & ~mem_ack_i) : 1'b1;
+
 `WB_SOC_CPU #(.ADDR_W(ADDR_W)) cpu
 (
+   .bus_gnt_i(cpu_gnt),
    .clk_p_i(sys_clk_p),
    .clk_n_i(sys_clk_n),
    .clk_slow_i(ena_slow),

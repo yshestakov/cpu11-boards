@@ -14,7 +14,8 @@ module wb_sdram_unit #(
    parameter NRND = 400,
    parameter FAST = 1,                    // 1: the master runs in wb_clk (the SoC on the Wishbone clock), 0: in the memory clock (half of it)
    parameter CAW  = 0,                    // log2 of the number of cache lines (0: no cache)
-   parameter BLP  = 8                     // burst length / words per line
+   parameter BLP  = 8,                    // burst length / words per line
+   parameter PGAP = 12                    // clocks of the master between the accesses of the paced passes
 )(
    input        wb_clk,
    input        soc_clk,                  // the memory clock = wb_clk / 2
@@ -229,6 +230,16 @@ begin
       bus(22'h3C0000 + 22'h20 + 0, 0, 16'h0, 2'b11);                  // a miss on the first word of a line
       $display("INFO %0d: CAW %0d BL %0d: isolated read miss, first word (clean victim): %0d clocks", WIDE, CAW, BLP, lastcnt);
    end
+   // a CPU-like load: a write pass and a read pass over 4 KB, one access every GAP clocks of the master (a CPU is not back to back), the longest access of the passes
+   if (CAW > 0 || FAST == 0)
+   begin
+      lat = 0;
+      for (i = 0; i < 2048; i = i + 1) begin wr(22'h002000 + 2 * i, 16'hA5A5 + i, 2'b11); repeat (PGAP) @(posedge mclk); end
+      $display("INFO %0d: FAST %0d CAW %0d: paced write pass of 4 KB (gap %0d clocks): the longest access %0d clocks of the master", WIDE, FAST, CAW, PGAP, lat);
+      lat = 0;
+      for (i = 0; i < 2048; i = i + 1) begin rd_chk(22'h002000 + 2 * i); repeat (PGAP) @(posedge mclk); end
+      $display("INFO %0d: FAST %0d CAW %0d: paced read pass of 4 KB: the longest access %0d clocks", WIDE, FAST, CAW, lat);
+   end
    // benchmark: sequential words (instruction fetch, a string copy): first read (misses), the same again (hits if the cache is big enough: 2048 words
    // are 4 KB, more than the small caches of the test, so the second pass is mostly misses again), then a hit loop over 64 words, then sequential writes
    t0 = $time;
@@ -252,8 +263,9 @@ module wb_sdram_tb();
 reg wb_clk = 0, soc_clk = 0;
 always #5 wb_clk = ~wb_clk;
 always @(posedge wb_clk) soc_clk <= ~soc_clk;       // half of wb_clk, aligned (a delta later), as the bench of the controller does
-wire [6:0] d;
-wire [31:0] e0, e1, e2, e3, e4, e5, e6;
+wire [7:0] d;
+wire [31:0] e0, e1, e2, e3, e4, e5, e6, e7, na7, sl7, ov7, h7, m7, v7, br7, bs7, bw7;
+wire [15:0] l7;
 wire [31:0] na0, na1, na2, na3, na4, na5, na6, sl0, sl1, sl2, sl3, sl4, sl5, sl6, ov0, ov1, ov2, ov3, ov4, ov5, ov6;
 wire [15:0] l0, l1, l2, l3, l4, l5, l6;
 wire [31:0] br0, br1, br2, br3, br4, br5, br6, bs0, bs1, bs2, bs3, bs4, bs5, bs6, bw0, bw1, bw2, bw3, bw4, bw5, bw6;
@@ -263,6 +275,8 @@ wb_sdram_unit #(.WIDE(0), .FAST(0)) u16 (.wb_clk(wb_clk), .soc_clk(soc_clk), .do
 wb_sdram_unit #(.WIDE(1), .FAST(0)) u32 (.wb_clk(wb_clk), .soc_clk(soc_clk), .done(d[1]), .errors(e1), .lat(l1), .n_acc(na1), .sum_lat(sl1), .n_over(ov1), .c_hit(hz1), .c_miss(mz1), .c_evict(vz1), .b_rd(br1), .b_rd2(bs1), .b_wr(bw1));
 wb_sdram_unit #(.WIDE(0), .FAST(1)) u16f (.wb_clk(wb_clk), .soc_clk(soc_clk), .done(d[2]), .errors(e2), .lat(l2), .n_acc(na2), .sum_lat(sl2), .n_over(ov2), .c_hit(hz2), .c_miss(mz2), .c_evict(vz2), .b_rd(br2), .b_rd2(bs2), .b_wr(bw2));
 wb_sdram_unit #(.WIDE(1), .FAST(1)) u32f (.wb_clk(wb_clk), .soc_clk(soc_clk), .done(d[3]), .errors(e3), .lat(l3), .n_acc(na3), .sum_lat(sl3), .n_over(ov3), .c_hit(hz3), .c_miss(mz3), .c_evict(vz3), .b_rd(br3), .b_rd2(bs3), .b_wr(bw3));
+// the configuration of the board: a 32-bit memory, BL 4, 512 lines, the master in the memory clock (the SoC at half the clock of the controller)
+wb_sdram_unit #(.WIDE(1), .FAST(0), .CAW(9), .BLP(4)) cb (.wb_clk(wb_clk), .soc_clk(soc_clk), .done(d[7]), .errors(e7), .lat(l7), .n_acc(na7), .sum_lat(sl7), .n_over(ov7), .c_hit(h7), .c_miss(m7), .c_evict(v7), .b_rd(br7), .b_rd2(bs7), .b_wr(bw7));
 // with the cache (the master in the Wishbone clock): 16-bit chip BL 8 (16 byte lines), 32-bit memory BL 4 (16 byte lines) and BL 8 (32 byte lines)
 wb_sdram_unit #(.WIDE(0), .FAST(1), .CAW(4), .BLP(8)) c16 (.wb_clk(wb_clk), .soc_clk(soc_clk), .done(d[4]), .errors(e4), .lat(l4), .n_acc(na4), .sum_lat(sl4), .n_over(ov4), .c_hit(h4), .c_miss(m4), .c_evict(v4), .b_rd(br4), .b_rd2(bs4), .b_wr(bw4));
 wb_sdram_unit #(.WIDE(1), .FAST(1), .CAW(4), .BLP(4)) c32 (.wb_clk(wb_clk), .soc_clk(soc_clk), .done(d[5]), .errors(e5), .lat(l5), .n_acc(na5), .sum_lat(sl5), .n_over(ov5), .c_hit(h5), .c_miss(m5), .c_evict(v5), .b_rd(br5), .b_rd2(bs5), .b_wr(bw5));
@@ -286,7 +300,7 @@ begin
             br2 / 2048, bs2 / 2048, bw2 / 2048, br3 / 2048, bs3 / 2048, bw3 / 2048);
    $display("  cache 16-bit BL 8, 16 lines: %0d | %0d | %0d; 32-bit BL 4, 16 lines: %0d | %0d | %0d; 32-bit BL 8, 32 lines: %0d | %0d | %0d",
             br4 / 2048, bs4 / 2048, bw4 / 2048, br5 / 2048, bs5 / 2048, bw5 / 2048, br6 / 2048, bs6 / 2048, bw6 / 2048);
-   if (e0 == 0 && e1 == 0 && e2 == 0 && e3 == 0 && e4 == 0 && e5 == 0 && e6 == 0 && v4 != 0 && v5 != 0 && v6 != 0) $display("PASS"); else $display("FAIL");
+   if (e0 == 0 && e1 == 0 && e2 == 0 && e3 == 0 && e4 == 0 && e5 == 0 && e6 == 0 && e7 == 0 && v4 != 0 && v5 != 0 && v6 != 0) $display("PASS"); else $display("FAIL");
    $finish;
 end
 endmodule

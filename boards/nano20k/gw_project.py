@@ -24,8 +24,8 @@ def main():
     ap.add_argument("--device-name", default="GW2AR-18C")
     ap.add_argument("--steps", default="all", help="gw_sh 'run' argument: syn, pnr or all")
     ap.add_argument("--looplimit", type=int, default=65536)
-    ap.add_argument("--option", action="append", default=["-use_mode_as_gpio 1"],
-                    help="more set_option arguments; the buttons S1/S2 are on the dedicated MODE pins 87/88 of the package (default: -use_mode_as_gpio 1)")
+    ap.add_argument("--option", action="append", default=["-use_mode_as_gpio 1", "-place_option 1", "-route_option 2"],
+                    help="more set_option arguments (default: the buttons S1/S2 are on the dedicated MODE pins 87/88 of the package: -use_mode_as_gpio 1; place and route algorithms 1 and 2 gave +10 MHz on the vm2)")
     a = ap.parse_args()
 
     edam = yaml.safe_load(open(a.edam))

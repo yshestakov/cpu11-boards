@@ -22,11 +22,57 @@ filesets:
   defs_vm2_54:
     files:
       - syn/nano20k_vm2_54.v: {file_type: verilogSource}
-      - syn/nano20k_vm2_54.sdc: {file_type: SDC}
 
+  # ladder filesets begin
+  defs_vm2_49_5:
+    files:
+      - syn/nano20k_vm2_49_5.v: {file_type: verilogSource}
+
+  defs_vm2_58_5:
+    files:
+      - syn/nano20k_vm2_58_5.v: {file_type: verilogSource}
+
+  defs_vm2_59_4:
+    files:
+      - syn/nano20k_vm2_59_4.v: {file_type: verilogSource}
+
+  defs_vm2_60_75:
+    files:
+      - syn/nano20k_vm2_60_75.v: {file_type: verilogSource}
+
+  defs_vm2_63:
+    files:
+      - syn/nano20k_vm2_63.v: {file_type: verilogSource}
+
+  defs_vm2_67_5:
+    files:
+      - syn/nano20k_vm2_67_5.v: {file_type: verilogSource}
+
+  defs_vm2_72:
+    files:
+      - syn/nano20k_vm2_72.v: {file_type: verilogSource}
+
+  defs_vm2_75_6:
+    files:
+      - syn/nano20k_vm2_75_6.v: {file_type: verilogSource}
+
+  defs_vm2_81:
+    files:
+      - syn/nano20k_vm2_81.v: {file_type: verilogSource}
+
+  defs_vm2_85_5:
+    files:
+      - syn/nano20k_vm2_85_5.v: {file_type: verilogSource}
+
+  defs_vm2_90:
+    files:
+      - syn/nano20k_vm2_90.v: {file_type: verilogSource}
+
+  # ladder filesets end
   constraints:
     files:
       - syn/nano20k.cst: {file_type: CST}
+      - syn/nano20k.sdc: {file_type: SDC}
 
 targets:
   default: &default
@@ -42,3 +88,76 @@ targets:
     description: VM2 SoC at 54 MHz, console and panel over the USB UART
     filesets: [defs_vm2_54, rtl, constraints]
     flags: {cpu_vm2: true, image_vm2: true}
+
+  # Clock ladder of the vm2 (Gowin 1.9.8, place_option 1, route_option 2: gw_project.py): Fmax of the system clock reported by the timing
+  # analysis, per target: 49.5 -> 56.8 (ok), 58.5 -> 58.5 (zero margin), 59.4 -> 59.5, 60.75 -> 68.4 (ok, board test 9/9), 63 -> 55.4,
+  # 67.5 -> 54.0, 72 -> 59.8, 75.6 -> 52.2, 81 -> 70.7, 85.5 -> 57.5, 90 -> 58.1 (the fitter is noisy: a higher target can do better).
+  # The limit are the half-cycle paths of the vm2 (data delay about 8 ns). Best: vm2_mux_60_75.
+  # ladder targets begin
+  vm2_mux_49_5:
+    <<: *default
+    description: VM2 SoC at 49.5 MHz, console and panel over the USB UART
+    filesets: [defs_vm2_49_5, rtl, constraints]
+    flags: {cpu_vm2: true, image_vm2: true}
+
+  vm2_mux_58_5:
+    <<: *default
+    description: VM2 SoC at 58.5 MHz, console and panel over the USB UART
+    filesets: [defs_vm2_58_5, rtl, constraints]
+    flags: {cpu_vm2: true, image_vm2: true}
+
+  vm2_mux_59_4:
+    <<: *default
+    description: VM2 SoC at 59.4 MHz, console and panel over the USB UART
+    filesets: [defs_vm2_59_4, rtl, constraints]
+    flags: {cpu_vm2: true, image_vm2: true}
+
+  vm2_mux_60_75:
+    <<: *default
+    description: VM2 SoC at 60.75 MHz, console and panel over the USB UART
+    filesets: [defs_vm2_60_75, rtl, constraints]
+    flags: {cpu_vm2: true, image_vm2: true}
+
+  vm2_mux_63:
+    <<: *default
+    description: VM2 SoC at 63 MHz, console and panel over the USB UART
+    filesets: [defs_vm2_63, rtl, constraints]
+    flags: {cpu_vm2: true, image_vm2: true}
+
+  vm2_mux_67_5:
+    <<: *default
+    description: VM2 SoC at 67.5 MHz, console and panel over the USB UART
+    filesets: [defs_vm2_67_5, rtl, constraints]
+    flags: {cpu_vm2: true, image_vm2: true}
+
+  vm2_mux_72:
+    <<: *default
+    description: VM2 SoC at 72 MHz, console and panel over the USB UART
+    filesets: [defs_vm2_72, rtl, constraints]
+    flags: {cpu_vm2: true, image_vm2: true}
+
+  vm2_mux_75_6:
+    <<: *default
+    description: VM2 SoC at 75.6 MHz, console and panel over the USB UART
+    filesets: [defs_vm2_75_6, rtl, constraints]
+    flags: {cpu_vm2: true, image_vm2: true}
+
+  vm2_mux_81:
+    <<: *default
+    description: VM2 SoC at 81 MHz, console and panel over the USB UART
+    filesets: [defs_vm2_81, rtl, constraints]
+    flags: {cpu_vm2: true, image_vm2: true}
+
+  vm2_mux_85_5:
+    <<: *default
+    description: VM2 SoC at 85.5 MHz, console and panel over the USB UART
+    filesets: [defs_vm2_85_5, rtl, constraints]
+    flags: {cpu_vm2: true, image_vm2: true}
+
+  vm2_mux_90:
+    <<: *default
+    description: VM2 SoC at 90 MHz, console and panel over the USB UART
+    filesets: [defs_vm2_90, rtl, constraints]
+    flags: {cpu_vm2: true, image_vm2: true}
+
+  # ladder targets end

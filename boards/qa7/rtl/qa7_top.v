@@ -41,6 +41,10 @@
 `ifndef QA7_ACK_UNMAPPED
 `define QA7_ACK_UNMAPPED 0          // 1 - acknowledge the unmapped addresses (t11 has no bus timeout)
 `endif
+`ifndef QA7_BOOT_ROM
+`define QA7_BOOT_ROM 0              // 1 - the boot ROM (wb_bootrom, the absolute loader) at 0173000, the CPU starts from it; the program is loaded from the reader (channel 1 of the link)
+`endif
+
 `ifndef QA7_START
 `define QA7_START 0                 // start word of the CPU (ext_una); t11: BSEL pins, 5 = start at address 0
 `endif
@@ -235,6 +239,7 @@ wb_soc #(
    .MEM_AW(`QA7_MEM_AW),
    .MEM_EXT(`QA7_MEM_EXT),
    .MEM_GNT(`QA7_MEM_GNT),
+   .BOOT_ROM(`QA7_BOOT_ROM),
    .MEM_TYPE(`QA7_MEM_TYPE),
    .MEM_KB_LOG2(`QA7_MEM_KB_LOG2),
    .PANEL_STAT_TYPE(`QA7_STAT_TYPE),
@@ -262,6 +267,7 @@ wb_soc #(
    .sup_pwr(1'b0),
    .ext_una(`QA7_START),
    .ext_boot(2'b11),
+   .ext_bootrom(`QA7_BOOT_ROM),
    .ext_halt(1'b0),
    .ena_timer(1'b1),
    .ena_slow(1'b0),

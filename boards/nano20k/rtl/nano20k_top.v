@@ -231,6 +231,7 @@ wb_soc #(
    .sup_pwr(1'b0),
    .ext_una(`NANO20K_START),
    .ext_boot(2'b11),
+   .ext_bootrom(1'b0),                  // no boot ROM on this board yet (wb_soc BOOT_ROM = 0)
    .ext_halt(keys_eff[2]),
    .ena_timer(keys_eff[0]),
    .ena_slow(keys_eff[1]),

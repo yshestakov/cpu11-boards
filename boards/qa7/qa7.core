@@ -503,6 +503,10 @@ parameters:
     datatype: int
     description: clocks the DDR3 bridge holds the acknowledge (2 for a SoC at half of ui_clk, 1 at the same rate)
     paramtype: vlogdefine
+  QA7_BOOT_ROM:
+    datatype: int
+    description: 1 - the boot ROM (absolute loader) at 0173000 and the CPU starts from it (wb_soc BOOT_ROM, ext_bootrom)
+    paramtype: vlogdefine
   QA7_MEM_GNT:
     datatype: int
     description: 1 (with the DDR3) - wb_soc MEM_GNT, the bus timer of the CPU stands still while a RAM access is outstanding

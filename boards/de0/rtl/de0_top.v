@@ -172,6 +172,7 @@ wb_soc #(
    .sup_pwr(1'b0),
    .ext_una(`DE0_START),
    .ext_boot(2'b11),
+   .ext_bootrom(1'b0),                  // no boot ROM on this board yet (wb_soc BOOT_ROM = 0)
    .ext_halt(keys_eff[2]),                // SW2
    .ena_timer(keys_eff[0]),               // SW0
    .ena_slow(keys_eff[1]),                // SW1

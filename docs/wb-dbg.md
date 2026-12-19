@@ -483,7 +483,7 @@ current RTL is about 105 MHz (9.3 ns path); 125 MHz would need the comparator pa
 simulation and the board regression again). Not done.
 
 **vm1 at 125 MHz without the debug module** (target `vm1_mux`, the vm1 test program as image: flag `image_vm1`, new in `wb_soc.core`; the clock of the original cpu11 project):
-WNS +0.054 ns, WHS +0.060 ns, 0 failing endpoints, no critical warning; the critical path is inside the vm1 (`mj_reg`). The margin is thin. On the QA7 board `tools/board_link_test.py` passes
+WNS +0.054 ns, WHS +0.060 ns (+0.041 / +0.071 ns after the panel memory record of 2026-12-19), 0 failing endpoints, no critical warning; the critical path is inside the vm1 (`mj_reg`). The margin is thin. On the QA7 board `tools/board_link_test.py` passes
 (echo of 20000 random bytes, warm and power reset over the link, the PI program with 30 and with 200 digits). This confirms that the limit above is the debug module.
 
 Not rebuilt at the new clock: the other CPUs (they keep the clocks of the earlier sections).

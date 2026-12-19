@@ -51,7 +51,7 @@ wire         dq_oe;
 wire [15:0]  lat_max;
 wire [31:0]  cnt_slow;
 
-wb_sdram #(.ADDR_W(ADDR_W), .WIDE(WIDE), .WB_HZ(100000000), .MEMF("wb_sdram_tb.mem"), .IMG_WORDS(32), .CACHE_AW(CAW), .BL(BLP)) dut (
+wb_sdram #(.ADDR_W(ADDR_W), .WIDE(WIDE), .WB_HZ(100000000), .MEMF("wb_sdram_tb.mem"), .IMG_WORDS(32), .CACHE_AW(CAW), .BL(BLP), .ACK_HOLD(FAST ? 1 : 2)) dut (
    .wb_clk_i(wb_clk), .mc_clk_i(soc_clk), .rst_i(rst),
    .adr_i(adr), .dat_i(dat), .dat_o(dat_o), .cyc_i(cyc), .stb_i(stb), .we_i(we), .sel_i(sel), .ack_o(ack), .ready_o(ready),
    .sd_cke(cke), .sd_cs_n(cs_n), .sd_ras_n(ras_n), .sd_cas_n(cas_n), .sd_we_n(we_n), .sd_dqm(dqm), .sd_a(a), .sd_ba(ba),
@@ -106,6 +106,34 @@ begin
    n_acc = n_acc + 1; sum_lat = sum_lat + cnt;
    if (cnt > 30) n_over = n_over + 1;
    cyc = 0; stb = 0; we = 0;
+end
+endtask
+
+// back to back: the next request is put on the bus in the clock after the acknowledge, cyc and stb are not released in between (a CPU does that)
+reg [15:0] bbv;
+task bb(input [ADDR_W-1:0] a_, input w_, input [15:0] d_, input [1:0] s_);
+   integer cnt;
+begin
+   adr = a_; we = w_; dat = d_; sel = s_; cyc = 1; stb = 1;
+   cnt = 0;
+   @(posedge mclk);
+   while (!ack && cnt < 4000) begin cnt = cnt + 1; @(posedge mclk); end
+   if (cnt >= 4000) begin errors = errors + 1; $display("FAIL %0d: b2b timeout at %05x", WIDE, a_); end
+   bbv = dat_o;
+   #1;
+end
+endtask
+task bb_chk(input [ADDR_W-1:0] a_);
+begin
+   bb(a_, 0, 16'h0000, 2'b11);
+   if (known[a_[ADDR_W-1:1]] && bbv !== mem[a_[ADDR_W-1:1]])
+   begin errors = errors + 1; $display("FAIL %0d: b2b read %06x got %04x want %04x (%0t)", WIDE, a_, bbv, mem[a_[ADDR_W-1:1]], $time); end
+end
+endtask
+task bb_wr(input [ADDR_W-1:0] a_, input [15:0] d_);
+begin
+   bb(a_, 1, d_, 2'b11);
+   mem[a_[ADDR_W-1:1]] = d_; known[a_[ADDR_W-1:1]] = 1;
 end
 endtask
 
@@ -252,6 +280,14 @@ begin
    t0 = $time;
    for (i = 0; i < 2048; i = i + 1) wr(22'h200000 + 2 * i, 16'hA000 + i, 2'b11);
    b_wr = ($time - t0) / ((FAST ? 10 : 20));
+   // back to back accesses (no gap between the requests): writes, reads, a read of the same word twice, a write then a read of it
+   @(posedge mclk); #1;
+   for (i = 0; i < 300; i = i + 1) bb_wr(22'h012000 + 2 * i, 16'hC000 + i);
+   for (i = 0; i < 300; i = i + 1) bb_chk(22'h012000 + 2 * i);
+   for (i = 0; i < 100; i = i + 1) begin bb_chk(22'h012000 + 2 * i); bb_chk(22'h012000 + 2 * i); end
+   for (i = 0; i < 100; i = i + 1) begin bb_wr(22'h013000 + 2 * i, 16'hD000 + i); bb_chk(22'h013000 + 2 * i); end
+   cyc = 0; stb = 0; we = 0;
+   $display("INFO %0d: back to back accesses done, %0d errors in all", WIDE, errors);
    // 3. a pause of several refresh intervals, then the image again
    repeat (20000) @(posedge mclk);
    for (i = 0; i < 32; i = i + 1) rd_chk(2 * i);

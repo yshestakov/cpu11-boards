@@ -46,7 +46,8 @@ module wb_sdram #(
    parameter IMG_WORDS = 0,                // number of words of the image, 0: none
    parameter SLOW_THR = 80,                // an access of more than this many wb_clk_i is counted as slow
    parameter CACHE_AW = 0,                 // log2 of the number of cache lines, 0: no cache
-   parameter BL       = 8                  // burst length of the SDRAM and words per cache line: 1, 2, 4 or 8
+   parameter BL       = 8,                 // burst length of the SDRAM and words per cache line: 1, 2, 4 or 8
+   parameter ACK_HOLD = 1                  // clocks of wb_clk_i the acknowledge lasts: 1 when the SoC runs on wb_clk_i, 2 when it runs on half of it (aligned)
 )(
    input                wb_clk_i,          // the clock of the controller and of the SoC side
    input                mc_clk_i,          // wb_clk_i / 2, aligned: the clock of the SDRAM chip (and of the output registers of the controller)
@@ -142,7 +143,8 @@ reg         ready_r;
 assign ready_o = ready_r;
 
 // the request of the SoC (sampled in wb_clk_i; a SoC in the memory clock is aligned to it) as mc_top sees it
-reg         done_r;                                // answered, and the SoC has not dropped the request yet
+reg         done_r;                                // answered (the acknowledge lasts ACK_HOLD clocks), and the SoC has not dropped the request yet
+reg  [1:0]  ack_age;                               // clocks since the acknowledge started
 wire        soc_req = cyc_i & stb_i & ready_r & ~done_r;
 wire [31:0] soc_madr = WIDE ? {10'd0, adr_i[ADDR_W-1:0]} : {9'd0, adr_i[ADDR_W-1:1], 2'b00};
 wire [3:0]  soc_msel = WIDE ? (adr_i[1] ? {sel_i, 2'b00} : {2'b00, sel_i}) : {2'b00, sel_i};
@@ -301,12 +303,21 @@ begin : g_nocache
    begin
       if (rst_i)
       begin
-         done_r <= 1'b0; rd_r <= 32'd0; c_adr <= 32'd0; c_dat <= 32'd0; c_we <= 1'b0; c_stb <= 1'b0; c_cyc <= 1'b0;
+         done_r <= 1'b0; ack_age <= 2'd0; rd_r <= 32'd0; c_adr <= 32'd0; c_dat <= 32'd0; c_we <= 1'b0; c_stb <= 1'b0; c_cyc <= 1'b0;
          e_we <= 1'b0; e_stb <= 1'b0; e_cyc <= 1'b0; e_act <= 1'b0; e_adr <= 32'd0; e_dat <= 32'd0;
          cnt_hit <= 32'd0; cnt_miss <= 32'd0; cnt_evict <= 32'd0;
       end
       else if (ready_r)
       begin
+         // the acknowledge lasts ACK_HOLD clocks (a SoC on wb_clk_i takes it in the first, a SoC on half of the clock in one of the two); it must not
+         // outlive the request: a master may put the next request on the bus in the clock after the acknowledge without releasing cyc and stb
+         if (done_r)
+         begin
+            ack_age <= ack_age + 1'b1;
+            if (ack_age == ACK_HOLD - 1) done_r <= 1'b0;
+         end
+         else
+            ack_age <= 2'd0;
          if (soc_req & ack_any)
          begin
             rd_r   <= m_dat_o;
@@ -444,7 +455,7 @@ begin : g_cache
          cs <= C_IDLE; abort_r <= 1'b0; served <= 1'b0; k <= 0; v_tag <= 0; v_dirty <= 1'b0;
          vb_pend <= 1'b0; vb_go <= 1'b0; vb_base <= 32'd0; es <= E_IDLE; e_k <= 0;
          e_we <= 1'b0; e_stb <= 1'b0; e_cyc <= 1'b0; e_act <= 1'b0; e_adr <= 32'd0; e_dat <= 32'd0;
-         done_r <= 1'b0; rd_r <= 32'd0; c_adr <= 32'd0; c_dat <= 32'd0; c_we <= 1'b0; c_stb <= 1'b0; c_cyc <= 1'b0;
+         done_r <= 1'b0; ack_age <= 2'd0; rd_r <= 32'd0; c_adr <= 32'd0; c_dat <= 32'd0; c_we <= 1'b0; c_stb <= 1'b0; c_cyc <= 1'b0;
          w_en <= 1'b0; w_a <= 0; w_d <= 0; w_be <= 0; t_en <= 1'b0; t_i <= 0; t_tag <= 0; t_v <= 1'b0; t_d <= 1'b0;
          q_adr <= 0; q_we <= 1'b0; q_dat <= 16'd0; q_sel <= 2'd0;
          cnt_hit <= 32'd0; cnt_miss <= 32'd0; cnt_evict <= 32'd0;
@@ -453,6 +464,15 @@ begin : g_cache
       begin
          w_en <= 1'b0;
          t_en <= 1'b0;
+         // the acknowledge lasts ACK_HOLD clocks (a SoC on wb_clk_i takes it in the first, a SoC on half of the clock in one of the two); it must not
+         // outlive the request: a master may put the next request on the bus in the clock after the acknowledge without releasing cyc and stb
+         if (done_r)
+         begin
+            ack_age <= ack_age + 1'b1;
+            if (ack_age == ACK_HOLD - 1) done_r <= 1'b0;
+         end
+         else
+            ack_age <= 2'd0;
          if (!(cyc_i & stb_i))
          begin
             done_r <= 1'b0;

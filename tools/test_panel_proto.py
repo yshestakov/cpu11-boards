@@ -124,6 +124,57 @@ class CodecTest(unittest.TestCase):
         s.feed(bytes([0x98, 0xA5, 0xC5, 0xDB, 0xE1]))
         self.assertEqual((s.n_leds, s.n_keys, s.cpu_name, s.pll_mhz, s.board_name), (8, 5, "t11", 105, "qa7"))
 
+    def test_clock_record(self):
+        s = pp.PanelState()
+        s.feed(bytes([0xD2]))                                            # op 5 only: 60 MHz, rounded
+        self.assertEqual(s.pll_mhz, 60)
+        ev = s.feed(pp.clock_record(60.75))
+        self.assertEqual(s.pll_mhz, 60.75)                               # the record wins and is exact
+        self.assertEqual(ev, [("info", "clock", 6075)])
+        self.assertEqual(s.feed(pp.clock_record(60.75)), [])             # no change, no event
+        self.assertEqual(pp.clock_record(60.75), bytes([0xFA, 0xF0, 0xF6, 0xF0, 0xF7, 0xF5, 0xFB]))
+        s.feed(pp.clock_record(54))
+        self.assertEqual((s.pll_mhz, type(s.pll_mhz)), (54, int))        # a whole number of MHz is an int
+        s.feed(pp.clock_record(27))                                      # below 50 MHz op 5 does not exist
+        self.assertEqual(s.pll_mhz, 27)
+        s.feed(pp.clock_record(999.99))
+        self.assertEqual(s.pll_mhz, 999.99)
+
+    def test_clock_record_alone_and_in_pieces(self):
+        s = pp.PanelState()
+        rec = pp.clock_record(85.5)
+        for i in range(0, len(rec), 2):                                  # the record split over several reads
+            s.feed(rec[i:i + 2])
+        self.assertEqual(s.pll_mhz, 85.5)
+        self.assertIsNone(s.pll_arg)
+
+    def test_damaged_clock_record_is_dropped(self):
+        s = pp.PanelState()
+        s.feed(pp.clock_record(60.75))
+        rec = pp.clock_record(85.5)
+        for bad in (rec[:3] + rec[4:],                                   # a digit lost
+                    rec[:3] + bytes([0xF1]) + rec[3:],                   # a digit too many
+                    rec[:-1],                                            # no end: the next start drops it
+                    rec[1:]):                                            # no start
+            s.feed(bad)
+            self.assertEqual(s.pll_mhz, 60.75, bad.hex())
+        s.feed(rec[:-1] + pp.clock_record(54))                           # an unfinished record, then a good one
+        self.assertEqual(s.pll_mhz, 54)
+
+    def test_clock_record_other_bytes_around_it(self):
+        s = pp.PanelState()
+        s.feed(bytes([0xE3]) + pp.clock_record(100) + bytes([0x24, 0xC7]))
+        self.assertEqual((s.pll_mhz, s.board_name, s.cpu_id), (100, "nano20k", 7))
+
+    def test_clock_record_range(self):
+        for bad in (0, -1, 1000, 1000.0):
+            with self.assertRaises(ValueError):
+                pp.clock_record(bad)
+        self.assertEqual(pp.clock_record(0.01), bytes([0xFA, 0xF0, 0xF0, 0xF0, 0xF0, 0xF1, 0xFB]))
+
+    def test_board_names(self):
+        self.assertEqual((pp.BOARD_NAMES[1], pp.BOARD_NAMES[2], pp.BOARD_NAMES[3]), ("qa7", "de0", "nano20k"))
+
     def test_unknown_board_number(self):
         s = pp.PanelState()
         self.assertIsNone(s.board_name)

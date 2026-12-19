@@ -163,6 +163,18 @@ begin
 end
 endtask
 
+function integer rec_value(input integer upto);       // the clock record (op 7: 0xFA, five digits 0xF0|d, 0xFB) in pan[]: its value, -1 if there is none
+   integer q, n, v;
+   reg     open;
+begin
+   rec_value = -1; open = 0; n = 0; v = 0;
+   for (q = 0; q < upto; q = q + 1)
+      if (pan[q] == 8'hFA) begin open = 1; n = 0; v = 0; end
+      else if (pan[q] == 8'hFB) begin if (open && n == 5) rec_value = v; open = 0; end
+      else if (open && pan[q][7:4] == 4'hF && pan[q][3:0] <= 9) begin v = v * 10 + pan[q][3:0]; n = n + 1; end
+end
+endfunction
+
 function [3:0] last_nib(input integer cls, input integer nn, input integer upto);   // last value of a nibble in pan[]
    integer q;
 begin
@@ -187,6 +199,7 @@ begin
    expect(got_info[4] && info_v[4] == 2, "INFO: CPU 2 (vm2)");
    expect(got_info[5] && info_v[5] == 10, "INFO: 100 MHz");
    expect(got_info[6] && info_v[6] == 1, "INFO: board 1 (qa7)");
+   expect(rec_value(pan_n) == 10000, "INFO: clock record 100.00 MHz");
    expect(last_nib(1, 0, pan_n) === 4'h0 && last_nib(1, 1, pan_n) === 4'h0, "key nibbles reported, none pressed");
    // the LEDs: bits 0..6 are steady at this point, bit 7 follows the console interrupt
    expect(last_nib(0, 0, pan_n) === dut.leds[3:0], "LED nibble 0 equals the SoC LEDs");

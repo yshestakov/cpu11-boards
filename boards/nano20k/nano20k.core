@@ -1,0 +1,1127 @@
+CAPI=2:
+name: yshestakov:boards:nano20k:0.1.0
+description: Sipeed Tang Nano 20K (Gowin GW2AR-18C) with the wb_soc PDP-11 SoC, the console and the panel over wb_uart_mux on the USB UART
+
+# Top: rtl/nano20k_top.v, the PLL: rtl/nano20k_pll.v (rPLL), pins: syn/nano20k.cst. Gowin IDE (gw_sh) is required for the targets:
+#
+#   fusesoc --config fusesoc.conf run --build-root <dir> --target=vm2_mux_54 yshestakov:boards:nano20k
+#
+# On samar run it through boards/nano20k/gw_fusesoc.sh (gw_sh needs an LD_PRELOAD workaround, see the skill gowin-env).
+# The macros of a target are in syn/nano20k_<target>.v (edalize's Gowin tool refuses vlogdefine parameters).
+
+filesets:
+  rtl:
+    files:
+      - rtl/nano20k_top.v
+      - rtl/nano20k_pll.v
+    file_type: verilogSource
+    depend:
+      - yshestakov:boards:nano20k_defs
+      - yshestakov:wb:wb_soc
+
+  defs_vm2_54:
+    files:
+      - syn/nano20k_vm2_54.v: {file_type: verilogSource}
+
+  # ladder filesets begin
+  defs_vm2_49_5:
+    files:
+      - syn/nano20k_vm2_49_5.v: {file_type: verilogSource}
+
+  defs_vm2_58_5:
+    files:
+      - syn/nano20k_vm2_58_5.v: {file_type: verilogSource}
+
+  defs_vm2_59_4:
+    files:
+      - syn/nano20k_vm2_59_4.v: {file_type: verilogSource}
+
+  defs_vm2_60_75:
+    files:
+      - syn/nano20k_vm2_60_75.v: {file_type: verilogSource}
+
+  defs_vm2_63:
+    files:
+      - syn/nano20k_vm2_63.v: {file_type: verilogSource}
+
+  defs_vm2_67_5:
+    files:
+      - syn/nano20k_vm2_67_5.v: {file_type: verilogSource}
+
+  defs_vm2_72:
+    files:
+      - syn/nano20k_vm2_72.v: {file_type: verilogSource}
+
+  defs_vm2_75_6:
+    files:
+      - syn/nano20k_vm2_75_6.v: {file_type: verilogSource}
+
+  defs_vm2_81:
+    files:
+      - syn/nano20k_vm2_81.v: {file_type: verilogSource}
+
+  defs_vm2_85_5:
+    files:
+      - syn/nano20k_vm2_85_5.v: {file_type: verilogSource}
+
+  defs_vm2_90:
+    files:
+      - syn/nano20k_vm2_90.v: {file_type: verilogSource}
+
+  # ladder filesets end
+  # cpus filesets begin
+  defs_vm1_40_5:
+    files:
+      - syn/nano20k_vm1_40_5.v: {file_type: verilogSource}
+
+  defs_vm1_49_5:
+    files:
+      - syn/nano20k_vm1_49_5.v: {file_type: verilogSource}
+
+  defs_vm1_54:
+    files:
+      - syn/nano20k_vm1_54.v: {file_type: verilogSource}
+
+  defs_vm1_63:
+    files:
+      - syn/nano20k_vm1_63.v: {file_type: verilogSource}
+
+  defs_vm1_67_5:
+    files:
+      - syn/nano20k_vm1_67_5.v: {file_type: verilogSource}
+
+  defs_vm1_72:
+    files:
+      - syn/nano20k_vm1_72.v: {file_type: verilogSource}
+
+  defs_vm1_75_6:
+    files:
+      - syn/nano20k_vm1_75_6.v: {file_type: verilogSource}
+
+  defs_vm1_81:
+    files:
+      - syn/nano20k_vm1_81.v: {file_type: verilogSource}
+
+  defs_vm1_85_5:
+    files:
+      - syn/nano20k_vm1_85_5.v: {file_type: verilogSource}
+
+  defs_vm1_90:
+    files:
+      - syn/nano20k_vm1_90.v: {file_type: verilogSource}
+
+  defs_vm1_94_5:
+    files:
+      - syn/nano20k_vm1_94_5.v: {file_type: verilogSource}
+
+  defs_vm1_99:
+    files:
+      - syn/nano20k_vm1_99.v: {file_type: verilogSource}
+
+  defs_vm3_40_5:
+    files:
+      - syn/nano20k_vm3_40_5.v: {file_type: verilogSource}
+
+  defs_vm3_49_5:
+    files:
+      - syn/nano20k_vm3_49_5.v: {file_type: verilogSource}
+
+  defs_vm3_54:
+    files:
+      - syn/nano20k_vm3_54.v: {file_type: verilogSource}
+
+  defs_vm3_58_5:
+    files:
+      - syn/nano20k_vm3_58_5.v: {file_type: verilogSource}
+
+  defs_vm3_60_75:
+    files:
+      - syn/nano20k_vm3_60_75.v: {file_type: verilogSource}
+
+  defs_vm3_63:
+    files:
+      - syn/nano20k_vm3_63.v: {file_type: verilogSource}
+
+  defs_lsi_40_5:
+    files:
+      - syn/nano20k_lsi_40_5.v: {file_type: verilogSource}
+
+  defs_lsi_49_5:
+    files:
+      - syn/nano20k_lsi_49_5.v: {file_type: verilogSource}
+
+  defs_lsi_54:
+    files:
+      - syn/nano20k_lsi_54.v: {file_type: verilogSource}
+
+  defs_lsi_58_5:
+    files:
+      - syn/nano20k_lsi_58_5.v: {file_type: verilogSource}
+
+  defs_lsi_60_75:
+    files:
+      - syn/nano20k_lsi_60_75.v: {file_type: verilogSource}
+
+  defs_lsi_63:
+    files:
+      - syn/nano20k_lsi_63.v: {file_type: verilogSource}
+
+  defs_lsi_67_5:
+    files:
+      - syn/nano20k_lsi_67_5.v: {file_type: verilogSource}
+
+  defs_lsi_72:
+    files:
+      - syn/nano20k_lsi_72.v: {file_type: verilogSource}
+
+  defs_lsi_75_6:
+    files:
+      - syn/nano20k_lsi_75_6.v: {file_type: verilogSource}
+
+  defs_lsi_81:
+    files:
+      - syn/nano20k_lsi_81.v: {file_type: verilogSource}
+
+  defs_t11_40_5:
+    files:
+      - syn/nano20k_t11_40_5.v: {file_type: verilogSource}
+
+  defs_t11_49_5:
+    files:
+      - syn/nano20k_t11_49_5.v: {file_type: verilogSource}
+
+  defs_t11_54:
+    files:
+      - syn/nano20k_t11_54.v: {file_type: verilogSource}
+
+  defs_t11_58_5:
+    files:
+      - syn/nano20k_t11_58_5.v: {file_type: verilogSource}
+
+  defs_t11_60_75:
+    files:
+      - syn/nano20k_t11_60_75.v: {file_type: verilogSource}
+
+  defs_t11_63:
+    files:
+      - syn/nano20k_t11_63.v: {file_type: verilogSource}
+
+  defs_t11_67_5:
+    files:
+      - syn/nano20k_t11_67_5.v: {file_type: verilogSource}
+
+  defs_t11_72:
+    files:
+      - syn/nano20k_t11_72.v: {file_type: verilogSource}
+
+  defs_f11_40_5:
+    files:
+      - syn/nano20k_f11_40_5.v: {file_type: verilogSource}
+
+  defs_f11_49_5:
+    files:
+      - syn/nano20k_f11_49_5.v: {file_type: verilogSource}
+
+  defs_f11_54:
+    files:
+      - syn/nano20k_f11_54.v: {file_type: verilogSource}
+
+  defs_f11_60_75:
+    files:
+      - syn/nano20k_f11_60_75.v: {file_type: verilogSource}
+
+  defs_f11_63:
+    files:
+      - syn/nano20k_f11_63.v: {file_type: verilogSource}
+
+  defs_f11_67_5:
+    files:
+      - syn/nano20k_f11_67_5.v: {file_type: verilogSource}
+
+  defs_f11_72:
+    files:
+      - syn/nano20k_f11_72.v: {file_type: verilogSource}
+
+  defs_f11_75_6:
+    files:
+      - syn/nano20k_f11_75_6.v: {file_type: verilogSource}
+
+  defs_f11_81:
+    files:
+      - syn/nano20k_f11_81.v: {file_type: verilogSource}
+
+  defs_f11_85_5:
+    files:
+      - syn/nano20k_f11_85_5.v: {file_type: verilogSource}
+
+  defs_am4_40_5:
+    files:
+      - syn/nano20k_am4_40_5.v: {file_type: verilogSource}
+
+  defs_am4_49_5:
+    files:
+      - syn/nano20k_am4_49_5.v: {file_type: verilogSource}
+
+  defs_am4_54:
+    files:
+      - syn/nano20k_am4_54.v: {file_type: verilogSource}
+
+  defs_am4_58_5:
+    files:
+      - syn/nano20k_am4_58_5.v: {file_type: verilogSource}
+
+  defs_am4_60_75:
+    files:
+      - syn/nano20k_am4_60_75.v: {file_type: verilogSource}
+
+  defs_am4_63:
+    files:
+      - syn/nano20k_am4_63.v: {file_type: verilogSource}
+
+  defs_am4_67_5:
+    files:
+      - syn/nano20k_am4_67_5.v: {file_type: verilogSource}
+
+  defs_am4_72:
+    files:
+      - syn/nano20k_am4_72.v: {file_type: verilogSource}
+
+  defs_vm1_dbg_49_5:
+    files:
+      - syn/nano20k_vm1_dbg_49_5.v: {file_type: verilogSource}
+
+  defs_vm1_dbg_54:
+    files:
+      - syn/nano20k_vm1_dbg_54.v: {file_type: verilogSource}
+
+  defs_vm1_dbg_58_5:
+    files:
+      - syn/nano20k_vm1_dbg_58_5.v: {file_type: verilogSource}
+
+  defs_vm1_dbg_60_75:
+    files:
+      - syn/nano20k_vm1_dbg_60_75.v: {file_type: verilogSource}
+
+  defs_vm1_dbg_63:
+    files:
+      - syn/nano20k_vm1_dbg_63.v: {file_type: verilogSource}
+
+  defs_vm1_dbg_67_5:
+    files:
+      - syn/nano20k_vm1_dbg_67_5.v: {file_type: verilogSource}
+
+  defs_vm1_dbg_72:
+    files:
+      - syn/nano20k_vm1_dbg_72.v: {file_type: verilogSource}
+
+  defs_vm2_dbg_49_5:
+    files:
+      - syn/nano20k_vm2_dbg_49_5.v: {file_type: verilogSource}
+
+  defs_vm2_dbg_54:
+    files:
+      - syn/nano20k_vm2_dbg_54.v: {file_type: verilogSource}
+
+  defs_vm2_dbg_58_5:
+    files:
+      - syn/nano20k_vm2_dbg_58_5.v: {file_type: verilogSource}
+
+  defs_vm2_dbg_60_75:
+    files:
+      - syn/nano20k_vm2_dbg_60_75.v: {file_type: verilogSource}
+
+  defs_vm2_dbg_63:
+    files:
+      - syn/nano20k_vm2_dbg_63.v: {file_type: verilogSource}
+
+  defs_vm2_dbg_67_5:
+    files:
+      - syn/nano20k_vm2_dbg_67_5.v: {file_type: verilogSource}
+
+  defs_vm3_dbg_49_5:
+    files:
+      - syn/nano20k_vm3_dbg_49_5.v: {file_type: verilogSource}
+
+  defs_vm3_dbg_54:
+    files:
+      - syn/nano20k_vm3_dbg_54.v: {file_type: verilogSource}
+
+  defs_vm3_dbg_58_5:
+    files:
+      - syn/nano20k_vm3_dbg_58_5.v: {file_type: verilogSource}
+
+  defs_vm3_dbg_60_75:
+    files:
+      - syn/nano20k_vm3_dbg_60_75.v: {file_type: verilogSource}
+
+  defs_lsi_dbg_49_5:
+    files:
+      - syn/nano20k_lsi_dbg_49_5.v: {file_type: verilogSource}
+
+  defs_lsi_dbg_54:
+    files:
+      - syn/nano20k_lsi_dbg_54.v: {file_type: verilogSource}
+
+  defs_lsi_dbg_58_5:
+    files:
+      - syn/nano20k_lsi_dbg_58_5.v: {file_type: verilogSource}
+
+  defs_lsi_dbg_60_75:
+    files:
+      - syn/nano20k_lsi_dbg_60_75.v: {file_type: verilogSource}
+
+  defs_lsi_dbg_63:
+    files:
+      - syn/nano20k_lsi_dbg_63.v: {file_type: verilogSource}
+
+  defs_lsi_dbg_67_5:
+    files:
+      - syn/nano20k_lsi_dbg_67_5.v: {file_type: verilogSource}
+
+  defs_t11_dbg_49_5:
+    files:
+      - syn/nano20k_t11_dbg_49_5.v: {file_type: verilogSource}
+
+  defs_t11_dbg_54:
+    files:
+      - syn/nano20k_t11_dbg_54.v: {file_type: verilogSource}
+
+  defs_t11_dbg_58_5:
+    files:
+      - syn/nano20k_t11_dbg_58_5.v: {file_type: verilogSource}
+
+  defs_t11_dbg_60_75:
+    files:
+      - syn/nano20k_t11_dbg_60_75.v: {file_type: verilogSource}
+
+  defs_t11_dbg_63:
+    files:
+      - syn/nano20k_t11_dbg_63.v: {file_type: verilogSource}
+
+  defs_t11_dbg_67_5:
+    files:
+      - syn/nano20k_t11_dbg_67_5.v: {file_type: verilogSource}
+
+  defs_f11_dbg_49_5:
+    files:
+      - syn/nano20k_f11_dbg_49_5.v: {file_type: verilogSource}
+
+  defs_f11_dbg_54:
+    files:
+      - syn/nano20k_f11_dbg_54.v: {file_type: verilogSource}
+
+  defs_f11_dbg_58_5:
+    files:
+      - syn/nano20k_f11_dbg_58_5.v: {file_type: verilogSource}
+
+  defs_f11_dbg_60_75:
+    files:
+      - syn/nano20k_f11_dbg_60_75.v: {file_type: verilogSource}
+
+  defs_f11_dbg_63:
+    files:
+      - syn/nano20k_f11_dbg_63.v: {file_type: verilogSource}
+
+  defs_f11_dbg_67_5:
+    files:
+      - syn/nano20k_f11_dbg_67_5.v: {file_type: verilogSource}
+
+  defs_f11_dbg_72:
+    files:
+      - syn/nano20k_f11_dbg_72.v: {file_type: verilogSource}
+
+  defs_am4_dbg_49_5:
+    files:
+      - syn/nano20k_am4_dbg_49_5.v: {file_type: verilogSource}
+
+  defs_am4_dbg_54:
+    files:
+      - syn/nano20k_am4_dbg_54.v: {file_type: verilogSource}
+
+  defs_am4_dbg_58_5:
+    files:
+      - syn/nano20k_am4_dbg_58_5.v: {file_type: verilogSource}
+
+  defs_am4_dbg_60_75:
+    files:
+      - syn/nano20k_am4_dbg_60_75.v: {file_type: verilogSource}
+
+  defs_am4_dbg_63:
+    files:
+      - syn/nano20k_am4_dbg_63.v: {file_type: verilogSource}
+
+  defs_am4_dbg_67_5:
+    files:
+      - syn/nano20k_am4_dbg_67_5.v: {file_type: verilogSource}
+
+  # cpus filesets end
+  constraints:
+    files:
+      - syn/nano20k.cst: {file_type: CST}
+      - syn/nano20k.sdc: {file_type: SDC}
+
+targets:
+  default: &default
+    filesets: [rtl, constraints]
+    default_tool: icarus     # only so that FuseSoC writes the EDAM file and the sources, see gw_project.py
+    toplevel: nano20k
+
+  # Board test (2026-12-19): link test 9/9 with --chunk 32 (a build before the key fix of nano20k_top.v: Fmax 54.2 MHz, S1 was wired to the
+  # halt key). The same target with the keys fixed and place_option 1, route_option 2 builds with Fmax 54.3 MHz (+0.3 MHz, not run on the board).
+  vm2_mux_54:
+    <<: *default
+    description: VM2 SoC at 54 MHz, console and panel over the USB UART
+    filesets: [defs_vm2_54, rtl, constraints]
+    flags: {cpu_vm2: true, image_vm2: true}
+
+  # Clock ladder of the vm2 (Gowin 1.9.8, place_option 1, route_option 2: gw_project.py): Fmax of the system clock reported by the timing
+  # analysis, per target: 49.5 -> 56.8 (ok), 58.5 -> 58.5 (zero margin), 59.4 -> 59.5, 60.75 -> 68.4 (ok, board test 9/9), 63 -> 55.4,
+  # 67.5 -> 54.0, 72 -> 59.8, 75.6 -> 52.2, 81 -> 70.7, 85.5 -> 57.5, 90 -> 58.1 (the fitter is noisy: a higher target can do better).
+  # The limit are the half-cycle paths of the vm2 (data delay about 8 ns). Best: vm2_mux_60_75.
+  # ladder targets begin
+  vm2_mux_49_5:
+    <<: *default
+    description: VM2 SoC at 49.5 MHz, console and panel over the USB UART
+    filesets: [defs_vm2_49_5, rtl, constraints]
+    flags: {cpu_vm2: true, image_vm2: true}
+
+  vm2_mux_58_5:
+    <<: *default
+    description: VM2 SoC at 58.5 MHz, console and panel over the USB UART
+    filesets: [defs_vm2_58_5, rtl, constraints]
+    flags: {cpu_vm2: true, image_vm2: true}
+
+  vm2_mux_59_4:
+    <<: *default
+    description: VM2 SoC at 59.4 MHz, console and panel over the USB UART
+    filesets: [defs_vm2_59_4, rtl, constraints]
+    flags: {cpu_vm2: true, image_vm2: true}
+
+  vm2_mux_60_75:
+    <<: *default
+    description: VM2 SoC at 60.75 MHz, console and panel over the USB UART
+    filesets: [defs_vm2_60_75, rtl, constraints]
+    flags: {cpu_vm2: true, image_vm2: true}
+
+  vm2_mux_63:
+    <<: *default
+    description: VM2 SoC at 63 MHz, console and panel over the USB UART
+    filesets: [defs_vm2_63, rtl, constraints]
+    flags: {cpu_vm2: true, image_vm2: true}
+
+  vm2_mux_67_5:
+    <<: *default
+    description: VM2 SoC at 67.5 MHz, console and panel over the USB UART
+    filesets: [defs_vm2_67_5, rtl, constraints]
+    flags: {cpu_vm2: true, image_vm2: true}
+
+  vm2_mux_72:
+    <<: *default
+    description: VM2 SoC at 72 MHz, console and panel over the USB UART
+    filesets: [defs_vm2_72, rtl, constraints]
+    flags: {cpu_vm2: true, image_vm2: true}
+
+  vm2_mux_75_6:
+    <<: *default
+    description: VM2 SoC at 75.6 MHz, console and panel over the USB UART
+    filesets: [defs_vm2_75_6, rtl, constraints]
+    flags: {cpu_vm2: true, image_vm2: true}
+
+  vm2_mux_81:
+    <<: *default
+    description: VM2 SoC at 81 MHz, console and panel over the USB UART
+    filesets: [defs_vm2_81, rtl, constraints]
+    flags: {cpu_vm2: true, image_vm2: true}
+
+  vm2_mux_85_5:
+    <<: *default
+    description: VM2 SoC at 85.5 MHz, console and panel over the USB UART
+    filesets: [defs_vm2_85_5, rtl, constraints]
+    flags: {cpu_vm2: true, image_vm2: true}
+
+  vm2_mux_90:
+    <<: *default
+    description: VM2 SoC at 90 MHz, console and panel over the USB UART
+    filesets: [defs_vm2_90, rtl, constraints]
+    flags: {cpu_vm2: true, image_vm2: true}
+
+  # ladder targets end
+
+  # cpus targets begin
+  vm1_mux_40_5:
+    <<: *default
+    description: VM1 SoC at 40.5 MHz, console and panel over the USB UART
+    filesets: [defs_vm1_40_5, rtl, constraints]
+    flags: {cpu_vm1: true, image_vm1: true}
+
+  vm1_mux_49_5:
+    <<: *default
+    description: VM1 SoC at 49.5 MHz, console and panel over the USB UART
+    filesets: [defs_vm1_49_5, rtl, constraints]
+    flags: {cpu_vm1: true, image_vm1: true}
+
+  vm1_mux_54:
+    <<: *default
+    description: VM1 SoC at 54 MHz, console and panel over the USB UART
+    filesets: [defs_vm1_54, rtl, constraints]
+    flags: {cpu_vm1: true, image_vm1: true}
+
+  vm1_mux_63:
+    <<: *default
+    description: VM1 SoC at 63 MHz, console and panel over the USB UART
+    filesets: [defs_vm1_63, rtl, constraints]
+    flags: {cpu_vm1: true, image_vm1: true}
+
+  vm1_mux_67_5:
+    <<: *default
+    description: VM1 SoC at 67.5 MHz, console and panel over the USB UART
+    filesets: [defs_vm1_67_5, rtl, constraints]
+    flags: {cpu_vm1: true, image_vm1: true}
+
+  vm1_mux_72:
+    <<: *default
+    description: VM1 SoC at 72 MHz, console and panel over the USB UART
+    filesets: [defs_vm1_72, rtl, constraints]
+    flags: {cpu_vm1: true, image_vm1: true}
+
+  vm1_mux_75_6:
+    <<: *default
+    description: VM1 SoC at 75.6 MHz, console and panel over the USB UART
+    filesets: [defs_vm1_75_6, rtl, constraints]
+    flags: {cpu_vm1: true, image_vm1: true}
+
+  vm1_mux_81:
+    <<: *default
+    description: VM1 SoC at 81 MHz, console and panel over the USB UART
+    filesets: [defs_vm1_81, rtl, constraints]
+    flags: {cpu_vm1: true, image_vm1: true}
+
+  vm1_mux_85_5:
+    <<: *default
+    description: VM1 SoC at 85.5 MHz, console and panel over the USB UART
+    filesets: [defs_vm1_85_5, rtl, constraints]
+    flags: {cpu_vm1: true, image_vm1: true}
+
+  vm1_mux_90:
+    <<: *default
+    description: VM1 SoC at 90 MHz, console and panel over the USB UART
+    filesets: [defs_vm1_90, rtl, constraints]
+    flags: {cpu_vm1: true, image_vm1: true}
+
+  vm1_mux_94_5:
+    <<: *default
+    description: VM1 SoC at 94.5 MHz, console and panel over the USB UART
+    filesets: [defs_vm1_94_5, rtl, constraints]
+    flags: {cpu_vm1: true, image_vm1: true}
+
+  vm1_mux_99:
+    <<: *default
+    description: VM1 SoC at 99 MHz, console and panel over the USB UART
+    filesets: [defs_vm1_99, rtl, constraints]
+    flags: {cpu_vm1: true, image_vm1: true}
+
+  vm3_mux_40_5:
+    <<: *default
+    description: VM3 SoC at 40.5 MHz, console and panel over the USB UART
+    filesets: [defs_vm3_40_5, rtl, constraints]
+    flags: {cpu_vm3: true, image_vm3: true}
+
+  vm3_mux_49_5:
+    <<: *default
+    description: VM3 SoC at 49.5 MHz, console and panel over the USB UART
+    filesets: [defs_vm3_49_5, rtl, constraints]
+    flags: {cpu_vm3: true, image_vm3: true}
+
+  vm3_mux_54:
+    <<: *default
+    description: VM3 SoC at 54 MHz, console and panel over the USB UART
+    filesets: [defs_vm3_54, rtl, constraints]
+    flags: {cpu_vm3: true, image_vm3: true}
+
+  vm3_mux_58_5:
+    <<: *default
+    description: VM3 SoC at 58.5 MHz, console and panel over the USB UART
+    filesets: [defs_vm3_58_5, rtl, constraints]
+    flags: {cpu_vm3: true, image_vm3: true}
+
+  vm3_mux_60_75:
+    <<: *default
+    description: VM3 SoC at 60.75 MHz, console and panel over the USB UART
+    filesets: [defs_vm3_60_75, rtl, constraints]
+    flags: {cpu_vm3: true, image_vm3: true}
+
+  vm3_mux_63:
+    <<: *default
+    description: VM3 SoC at 63 MHz, console and panel over the USB UART
+    filesets: [defs_vm3_63, rtl, constraints]
+    flags: {cpu_vm3: true, image_vm3: true}
+
+  lsi_mux_40_5:
+    <<: *default
+    description: LSI SoC at 40.5 MHz, console and panel over the USB UART
+    filesets: [defs_lsi_40_5, rtl, constraints]
+    flags: {cpu_lsi: true, image_lsi: true}
+
+  lsi_mux_49_5:
+    <<: *default
+    description: LSI SoC at 49.5 MHz, console and panel over the USB UART
+    filesets: [defs_lsi_49_5, rtl, constraints]
+    flags: {cpu_lsi: true, image_lsi: true}
+
+  lsi_mux_54:
+    <<: *default
+    description: LSI SoC at 54 MHz, console and panel over the USB UART
+    filesets: [defs_lsi_54, rtl, constraints]
+    flags: {cpu_lsi: true, image_lsi: true}
+
+  lsi_mux_58_5:
+    <<: *default
+    description: LSI SoC at 58.5 MHz, console and panel over the USB UART
+    filesets: [defs_lsi_58_5, rtl, constraints]
+    flags: {cpu_lsi: true, image_lsi: true}
+
+  lsi_mux_60_75:
+    <<: *default
+    description: LSI SoC at 60.75 MHz, console and panel over the USB UART
+    filesets: [defs_lsi_60_75, rtl, constraints]
+    flags: {cpu_lsi: true, image_lsi: true}
+
+  lsi_mux_63:
+    <<: *default
+    description: LSI SoC at 63 MHz, console and panel over the USB UART
+    filesets: [defs_lsi_63, rtl, constraints]
+    flags: {cpu_lsi: true, image_lsi: true}
+
+  lsi_mux_67_5:
+    <<: *default
+    description: LSI SoC at 67.5 MHz, console and panel over the USB UART
+    filesets: [defs_lsi_67_5, rtl, constraints]
+    flags: {cpu_lsi: true, image_lsi: true}
+
+  lsi_mux_72:
+    <<: *default
+    description: LSI SoC at 72 MHz, console and panel over the USB UART
+    filesets: [defs_lsi_72, rtl, constraints]
+    flags: {cpu_lsi: true, image_lsi: true}
+
+  lsi_mux_75_6:
+    <<: *default
+    description: LSI SoC at 75.6 MHz, console and panel over the USB UART
+    filesets: [defs_lsi_75_6, rtl, constraints]
+    flags: {cpu_lsi: true, image_lsi: true}
+
+  lsi_mux_81:
+    <<: *default
+    description: LSI SoC at 81 MHz, console and panel over the USB UART
+    filesets: [defs_lsi_81, rtl, constraints]
+    flags: {cpu_lsi: true, image_lsi: true}
+
+  t11_mux_40_5:
+    <<: *default
+    description: T11 SoC at 40.5 MHz, console and panel over the USB UART
+    filesets: [defs_t11_40_5, rtl, constraints]
+    flags: {cpu_t11: true, image_t11: true}
+
+  t11_mux_49_5:
+    <<: *default
+    description: T11 SoC at 49.5 MHz, console and panel over the USB UART
+    filesets: [defs_t11_49_5, rtl, constraints]
+    flags: {cpu_t11: true, image_t11: true}
+
+  t11_mux_54:
+    <<: *default
+    description: T11 SoC at 54 MHz, console and panel over the USB UART
+    filesets: [defs_t11_54, rtl, constraints]
+    flags: {cpu_t11: true, image_t11: true}
+
+  t11_mux_58_5:
+    <<: *default
+    description: T11 SoC at 58.5 MHz, console and panel over the USB UART
+    filesets: [defs_t11_58_5, rtl, constraints]
+    flags: {cpu_t11: true, image_t11: true}
+
+  t11_mux_60_75:
+    <<: *default
+    description: T11 SoC at 60.75 MHz, console and panel over the USB UART
+    filesets: [defs_t11_60_75, rtl, constraints]
+    flags: {cpu_t11: true, image_t11: true}
+
+  t11_mux_63:
+    <<: *default
+    description: T11 SoC at 63 MHz, console and panel over the USB UART
+    filesets: [defs_t11_63, rtl, constraints]
+    flags: {cpu_t11: true, image_t11: true}
+
+  t11_mux_67_5:
+    <<: *default
+    description: T11 SoC at 67.5 MHz, console and panel over the USB UART
+    filesets: [defs_t11_67_5, rtl, constraints]
+    flags: {cpu_t11: true, image_t11: true}
+
+  t11_mux_72:
+    <<: *default
+    description: T11 SoC at 72 MHz, console and panel over the USB UART
+    filesets: [defs_t11_72, rtl, constraints]
+    flags: {cpu_t11: true, image_t11: true}
+
+  f11_mux_40_5:
+    <<: *default
+    description: F11 SoC at 40.5 MHz, console and panel over the USB UART
+    filesets: [defs_f11_40_5, rtl, constraints]
+    flags: {cpu_f11: true, image_f11: true}
+
+  f11_mux_49_5:
+    <<: *default
+    description: F11 SoC at 49.5 MHz, console and panel over the USB UART
+    filesets: [defs_f11_49_5, rtl, constraints]
+    flags: {cpu_f11: true, image_f11: true}
+
+  f11_mux_54:
+    <<: *default
+    description: F11 SoC at 54 MHz, console and panel over the USB UART
+    filesets: [defs_f11_54, rtl, constraints]
+    flags: {cpu_f11: true, image_f11: true}
+
+  f11_mux_60_75:
+    <<: *default
+    description: F11 SoC at 60.75 MHz, console and panel over the USB UART
+    filesets: [defs_f11_60_75, rtl, constraints]
+    flags: {cpu_f11: true, image_f11: true}
+
+  f11_mux_63:
+    <<: *default
+    description: F11 SoC at 63 MHz, console and panel over the USB UART
+    filesets: [defs_f11_63, rtl, constraints]
+    flags: {cpu_f11: true, image_f11: true}
+
+  f11_mux_67_5:
+    <<: *default
+    description: F11 SoC at 67.5 MHz, console and panel over the USB UART
+    filesets: [defs_f11_67_5, rtl, constraints]
+    flags: {cpu_f11: true, image_f11: true}
+
+  f11_mux_72:
+    <<: *default
+    description: F11 SoC at 72 MHz, console and panel over the USB UART
+    filesets: [defs_f11_72, rtl, constraints]
+    flags: {cpu_f11: true, image_f11: true}
+
+  f11_mux_75_6:
+    <<: *default
+    description: F11 SoC at 75.6 MHz, console and panel over the USB UART
+    filesets: [defs_f11_75_6, rtl, constraints]
+    flags: {cpu_f11: true, image_f11: true}
+
+  f11_mux_81:
+    <<: *default
+    description: F11 SoC at 81 MHz, console and panel over the USB UART
+    filesets: [defs_f11_81, rtl, constraints]
+    flags: {cpu_f11: true, image_f11: true}
+
+  f11_mux_85_5:
+    <<: *default
+    description: F11 SoC at 85.5 MHz, console and panel over the USB UART
+    filesets: [defs_f11_85_5, rtl, constraints]
+    flags: {cpu_f11: true, image_f11: true}
+
+  am4_mux_40_5:
+    <<: *default
+    description: AM4 SoC at 40.5 MHz, console and panel over the USB UART
+    filesets: [defs_am4_40_5, rtl, constraints]
+    flags: {cpu_am4: true, image_am4: true}
+
+  am4_mux_49_5:
+    <<: *default
+    description: AM4 SoC at 49.5 MHz, console and panel over the USB UART
+    filesets: [defs_am4_49_5, rtl, constraints]
+    flags: {cpu_am4: true, image_am4: true}
+
+  am4_mux_54:
+    <<: *default
+    description: AM4 SoC at 54 MHz, console and panel over the USB UART
+    filesets: [defs_am4_54, rtl, constraints]
+    flags: {cpu_am4: true, image_am4: true}
+
+  am4_mux_58_5:
+    <<: *default
+    description: AM4 SoC at 58.5 MHz, console and panel over the USB UART
+    filesets: [defs_am4_58_5, rtl, constraints]
+    flags: {cpu_am4: true, image_am4: true}
+
+  am4_mux_60_75:
+    <<: *default
+    description: AM4 SoC at 60.75 MHz, console and panel over the USB UART
+    filesets: [defs_am4_60_75, rtl, constraints]
+    flags: {cpu_am4: true, image_am4: true}
+
+  am4_mux_63:
+    <<: *default
+    description: AM4 SoC at 63 MHz, console and panel over the USB UART
+    filesets: [defs_am4_63, rtl, constraints]
+    flags: {cpu_am4: true, image_am4: true}
+
+  am4_mux_67_5:
+    <<: *default
+    description: AM4 SoC at 67.5 MHz, console and panel over the USB UART
+    filesets: [defs_am4_67_5, rtl, constraints]
+    flags: {cpu_am4: true, image_am4: true}
+
+  am4_mux_72:
+    <<: *default
+    description: AM4 SoC at 72 MHz, console and panel over the USB UART
+    filesets: [defs_am4_72, rtl, constraints]
+    flags: {cpu_am4: true, image_am4: true}
+
+  vm1_mux_dbg_49_5:
+    <<: *default
+    description: VM1 SoC at 49.5 MHz with the debug module on channel 4, console and panel over the USB UART
+    filesets: [defs_vm1_dbg_49_5, rtl, constraints]
+    flags: {cpu_vm1: true, image_dbg_demo_vm1: true}
+
+  vm1_mux_dbg_54:
+    <<: *default
+    description: VM1 SoC at 54 MHz with the debug module on channel 4, console and panel over the USB UART
+    filesets: [defs_vm1_dbg_54, rtl, constraints]
+    flags: {cpu_vm1: true, image_dbg_demo_vm1: true}
+
+  vm1_mux_dbg_58_5:
+    <<: *default
+    description: VM1 SoC at 58.5 MHz with the debug module on channel 4, console and panel over the USB UART
+    filesets: [defs_vm1_dbg_58_5, rtl, constraints]
+    flags: {cpu_vm1: true, image_dbg_demo_vm1: true}
+
+  vm1_mux_dbg_60_75:
+    <<: *default
+    description: VM1 SoC at 60.75 MHz with the debug module on channel 4, console and panel over the USB UART
+    filesets: [defs_vm1_dbg_60_75, rtl, constraints]
+    flags: {cpu_vm1: true, image_dbg_demo_vm1: true}
+
+  vm1_mux_dbg_63:
+    <<: *default
+    description: VM1 SoC at 63 MHz with the debug module on channel 4, console and panel over the USB UART
+    filesets: [defs_vm1_dbg_63, rtl, constraints]
+    flags: {cpu_vm1: true, image_dbg_demo_vm1: true}
+
+  vm1_mux_dbg_67_5:
+    <<: *default
+    description: VM1 SoC at 67.5 MHz with the debug module on channel 4, console and panel over the USB UART
+    filesets: [defs_vm1_dbg_67_5, rtl, constraints]
+    flags: {cpu_vm1: true, image_dbg_demo_vm1: true}
+
+  vm1_mux_dbg_72:
+    <<: *default
+    description: VM1 SoC at 72 MHz with the debug module on channel 4, console and panel over the USB UART
+    filesets: [defs_vm1_dbg_72, rtl, constraints]
+    flags: {cpu_vm1: true, image_dbg_demo_vm1: true}
+
+  vm2_mux_dbg_49_5:
+    <<: *default
+    description: VM2 SoC at 49.5 MHz with the debug module on channel 4, console and panel over the USB UART
+    filesets: [defs_vm2_dbg_49_5, rtl, constraints]
+    flags: {cpu_vm2: true, image_dbg_demo_vm2: true}
+
+  vm2_mux_dbg_54:
+    <<: *default
+    description: VM2 SoC at 54 MHz with the debug module on channel 4, console and panel over the USB UART
+    filesets: [defs_vm2_dbg_54, rtl, constraints]
+    flags: {cpu_vm2: true, image_dbg_demo_vm2: true}
+
+  vm2_mux_dbg_58_5:
+    <<: *default
+    description: VM2 SoC at 58.5 MHz with the debug module on channel 4, console and panel over the USB UART
+    filesets: [defs_vm2_dbg_58_5, rtl, constraints]
+    flags: {cpu_vm2: true, image_dbg_demo_vm2: true}
+
+  vm2_mux_dbg_60_75:
+    <<: *default
+    description: VM2 SoC at 60.75 MHz with the debug module on channel 4, console and panel over the USB UART
+    filesets: [defs_vm2_dbg_60_75, rtl, constraints]
+    flags: {cpu_vm2: true, image_dbg_demo_vm2: true}
+
+  vm2_mux_dbg_63:
+    <<: *default
+    description: VM2 SoC at 63 MHz with the debug module on channel 4, console and panel over the USB UART
+    filesets: [defs_vm2_dbg_63, rtl, constraints]
+    flags: {cpu_vm2: true, image_dbg_demo_vm2: true}
+
+  vm2_mux_dbg_67_5:
+    <<: *default
+    description: VM2 SoC at 67.5 MHz with the debug module on channel 4, console and panel over the USB UART
+    filesets: [defs_vm2_dbg_67_5, rtl, constraints]
+    flags: {cpu_vm2: true, image_dbg_demo_vm2: true}
+
+  vm3_mux_dbg_49_5:
+    <<: *default
+    description: VM3 SoC at 49.5 MHz with the debug module on channel 4, console and panel over the USB UART
+    filesets: [defs_vm3_dbg_49_5, rtl, constraints]
+    flags: {cpu_vm3: true, image_dbg_demo_vm3: true}
+
+  vm3_mux_dbg_54:
+    <<: *default
+    description: VM3 SoC at 54 MHz with the debug module on channel 4, console and panel over the USB UART
+    filesets: [defs_vm3_dbg_54, rtl, constraints]
+    flags: {cpu_vm3: true, image_dbg_demo_vm3: true}
+
+  vm3_mux_dbg_58_5:
+    <<: *default
+    description: VM3 SoC at 58.5 MHz with the debug module on channel 4, console and panel over the USB UART
+    filesets: [defs_vm3_dbg_58_5, rtl, constraints]
+    flags: {cpu_vm3: true, image_dbg_demo_vm3: true}
+
+  vm3_mux_dbg_60_75:
+    <<: *default
+    description: VM3 SoC at 60.75 MHz with the debug module on channel 4, console and panel over the USB UART
+    filesets: [defs_vm3_dbg_60_75, rtl, constraints]
+    flags: {cpu_vm3: true, image_dbg_demo_vm3: true}
+
+  lsi_mux_dbg_49_5:
+    <<: *default
+    description: LSI SoC at 49.5 MHz with the debug module on channel 4, console and panel over the USB UART
+    filesets: [defs_lsi_dbg_49_5, rtl, constraints]
+    flags: {cpu_lsi: true, image_dbg_demo_vm3: true}
+
+  lsi_mux_dbg_54:
+    <<: *default
+    description: LSI SoC at 54 MHz with the debug module on channel 4, console and panel over the USB UART
+    filesets: [defs_lsi_dbg_54, rtl, constraints]
+    flags: {cpu_lsi: true, image_dbg_demo_vm3: true}
+
+  lsi_mux_dbg_58_5:
+    <<: *default
+    description: LSI SoC at 58.5 MHz with the debug module on channel 4, console and panel over the USB UART
+    filesets: [defs_lsi_dbg_58_5, rtl, constraints]
+    flags: {cpu_lsi: true, image_dbg_demo_vm3: true}
+
+  lsi_mux_dbg_60_75:
+    <<: *default
+    description: LSI SoC at 60.75 MHz with the debug module on channel 4, console and panel over the USB UART
+    filesets: [defs_lsi_dbg_60_75, rtl, constraints]
+    flags: {cpu_lsi: true, image_dbg_demo_vm3: true}
+
+  lsi_mux_dbg_63:
+    <<: *default
+    description: LSI SoC at 63 MHz with the debug module on channel 4, console and panel over the USB UART
+    filesets: [defs_lsi_dbg_63, rtl, constraints]
+    flags: {cpu_lsi: true, image_dbg_demo_vm3: true}
+
+  lsi_mux_dbg_67_5:
+    <<: *default
+    description: LSI SoC at 67.5 MHz with the debug module on channel 4, console and panel over the USB UART
+    filesets: [defs_lsi_dbg_67_5, rtl, constraints]
+    flags: {cpu_lsi: true, image_dbg_demo_vm3: true}
+
+  t11_mux_dbg_49_5:
+    <<: *default
+    description: T11 SoC at 49.5 MHz with the debug module on channel 4, console and panel over the USB UART
+    filesets: [defs_t11_dbg_49_5, rtl, constraints]
+    flags: {cpu_t11: true, image_dbg_demo_t11: true}
+
+  t11_mux_dbg_54:
+    <<: *default
+    description: T11 SoC at 54 MHz with the debug module on channel 4, console and panel over the USB UART
+    filesets: [defs_t11_dbg_54, rtl, constraints]
+    flags: {cpu_t11: true, image_dbg_demo_t11: true}
+
+  t11_mux_dbg_58_5:
+    <<: *default
+    description: T11 SoC at 58.5 MHz with the debug module on channel 4, console and panel over the USB UART
+    filesets: [defs_t11_dbg_58_5, rtl, constraints]
+    flags: {cpu_t11: true, image_dbg_demo_t11: true}
+
+  t11_mux_dbg_60_75:
+    <<: *default
+    description: T11 SoC at 60.75 MHz with the debug module on channel 4, console and panel over the USB UART
+    filesets: [defs_t11_dbg_60_75, rtl, constraints]
+    flags: {cpu_t11: true, image_dbg_demo_t11: true}
+
+  t11_mux_dbg_63:
+    <<: *default
+    description: T11 SoC at 63 MHz with the debug module on channel 4, console and panel over the USB UART
+    filesets: [defs_t11_dbg_63, rtl, constraints]
+    flags: {cpu_t11: true, image_dbg_demo_t11: true}
+
+  t11_mux_dbg_67_5:
+    <<: *default
+    description: T11 SoC at 67.5 MHz with the debug module on channel 4, console and panel over the USB UART
+    filesets: [defs_t11_dbg_67_5, rtl, constraints]
+    flags: {cpu_t11: true, image_dbg_demo_t11: true}
+
+  f11_mux_dbg_49_5:
+    <<: *default
+    description: F11 SoC at 49.5 MHz with the debug module on channel 4, console and panel over the USB UART
+    filesets: [defs_f11_dbg_49_5, rtl, constraints]
+    flags: {cpu_f11: true, image_dbg_demo_vm3: true}
+
+  f11_mux_dbg_54:
+    <<: *default
+    description: F11 SoC at 54 MHz with the debug module on channel 4, console and panel over the USB UART
+    filesets: [defs_f11_dbg_54, rtl, constraints]
+    flags: {cpu_f11: true, image_dbg_demo_vm3: true}
+
+  f11_mux_dbg_58_5:
+    <<: *default
+    description: F11 SoC at 58.5 MHz with the debug module on channel 4, console and panel over the USB UART
+    filesets: [defs_f11_dbg_58_5, rtl, constraints]
+    flags: {cpu_f11: true, image_dbg_demo_vm3: true}
+
+  f11_mux_dbg_60_75:
+    <<: *default
+    description: F11 SoC at 60.75 MHz with the debug module on channel 4, console and panel over the USB UART
+    filesets: [defs_f11_dbg_60_75, rtl, constraints]
+    flags: {cpu_f11: true, image_dbg_demo_vm3: true}
+
+  f11_mux_dbg_63:
+    <<: *default
+    description: F11 SoC at 63 MHz with the debug module on channel 4, console and panel over the USB UART
+    filesets: [defs_f11_dbg_63, rtl, constraints]
+    flags: {cpu_f11: true, image_dbg_demo_vm3: true}
+
+  f11_mux_dbg_67_5:
+    <<: *default
+    description: F11 SoC at 67.5 MHz with the debug module on channel 4, console and panel over the USB UART
+    filesets: [defs_f11_dbg_67_5, rtl, constraints]
+    flags: {cpu_f11: true, image_dbg_demo_vm3: true}
+
+  f11_mux_dbg_72:
+    <<: *default
+    description: F11 SoC at 72 MHz with the debug module on channel 4, console and panel over the USB UART
+    filesets: [defs_f11_dbg_72, rtl, constraints]
+    flags: {cpu_f11: true, image_dbg_demo_vm3: true}
+
+  am4_mux_dbg_49_5:
+    <<: *default
+    description: AM4 SoC at 49.5 MHz with the debug module on channel 4, console and panel over the USB UART
+    filesets: [defs_am4_dbg_49_5, rtl, constraints]
+    flags: {cpu_am4: true, image_dbg_demo_vm3: true}
+
+  am4_mux_dbg_54:
+    <<: *default
+    description: AM4 SoC at 54 MHz with the debug module on channel 4, console and panel over the USB UART
+    filesets: [defs_am4_dbg_54, rtl, constraints]
+    flags: {cpu_am4: true, image_dbg_demo_vm3: true}
+
+  am4_mux_dbg_58_5:
+    <<: *default
+    description: AM4 SoC at 58.5 MHz with the debug module on channel 4, console and panel over the USB UART
+    filesets: [defs_am4_dbg_58_5, rtl, constraints]
+    flags: {cpu_am4: true, image_dbg_demo_vm3: true}
+
+  am4_mux_dbg_60_75:
+    <<: *default
+    description: AM4 SoC at 60.75 MHz with the debug module on channel 4, console and panel over the USB UART
+    filesets: [defs_am4_dbg_60_75, rtl, constraints]
+    flags: {cpu_am4: true, image_dbg_demo_vm3: true}
+
+  am4_mux_dbg_63:
+    <<: *default
+    description: AM4 SoC at 63 MHz with the debug module on channel 4, console and panel over the USB UART
+    filesets: [defs_am4_dbg_63, rtl, constraints]
+    flags: {cpu_am4: true, image_dbg_demo_vm3: true}
+
+  am4_mux_dbg_67_5:
+    <<: *default
+    description: AM4 SoC at 67.5 MHz with the debug module on channel 4, console and panel over the USB UART
+    filesets: [defs_am4_dbg_67_5, rtl, constraints]
+    flags: {cpu_am4: true, image_dbg_demo_vm3: true}
+
+  # cpus targets end

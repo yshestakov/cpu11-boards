@@ -26,6 +26,8 @@ modules `wbc_mem` / `wbc_mem_32k`.
     lib/cpu_adapt/              per-CPU adapters (flag cpu_<name>)
     lib/soc/                    generic SoC (wb_soc)
     boards/qa7/                 QA7 board (Artix-7): top, PLL, pins, target vm2_mux (tested on the board)
+    boards/de0/                 Terasic DE0 (Cyclone III): all seven CPUs, plain and with wb_dbg (tested on the board)
+    boards/nano20k/             Sipeed Tang Nano 20K (Gowin GW2AR-18C): all seven CPUs, plain and with wb_dbg (tested on the board)
     boards/<board>/             board core, rtl/ (top, PLL, RAM), syn/ (constraints)
     sim/  tst/  docs/
 

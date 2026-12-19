@@ -7,7 +7,9 @@ Every byte of the protocol is self-contained, so a lost byte damages one nibble 
     bit 7 = 1   control byte 1 OOO AAAA
         host -> FPGA  op 0, arg 0: report everything;  op 0, arg 1: report INFO
         FPGA -> host  op 1 number of LEDs, op 2 number of keys, op 4 CPU ID, op 5 PLL ((MHz - 50) / 5),
-                      op 6 board ID
+                      op 6 board ID, op 7 the clock record: 0xFA, five bytes 0xF0|d (BCD digits of the clock in
+                      units of 10 kHz, most significant first), 0xFB. A record with another number of digits is
+                      dropped. Op 5 is rounded down to 5 MHz and absent below 50 MHz; the record is exact.
 
 The host needs no per-board constants: it asks for INFO and learns the numbers of LEDs and keys.
 The module has the codec (`PanelState.feed`, `cmd_*`) and `PanelClient`, which works on any file
@@ -18,8 +20,8 @@ import select
 import time
 
 CPU_NAMES = {1: "vm1", 2: "vm2", 3: "vm3", 4: "lsi", 5: "t11", 6: "f11", 7: "am4"}
-BOARD_NAMES = {1: "qa7", 2: "de0"}
-OP_COUNT_LED, OP_COUNT_KEY, OP_DISPLAY, OP_CPU, OP_PLL, OP_BOARD = 1, 2, 3, 4, 5, 6
+BOARD_NAMES = {1: "qa7", 2: "de0", 3: "nano20k"}
+OP_COUNT_LED, OP_COUNT_KEY, OP_DISPLAY, OP_CPU, OP_PLL, OP_BOARD, OP_CLOCK = 1, 2, 3, 4, 5, 6, 7
 
 
 def pll_to_arg(mhz):
@@ -31,6 +33,14 @@ def pll_to_arg(mhz):
 
 def arg_to_pll(arg):
     return 50 + 5 * arg
+
+
+def clock_record(mhz):
+    """The bytes of the clock record (op 7) for a clock of `mhz` MHz, in steps of 0.01 MHz, 0 < mhz < 1000."""
+    v = int(round(mhz * 100))
+    if not 0 < v <= 99999:
+        raise ValueError("clock 0.01 .. 999.99 MHz")
+    return bytes([0xFA] + [0xF0 | int(c) for c in "%05d" % v] + [0xFB])
 
 
 def cmd_report_all():
@@ -61,6 +71,8 @@ class PanelState:
         self.n_keys = None
         self.cpu_id = None
         self.pll_arg = None
+        self.clock_10khz = None     # from the clock record (op 7), exact
+        self._rec = None            # digits of a record being received
         self.board_id = None
         self.led_nib = [None] * 4   # None - not received yet
         self.key_nib = [None] * 4
@@ -74,6 +86,19 @@ class PanelState:
             self.bytes_seen += 1
             if b & 0x80:
                 op, arg = (b >> 4) & 7, b & 0xF
+                if op == OP_CLOCK:
+                    if arg == 0xA:
+                        self._rec = []
+                    elif arg == 0xB:
+                        rec, self._rec = self._rec, None
+                        if rec is not None and len(rec) == 5:
+                            val = int("".join(str(d) for d in rec))
+                            if val != self.clock_10khz:
+                                self.clock_10khz = val
+                                events.append(("info", "clock", val))
+                    elif arg <= 9 and self._rec is not None:
+                        self._rec.append(arg)
+                    continue
                 name = {OP_COUNT_LED: "leds", OP_COUNT_KEY: "keys", OP_CPU: "cpu", OP_PLL: "pll", OP_BOARD: "board"}.get(op)
                 if name is None:
                     continue                              # reserved: ignored
@@ -113,6 +138,10 @@ class PanelState:
 
     @property
     def pll_mhz(self):
+        """System clock in MHz: exact from the clock record when there is one (a float if it is not a whole number of MHz), else the rounded value of op 5."""
+        if self.clock_10khz is not None:
+            mhz = self.clock_10khz / 100.0
+            return int(mhz) if mhz == int(mhz) else mhz
         return None if self.pll_arg is None else arg_to_pll(self.pll_arg)
 
     @staticmethod

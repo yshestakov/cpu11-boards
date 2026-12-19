@@ -5,7 +5,7 @@
  * engine. The second part is the DOM glue and runs only in a browser.
  *
  * Messages (see tools/panel_server.py):
- *   server: {"type": "state", "link", "info": {board, cpu, pll_mhz, leds, keys, memory, memory_bytes, window_bytes}, "leds": [0|1|null],
+ *   server: {"type": "state", "link", "info": {board, cpu, pll_mhz, leds, keys, memory, memory_bytes, window_bytes}, "stats": null | {hits, misses, evictions, slow, lat_max}, "leds": [0|1|null],
  *            "keys": [0|1|null], "virtual": [bool], "labels": {}}      {"type": "error", "message"}
  *   client: {"cmd": "press"|"release", "key": n, "momentary": bool}    {"cmd": "release"}  {"cmd": "refresh"}
  */
@@ -85,6 +85,15 @@ const PanelLogic = (function () {
     return {text: "connected", level: "success"};
   }
 
+  /** The line about the cache counters, null if the board does not report them: "cache: 97.0 % hits, longest access 570 ns, 0 slow". */
+  function statsLine(stats) {
+    if (!stats) return null;
+    const total = stats.hits + stats.misses;
+    const rate = total ? (100 * stats.hits / total).toFixed(1) + " %" : "-";
+    return "cache: " + rate + " hits (" + stats.hits + " of " + total + "), " + stats.evictions + " write-backs, longest access " +
+      stats.lat_max * 10 + " ns, " + stats.slow + " slow";
+  }
+
   /** 16384 -> "16 KB", 268435456 -> "256 MB" (powers of two). */
   function sizeText(bytes) {
     const units = ["B", "KB", "MB", "GB", "TB"];
@@ -107,7 +116,7 @@ const PanelLogic = (function () {
     return out;
   }
 
-  return {boardUrl, mergeLayout, displayOrder, keyView, ledView, command, linkStatus, infoBadges, sizeText};
+  return {boardUrl, mergeLayout, displayOrder, keyView, ledView, command, linkStatus, infoBadges, sizeText, statsLine};
 })();
 
 if (typeof document !== "undefined") {
@@ -124,6 +133,9 @@ if (typeof document !== "undefined") {
       const el = $("link-badge");
       el.className = "badge text-bg-" + s.level;
       el.textContent = s.text;
+      const sl = $("stats-line"), text = PanelLogic.statsLine(state && state.stats);
+      sl.textContent = text || "";
+      sl.classList.toggle("d-none", !text);
       $("info-badges").replaceChildren(...PanelLogic.infoBadges(state && state.info).map((t) => {
         const b = document.createElement("span");
         b.className = "badge text-bg-secondary me-1";

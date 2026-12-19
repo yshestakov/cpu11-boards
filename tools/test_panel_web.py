@@ -110,6 +110,13 @@ class LogicTest(unittest.TestCase):
         self.assertEqual(self.call("infoBadges", {"memory": "block RAM", "memory_bytes": 16384, "window_bytes": 16384}), ["block RAM 16 KB"])
         self.assertEqual(self.call("infoBadges", {"memory": None, "memory_bytes": None, "window_bytes": None}), [])
 
+    def test_stats_line(self):
+        self.assertIsNone(self.call("statsLine", None))
+        self.assertEqual(self.call("statsLine", {"hits": 970, "misses": 30, "evictions": 10, "slow": 2, "lat_max": 57}),
+                         "cache: 97.0 % hits (970 of 1000), 10 write-backs, longest access 570 ns, 2 slow")
+        self.assertEqual(self.call("statsLine", {"hits": 0, "misses": 0, "evictions": 0, "slow": 0, "lat_max": 0}),
+                         "cache: - hits (0 of 0), 0 write-backs, longest access 0 ns, 0 slow")
+
 
 class StaticFilesTest(unittest.TestCase):
     def test_board_files(self):

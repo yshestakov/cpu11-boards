@@ -65,6 +65,9 @@ class PanelServer:
         self.momentary = {}                # client -> keys it pressed as momentary (released when it leaves)
         self.link = False
         self.last_req = 0.0
+        self.stats_interval = 1.0          # seconds between two requests for the statistics once a record has come
+        self.stats_probes = 0              # requests sent before the first record (a bitstream without statistics never answers)
+        self.last_stats_req = 0.0
         self.pending_since = None          # time of the oldest request that has no answer yet
         self.loop = None
         self.tasks = []
@@ -85,6 +88,8 @@ class PanelServer:
             "link": self.link,
             "info": {"board": st.board_name, "cpu": st.cpu_name, "pll_mhz": st.pll_mhz, "leds": st.n_leds, "keys": st.n_keys,
                      "memory": st.mem_name, "memory_bytes": st.mem_bytes, "window_bytes": st.win_bytes},
+            "stats": st.stats,
+            "stats_text": pp.stats_text(st.stats) if st.stats else None,
             "leds": st.leds() if st.n_leds is not None else [],
             "keys": st.keys() if st.n_keys is not None else [],
             "virtual": [bool((self.virtual >> i) & 1) for i in range(n_keys)],
@@ -139,6 +144,11 @@ class PanelServer:
                 self.request(info=True)
             elif now - self.last_req >= self.refresh:
                 self.request()
+            if self.state.complete() and ((self.state.stats_seq and now - self.last_stats_req >= self.stats_interval) or
+                                          (not self.state.stats_seq and self.stats_probes < 3 and now - self.last_stats_req >= 2.0)):
+                self.last_stats_req = now                       # the first requests only find out whether there is a record at all
+                self.stats_probes += 0 if self.state.stats_seq else 1
+                self.write(pp.cmd_report_stats())
             await asyncio.sleep(0.5 if not self.state.complete() else min(0.5, self.refresh))
             if self.link and self.pending_since is not None and time.time() - self.pending_since > self.answer_timeout:
                 self.link = False

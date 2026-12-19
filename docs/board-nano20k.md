@@ -257,9 +257,25 @@ Targets `<cpu>_mux_dbg_<MHz>` from 49.5 to 72 MHz, default place and route optio
 | vm2 | `vm2_mux_dbg_54` | 54 | 57.54 | +3.54 | 6491 |
 | vm3 | `vm3_mux_dbg_54` | 54 | 54.09 | +0.09 | 7901 |
 
-The debug builds gain less than the plain ones: the vm1 reaches 67.5 MHz (85.5 plain), the lsi 63 (72), the t11 60.75 (58.5 plain: here the debug build is the higher one, by fitter luck), the f11 58.5 (75.6), the am4 58.5 (58.5), and the
+The debug builds gain less than the plain ones (the best builds pass the board test, below the ladder): the vm1 reaches 67.5 MHz (85.5 plain), the lsi 63 (72), the t11 60.75 (58.5 plain: here the debug build is the higher one, by fitter luck), the f11 58.5 (75.6), the am4 58.5 (58.5), and the
 vm2 and vm3 stay at 54 MHz, where every higher clock fails (the vm3 at 54 MHz has +0.09 MHz). The fitter is noisy in the same way (the vm1 has +12.7 MHz at 58.5 but only +0.15 at 60.75; the vm2
 fails at 58.5, 60.75, 63 and 67.5). The t11 at 60.75 MHz (+0.25) and the f11 at 58.5 MHz (+0.2) have the thinnest margins. No option sweep was made for the debug builds.
+
+**Board test of the best debug builds** (2026-12-19; `tools/board_dbg_test.py --soak` and the GDB session of "The debug module and GDB", bridge with `--channels 5`):
+
+| CPU | Build | `board_dbg_test --soak` | GDB session | Panel |
+|-----|-------|-------------------------|-------------|-------|
+| vm1 | `vm1_mux_dbg_67_5` (67.5 MHz) | 11/11, ALL OK, 0 bad | architecture pdp11, octal registers, disassembly, 3 `stepi` | system clock 65 MHz |
+| lsi | `lsi_mux_dbg_63` (63 MHz) | 11/11, ALL OK, 0 bad | the same | 60 MHz |
+| t11 | `t11_mux_dbg_60_75` (60.75 MHz) | 11/11, ALL OK, 0 bad | the same | 60 MHz |
+| f11 | `f11_mux_dbg_58_5` (58.5 MHz) | 11/11, ALL OK, 0 bad | the same | 55 MHz |
+| am4 | `am4_mux_dbg_58_5` (58.5 MHz) | 11/11, ALL OK, 0 bad | the same | 55 MHz |
+| vm2 | `vm2_mux_dbg_54` (54 MHz) | 11/11, ALL OK, 0 bad | the same | 50 MHz |
+| vm3 | `vm3_mux_dbg_54` (54 MHz) | 11/11, ALL OK, 0 bad | the same | 50 MHz |
+
+The run times of the soak are the same for every clock (the 300 Ctrl-C stops about 57 s, the 200 breakpoint stops 52 s, the 100 watchpoint stops 18 s): the link, not the CPU, sets the pace.
+The vm2 and vm3 are the 54 MHz builds of the first test, run again. The panel shows the clock rounded down in steps of 5 MHz. The GDB session with a compiled program (next section) was made with the 54 MHz builds only,
+not with these faster ones.
 
 ### GDB with a compiled program
 
@@ -300,6 +316,7 @@ The link divisor is chosen so that the FPGA is **not slower** than the host (a s
 | `vm2_mux_60_75`: link test with `--chunk 32` | 9/9; the panel reports board 3, vm2, 60 MHz, 8 LEDs, 5 keys |
 | `vm1/vm3/lsi/t11/f11/am4_mux_54`: link test with `--chunk 32` | 9/9 each; and the best builds, vm1 85.5, f11 75.6, lsi 72, t11 58.5, am4 58.5 MHz: 9/9 each (see "The other six CPUs") |
 | `<cpu>_mux_dbg_54` for the seven CPUs: `board_dbg_test.py --soak` and a GDB session | 11/11 each, 0 bad in the soak; GDB stops, shows the registers and steps (see "The debug module and GDB") |
+| the best debug builds (vm1 67.5, lsi 63, t11 60.75, f11 58.5, am4 58.5, vm2 and vm3 54 MHz): `board_dbg_test.py --soak` and a GDB session | 11/11 each, 0 bad in the soak (see "The clock ladders of the debug builds") |
 | `<cpu>_mux_dbg_54` for the seven CPUs: a C program compiled by `pdp11-aout-gcc`, `load`, `break add`, `bt`, `finish`, a watchpoint | the same output on all seven (see "GDB with a compiled program") |
 | `gw_sh` build of `vm2_mux_54`, the 11 ladder targets and the 51 targets of the other six CPUs (18 first-pass, 33 clock search) and the 14 debug targets | all build (about 45 s to 1 min each, up to 6 in parallel) |
 

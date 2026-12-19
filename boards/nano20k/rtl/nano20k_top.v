@@ -159,7 +159,7 @@ wire  [3:0] sd_dqm;
 wire [12:0] sd_a;
 wire  [1:0] sd_ba;
 wire [31:0] sd_dq_o;
-wb_sdram #(.ADDR_W(22), .WIDE(1), .WB_HZ(SYSCLK * WBPS), .MEMF("test.mem"), .IMG_WORDS(`NANO20K_IMG_WORDS), .CACHE_AW(`NANO20K_CACHE_AW), .BL(`NANO20K_BL), .SLOW_THR(40 * WBPS)) sdram
+wb_sdram #(.ADDR_W(22), .WIDE(1), .WB_HZ(SYSCLK * WBPS), .MEMF("test.mem"), .IMG_WORDS(`NANO20K_IMG_WORDS), .CACHE_AW(`NANO20K_CACHE_AW), .BL(`NANO20K_BL), .SLOW_THR(40 * WBPS), .ACK_HOLD(WBPS)) sdram
 (
    .wb_clk_i(clk_wb), .mc_clk_i(clk_mc), .rst_i(sdram_rst),
    .adr_i(mem_adr), .dat_i(mem_dat_w), .dat_o(mem_dat_r), .cyc_i(mem_cyc), .stb_i(mem_stb), .we_i(mem_we), .sel_i(mem_sel), .ack_o(mem_ack),

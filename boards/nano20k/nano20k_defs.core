@@ -1,0 +1,16 @@
+CAPI=2:
+name: yshestakov:boards:nano20k_defs:0.1.0
+description: Macros of the Nano 20K targets that the library files need before they are parsed (a Gowin flow cannot take vlogdefine parameters)
+
+# edalize's Gowin tool refuses vlogdefine parameters, so the macros are written in a Verilog file. Gowin synthesis keeps a macro
+# for the files that follow it, so this core must come first in the "depend" list of the board core.
+
+filesets:
+  early:
+    files:
+      - syn/nano20k_early.v
+    file_type: verilogSource
+
+targets:
+  default:
+    filesets: [early]

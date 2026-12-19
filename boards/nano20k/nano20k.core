@@ -1,0 +1,44 @@
+CAPI=2:
+name: yshestakov:boards:nano20k:0.1.0
+description: Sipeed Tang Nano 20K (Gowin GW2AR-18C) with the wb_soc PDP-11 SoC, the console and the panel over wb_uart_mux on the USB UART
+
+# Top: rtl/nano20k_top.v, the PLL: rtl/nano20k_pll.v (rPLL), pins: syn/nano20k.cst. Gowin IDE (gw_sh) is required for the targets:
+#
+#   fusesoc --config fusesoc.conf run --build-root <dir> --target=vm2_mux_54 yshestakov:boards:nano20k
+#
+# On samar run it through boards/nano20k/gw_fusesoc.sh (gw_sh needs an LD_PRELOAD workaround, see the skill gowin-env).
+# The macros of a target are in syn/nano20k_<target>.v (edalize's Gowin tool refuses vlogdefine parameters).
+
+filesets:
+  rtl:
+    files:
+      - rtl/nano20k_top.v
+      - rtl/nano20k_pll.v
+    file_type: verilogSource
+    depend:
+      - yshestakov:boards:nano20k_defs
+      - yshestakov:wb:wb_soc
+
+  defs_vm2_54:
+    files:
+      - syn/nano20k_vm2_54.v: {file_type: verilogSource}
+      - syn/nano20k_vm2_54.sdc: {file_type: SDC}
+
+  constraints:
+    files:
+      - syn/nano20k.cst: {file_type: CST}
+
+targets:
+  default: &default
+    filesets: [rtl, constraints]
+    default_tool: icarus     # only so that FuseSoC writes the EDAM file and the sources, see gw_project.py
+    toplevel: nano20k
+
+  # Board test (2026-12-19): link test 9/9 with --chunk 32 (build before the key fix of nano20k_top.v: Fmax 54.2 MHz, S1 was wired to the
+  # halt key). With the keys fixed the same target builds with Fmax 51.7 MHz (< 54 MHz, negative slack, not run on the board): lower the
+  # clock or fix the half-cycle paths before relying on it.
+  vm2_mux_54:
+    <<: *default
+    description: VM2 SoC at 54 MHz, console and panel over the USB UART
+    filesets: [defs_vm2_54, rtl, constraints]
+    flags: {cpu_vm2: true, image_vm2: true}

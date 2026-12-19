@@ -1,18 +1,19 @@
 # Sipeed Tang Nano 20K (`boards/nano20k`)
 
-The Tang Nano 20K (Gowin GW2AR-LV18QN88C8/I7, GW2A-18, 20736 LUT4, 46 BSRAM of 18 Kb) with the generic `wb_soc`: a PDP-11 CPU (all seven but without
-`wb_dbg` so far: vm2 is the best explored, the other six are at 54 MHz), the console, the virtual GPIO panel and the other channels over one serial link on the USB UART of the on-board BL616.
+The Tang Nano 20K (Gowin GW2AR-LV18QN88C8/I7, GW2A-18, 20736 LUT4, 46 BSRAM of 18 Kb) with the generic `wb_soc`: a PDP-11 CPU (all seven, each without and with the debug module
+`wb_dbg`: vm2 is the best explored, the others are at 54 MHz), the console, the virtual GPIO panel and the other channels over one serial link on the USB UART of the on-board BL616.
 
 **Status (2026-12-19): the vm2 runs on the board at 60.75 MHz** (`vm2_mux_60_75`). Built with the Gowin IDE 1.9.8 (`gw_sh`), loaded into the
 SRAM with `openFPGALoader`, link test `tools/board_link_test.py --chunk 32` 9/9 (PI program on the PDP-11, echo of 20000 random bytes,
 warm and power reset over the link). **The other six CPUs (vm1, vm3, lsi, t11, f11, am4) also pass the link test 9/9 at 54 MHz**
-(`<cpu>_mux_54`, see "The other six CPUs"). The debug module, the buttons and the LEDs were not tried on this board (see the last section).
+(`<cpu>_mux_54`, see "The other six CPUs"). **All seven also run with `wb_dbg`** (`<cpu>_mux_dbg_54`): `tools/board_dbg_test.py --soak` passes 11/11 on each and a GDB session works (see "The debug
+module and GDB"). The buttons and the LEDs were not tried on this board (see the last section).
 
 ## What is where
 
 | Path | Content |
 |------|---------|
-| `boards/nano20k/nano20k.core` | the core `yshestakov:boards:nano20k`: `vm2_mux_54` and the clock ladder `vm2_mux_<MHz>` (`.` is `_`), and `<cpu>_mux_<MHz>` for vm1, vm3, lsi, t11, f11, am4 at 40.5, 49.5 and 54 MHz |
+| `boards/nano20k/nano20k.core` | the core `yshestakov:boards:nano20k`: `vm2_mux_54` and the clock ladder `vm2_mux_<MHz>` (`.` is `_`), and `<cpu>_mux_<MHz>` for vm1, vm3, lsi, t11, f11, am4 at 40.5, 49.5 and 54 MHz, and `<cpu>_mux_dbg_<MHz>` (with `wb_dbg`) for all seven at 49.5 and 54 MHz |
 | `boards/nano20k/nano20k_defs.core` | the macros that the library files need before they are parsed: `WB_MEM_BYTE_LANES`, and per CPU (flag `cpu_<cpu>`) `WB_SOC_CPU` and the ROM file names (`syn/nano20k_early_<cpu>.v`); `gw_project.py` puts these files first |
 | `boards/nano20k/rtl/nano20k_top.v` | the top: PLL, the `wb_soc`, two buttons as panel keys, six LEDs |
 | `boards/nano20k/rtl/nano20k_pll.v` | the `rPLL` (27 MHz in), `clk_n` is the inverted `clk_p` |
@@ -152,6 +153,50 @@ biggest (about 20 % of the LUTs). Unlike the DE0 (where the am4 was the slowest 
 
 (The panel line says "system clock 50 MHz" for 54 MHz: the clock field has steps of 5 MHz.) The vm3 at 54 MHz has +0.3 MHz of margin, so it is the first build to check again after any change.
 
+## The debug module and GDB
+
+Targets `<cpu>_mux_dbg_<MHz>` (49.5 and 54 MHz): the same as the plain ones plus `NANO20K_DEBUG = 1` (`wb_dbg` on channel 4 of the link, the bridge needs `--channels 5`)
+and the counting-loop demo image of the DE0 debug targets (`image_dbg_demo_vm1`, `_vm2`, `_t11`; the lsi, f11 and am4 use the vm3 one). Fmax of the system clock in MHz
+(pass: at or above the clock) and logic (LUT4 + ALU):
+
+| CPU | 49.5 MHz | 54 MHz |
+|-----|----------|--------|
+| vm1 | 62.8 (6126) | 64.8 (6040) |
+| vm2 | 51.8 (6522) | 57.5 (6491) |
+| vm3 | 50.4 (7949) | 54.09 (7901) |
+| lsi | 64.5 (6038) | 58.8 (6012) |
+| t11 | 60.2 (5972) | 61.6 (5864) |
+| f11 | 60.0 (7850) | 60.4 (7755) |
+| am4 | 61.6 (5304) | 62.7 (5300) |
+
+The debug module adds about 3600 LUT to every CPU (the vm2: 2800 to 6500); with it the vm3 (38 % of the device) and the f11 (37 %) are the biggest, the am4 the smallest (25 %). All 14 pass the timing analysis;
+the vm3 at 54 MHz (+0.09 MHz) and the vm2 at 49.5 MHz (+2.3) have the least margin.
+
+**Board test at 54 MHz** (`<cpu>_mux_dbg_54`; bridge on `/dev/ttyUSB2` with `--channels 5`, `tools/cpu11_gdb.py --dev <link-dir>/ch4 --listen 127.0.0.1:3368`):
+
+```sh
+tools/board_dbg_test.py --port 3368 --soak
+build/gdb-pdp11/obj/gdb/gdb -batch -nx -x gdb-port/pdp11.gdbinit -ex "target remote 127.0.0.1:3368" -ex "info registers pc sp r0" -ex "x/3i \$pc" -ex stepi -ex stepi -ex stepi -ex detach
+```
+
+| CPU | `board_dbg_test --soak` | GDB session |
+|-----|-------------------------|-------------|
+| vm1 | 11/11, ALL OK | architecture pdp11, registers in octal, loop disassembly, 3 `stepi` |
+| vm2 | 11/11, ALL OK | the same |
+| vm3 | 11/11, ALL OK | the same |
+| lsi | 11/11, ALL OK | the same |
+| t11 | 11/11, ALL OK | the same |
+| f11 | 11/11, ALL OK | the same |
+| am4 | 11/11, ALL OK | the same |
+
+The 11 checks: attach, 10 free runs stopped by Ctrl-C, 5 breakpoint stops, a write watchpoint in free run, memory and register access, and the soak (300 Ctrl-C stops at random moments,
+200 breakpoint stops, 100 free run watchpoint stops and 40 random memory blocks of 1..1024 bytes, **0 bad in all of them on every CPU**, 2 to 3 minutes per CPU).
+The GDB session stops in the demo loop (`inc r0` / `mov r0, @#3000` / `br`), shows `The target architecture is set to "auto" (currently "pdp11")`, `pc`, `sp` and `r0`
+in octal, and three `stepi` move the PC along the loop. Only the demo loop was debugged, not a compiled program (as on the DE0).
+
+The memory blocks of up to 1024 bytes of the soak pass although a plain write burst of more than about 64 bytes loses bytes on this board (next section): the debug protocol
+is a request and reply exchange, which probably keeps the bursts short (not checked: the host program and the bridge were not changed for this board).
+
 ## The USB UART of the board loses bytes in bursts
 
 The BL616 has no flow control towards the FPGA: a host write of more than about 64 bytes at 921600 baud loses bytes in the middle (256 bytes in one
@@ -170,11 +215,13 @@ The link divisor is chosen so that the FPGA is **not slower** than the host (a s
 | `vm2_mux_54` (before the button fix): link test with `--chunk 32` | 9/9 |
 | `vm2_mux_60_75`: link test with `--chunk 32` | 9/9; the panel reports board 3, vm2, 60 MHz, 8 LEDs, 5 keys |
 | `vm1/vm3/lsi/t11/f11/am4_mux_54`: link test with `--chunk 32` | 9/9 each (see "The other six CPUs") |
-| `gw_sh` build of `vm2_mux_54`, the 11 ladder targets and the 18 targets of the other six CPUs | all build (about 45 s to 1 min each, up to 6 in parallel) |
+| `<cpu>_mux_dbg_54` for the seven CPUs: `board_dbg_test.py --soak` and a GDB session | 11/11 each, 0 bad in the soak; GDB stops, shows the registers and steps (see "The debug module and GDB") |
+| `gw_sh` build of `vm2_mux_54`, the 11 ladder targets and the 18 targets of the other six CPUs and the 14 debug targets | all build (about 45 s to 1 min each, up to 6 in parallel) |
 
 ## Not done
 
-- A clock search for the other six CPUs (only 40.5, 49.5 and 54 MHz were built) and the debug module `wb_dbg` (with GDB) on the Nano 20K.
+- A clock search for the other six CPUs and for the debug targets (only 40.5, 49.5 and 54 MHz were built; the debug targets only at 49.5 and 54).
+- GDB with a compiled program (only the demo loop) on any CPU of this board.
 - The buttons S1/S2 and the LEDs were not tried (S1 was wired to the wrong panel key in the first build and is fixed in the sources; no board test after the fix).
 - No long run; no check of the physical pin of the UART beyond the link test (it works).
 - The bitstream is loaded into the SRAM only (volatile); programming the flash was not tried.

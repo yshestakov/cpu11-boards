@@ -53,7 +53,7 @@ The rest could be a backing store for emulated disks (not planned yet).
 | `lib/wb_ddr3/rtl/wb_ddr3.v`, `wb_ddr3.core` | the bridge (`yshestakov:wb:wb_ddr3`), no vendor primitives, lints with iverilog |
 | `boards/qa7/ddr3/rtl/wb_ddr3_mig.v` | the MIG and the bridge together: DDR3 pins, `sys_clk_i` (200 MHz), Wishbone slave in the `ui_clk` domain |
 | `boards/qa7/ddr3/sim/` | the xsim test: `run_xsim.sh`, `mk_tb.py`, `wb_ddr3_test.vh`, `wb_ddr3_test_decl.vh` |
-| `boards/qa7/ddr3/rtl/wb_hostmem.v`, `tb/wb_hostmem_tb.v` | M2: a Wishbone master on a channel of the link (commands I, W, R, T), and its iverilog test |
+| `lib/wb_hostmem/rtl/wb_hostmem.v`, `tb/wb_hostmem_tb.v` (moved from `boards/qa7/ddr3`, core `yshestakov:wb:wb_hostmem`, parameter `ID` is the first two bytes of the `I` reply) | M2: a Wishbone master on a channel of the link (commands I, W, R, T), and its iverilog test |
 | `boards/qa7/ddr3/rtl/qa7_ddr3_top.v`, `syn/qa7_ddr3.xdc`, `build_ddr3_test.tcl` | M2: the bring-up design (MIG + bridge + `wb_hostmem` + `wb_uart_mux`), its pins and the Vivado batch build |
 | `tools/ddr3_test.py` | M2: the host tool (info, write, read, test, suite) |
 | `boards/qa7/ddr3/rtl/qa7_ui_pll.v`, `mig_ip.tcl`, `mem128.tcl` | M3: the 50 MHz SoC clock from `ui_clk`, the MIG IP in the FuseSoC project, the converter of the image to 128-bit lines |

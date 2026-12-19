@@ -12,8 +12,9 @@
 //       WIDE = 1: a 32-bit memory (the SDRAM in the package of the GW2AR-18, 2M x 32): two words of the SoC share one 32-bit word (address bit 1
 //                 selects the half, the byte selects follow).
 //   - the clocks: the controller wants the memory clock to be the Wishbone clock divided by two and phase synchronous to it (mc_doc.pdf 2.9). So
-//     wb_clk_i is 2x the clock of the SoC (soc_clk_i) which is the memory clock mc_clk_i; the three come from one PLL, edges aligned. A request of
-//     the SoC is held by the SoC until it sees the acknowledge, so the acknowledge is held until the SoC has taken it (the SoC drops the request).
+//     mc_clk_i (the clock of the SDRAM chip) is wb_clk_i divided by two, from the same PLL, edges aligned. The SoC side is in the clock wb_clk_i
+//     (the SoC runs on the Wishbone clock of the controller: no clock crossing), or in a clock that is wb_clk_i divided by two and aligned to it (the
+//     memory clock): a request of the SoC is held by the SoC until it sees the acknowledge, so the acknowledge is held until the SoC has taken it.
 //
 // The SDRAM pins are exported as outputs, the data bus as input / output / output enable (no tristate in here). The clock of the chip is a
 // separate, phase shifted clock made by the top (sdram_clk is not here).
@@ -32,8 +33,8 @@ module wb_sdram #(
    parameter IMG_WORDS = 0,                // number of words of the image, 0: none
    parameter SLOW_THR = 80                 // an access of more than this many wb_clk_i is counted as slow
 )(
-   input                wb_clk_i,          // 2x the clock of the SoC
-   input                soc_clk_i,         // the clock of the SoC (= mc_clk_i)
+   input                wb_clk_i,          // the clock of the controller and of the SoC side
+   input                mc_clk_i,          // wb_clk_i / 2, aligned: the clock of the SDRAM chip (and of the output registers of the controller)
    input                rst_i,             // active high
    // the SoC side (soc_clk domain)
    input  [ADDR_W-1:0]  adr_i,
@@ -45,7 +46,7 @@ module wb_sdram #(
    input  [1:0]         sel_i,
    output               ack_o,
    output               ready_o,           // the SDRAM is initialised and the image is in it
-   // the SDRAM pins (mc_clk domain, the output registers are clocked by mc_clk_i)
+   // the SDRAM pins (the output registers are clocked by mc_clk_i)
    output               sd_cke,
    output               sd_cs_n,
    output               sd_ras_n,
@@ -114,7 +115,7 @@ wire [7:0]  mc_cs_n;
 reg         ready_r;
 assign ready_o = ready_r;
 
-// the request of the SoC (soc_clk domain, sampled in wb_clk_i: the clocks are aligned) as mc_top sees it
+// the request of the SoC (sampled in wb_clk_i; a SoC in the memory clock is aligned to it) as mc_top sees it
 reg         done_r;                                // answered, and the SoC has not dropped the request yet
 wire        soc_req = cyc_i & stb_i & ready_r & ~done_r;
 wire [31:0] soc_madr = WIDE ? {10'd0, adr_i[ADDR_W-1:0]} : {9'd0, adr_i[ADDR_W-1:1], 2'b00};
@@ -136,7 +137,7 @@ mc_top mc (
    .wb_data_i(m_dat), .wb_data_o(m_dat_o), .wb_addr_i(m_adr), .wb_sel_i(m_sel), .wb_we_i(m_we),
    .wb_cyc_i(m_cyc), .wb_stb_i(m_stb), .wb_ack_o(m_ack), .wb_err_o(m_err),
    .susp_req_i(1'b0), .resume_req_i(1'b0), .suspended_o(), .poc_o(),
-   .mc_clk_i(soc_clk_i), .mc_br_pad_i(1'b0), .mc_bg_pad_o(), .mc_ack_pad_i(1'b1),
+   .mc_clk_i(mc_clk_i), .mc_br_pad_i(1'b0), .mc_bg_pad_o(), .mc_ack_pad_i(1'b1),
    .mc_addr_pad_o(mc_addr), .mc_data_pad_i(mc_din), .mc_data_pad_o(mc_dout), .mc_dp_pad_i(4'd0), .mc_dp_pad_o(),
    .mc_doe_pad_doe_o(mc_doe), .mc_dqm_pad_o(mc_dqm), .mc_oe_pad_o_(), .mc_we_pad_o_(mc_we_n), .mc_cas_pad_o_(mc_cas_n),
    .mc_ras_pad_o_(mc_ras_n), .mc_cke_pad_o_(mc_cke), .mc_cs_pad_o_(mc_cs_n), .mc_sts_pad_i(1'b1), .mc_rp_pad_o_(),

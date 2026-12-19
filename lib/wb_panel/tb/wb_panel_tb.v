@@ -24,7 +24,10 @@ module wb_panel_unit #(
    parameter BOARD = 0,
    parameter MT    = 0,                    // memory record: type (0 - none), log2 of the memory in KB, log2 of the window in KB
    parameter MK    = 0,
-   parameter WK    = 0
+   parameter WK    = 0,
+   parameter ST    = 0,                    // statistics record: type (0 - none) and size in nibbles
+   parameter SN    = 0,
+   parameter SG    = 0                     // clocks between two bytes of the statistics record
 )(
    input        clk,
    output reg   done,
@@ -49,13 +52,14 @@ reg              rx_valid = 0;
 wire             rx_ready;
 wire [7:0]       tx_data;
 wire             tx_valid;
+reg  [255:0]     stat_val = 256'd0;
 reg              stall = 0;
 reg  [3:0]       div = 0;
 wire             tx_ready = stall ? div[1] : 1'b1;
 
-wb_panel #(.N_OUT(N_OUT), .N_IN(N_IN), .CPU_ID(CPU), .PLL_MHZ(PLL), .PLL_10KHZ(PLLK), .BOARD_ID(BOARD), .MEM_TYPE(MT), .MEM_KB_LOG2(MK), .WIN_KB_LOG2(WK), .GAP_CLKS(GAP), .REFRESH_CLKS(REFRESH)) dut
+wb_panel #(.N_OUT(N_OUT), .N_IN(N_IN), .CPU_ID(CPU), .PLL_MHZ(PLL), .PLL_10KHZ(PLLK), .BOARD_ID(BOARD), .MEM_TYPE(MT), .MEM_KB_LOG2(MK), .WIN_KB_LOG2(WK), .STAT_TYPE(ST), .STAT_NIBBLES(SN), .STAT_GAP(SG), .GAP_CLKS(GAP), .REFRESH_CLKS(REFRESH)) dut
 (
-   .clk(clk), .rst(rst), .out_i(out_i), .in_i(in_i), .in_o(in_o),
+   .clk(clk), .rst(rst), .out_i(out_i), .in_i(in_i), .in_o(in_o), .stat_i(stat_val),
    .rx_data_i(rx_data), .rx_valid_i(rx_valid), .rx_ready_o(rx_ready),
    .tx_data_o(tx_data), .tx_valid_o(tx_valid), .tx_ready_i(tx_ready)
 );
@@ -78,6 +82,9 @@ integer     rec_n = 0, rec_val = 0, rec_final = -1, rec_count = 0;     // the cl
 reg         rec_open = 0;
 integer     mrec_n = 0, mrec_val = 0, mrec_final = -1, mrec_count = 0; // the memory record: t*10000 + mm*100 + ww
 reg         mrec_open = 0;
+reg         srec_open = 0;                                             // the statistics record: 0xFE, the type, SN nibbles (op 3), 0xFF
+integer     srec_n = 0, srec_count = 0, srec_type = -1;
+reg [255:0] srec_val = 0, srec_final = 0;
 
 always @(posedge clk)
 begin
@@ -94,10 +101,17 @@ begin
       else
       begin
          info_seen[tx_data[6:4]] = 1; info_val[tx_data[6:4]] = tx_data[3:0];
+         if (tx_data[6:4] == 3'd3 && srec_open)                         // a nibble of the record, the first one is the type
+         begin
+            if (srec_n == 0) srec_type = tx_data[3:0]; else srec_val = {srec_val[251:0], tx_data[3:0]};
+            srec_n = srec_n + 1;
+         end
          if (tx_data[6:4] == 3'd7)
             case (tx_data[3:0])
                4'hA: begin rec_open = 1; rec_n = 0; rec_val = 0; mrec_open = 0; end
                4'hB: begin if (rec_open && rec_n == 5) begin rec_final = rec_val; rec_count = rec_count + 1; end rec_open = 0; end
+               4'hE: begin srec_open = 1; srec_n = 0; srec_val = 0; srec_type = -1; end
+               4'hF: begin if (srec_open && srec_n == SN + 1) begin srec_final = srec_val; srec_count = srec_count + 1; end srec_open = 0; end
                4'hC: begin mrec_open = 1; mrec_n = 0; mrec_val = 0; rec_open = 0; end
                4'hD: begin if (mrec_open && mrec_n == 5) begin mrec_final = mrec_val; mrec_count = mrec_count + 1; end mrec_open = 0; end
                default: if (tx_data[3:0] <= 4'd9) begin
@@ -235,7 +249,7 @@ begin
 
    // 5. bytes that change nothing
    host(8'h0F); host(8'h35);                           // LED class from the host
-   host(8'h82); host(8'h90); host(8'hB3); host(8'hC1); host(8'hD2); host(8'hE0); host(8'hF0); host(8'h8F);
+   host(8'h83); host(8'h90); host(8'hB3); host(8'hC1); host(8'hD2); host(8'hE0); host(8'hF0); host(8'h8F);
    repeat (3 * GAP) @(posedge clk);
    expect_n(0, "ignored bytes");
    check_in(0, "ignored bytes left the keys alone");
@@ -276,6 +290,34 @@ begin
    expect_n(NNO + NNI, "refresh");
    expect_slots_once("refresh");
    if (now - t0 > REFRESH + 500) fail("refresh did not come");
+
+   // 7. the statistics record: taken at the request, one record per request, ignored when there is none
+   stat_val = 256'h0123456789ABCDEF_FEDCBA9876543210_A5A5A5A5C3C3C3C3_0F1E2D3C4B5A6978;
+   host(8'h82);
+   repeat (2) @(posedge clk);
+   stat_val = 256'd0;                                                   // changes after the capture must not show
+   repeat (600 + (SN + 3) * SG) @(posedge clk);
+   if (ST != 0)
+   begin
+      expect_n(SN + 3, "statistics record bytes");
+      expect_last({1'b1, 3'd7, 4'hF}, "the record ends with 0xFF");
+      if (srec_count != 1) fail("one statistics record");
+      if (srec_type != ST) fail("statistics type");
+      if (srec_final !== (256'h0123456789ABCDEF_FEDCBA9876543210_A5A5A5A5C3C3C3C3_0F1E2D3C4B5A6978 & ((256'd1 << (4 * SN)) - 1))) begin errors = errors + 1; $display("FAIL %0d/%0d: statistics value %h", N_OUT, N_IN, srec_final); end
+      stall = 1;                                                        // a second request, a stalling receiver, two requests at once
+      stat_val = 256'h5;
+      host(8'h82); host(8'h82);
+      repeat (2000 + 2 * (SN + 3) * SG) @(posedge clk);
+      stall = 0;
+      repeat (2000 + 2 * (SN + 3) * SG) @(posedge clk);
+      if (srec_count < 2 || srec_final !== (256'h5 & ((256'd1 << (4 * SN)) - 1))) begin errors = errors + 1; $display("FAIL %0d/%0d: second statistics record: %0d records, value %h", N_OUT, N_IN, srec_count, srec_final); end
+      rd = wr;
+   end
+   else
+   begin
+      expect_n(0, "no statistics record when there is none");
+      if (srec_count != 0) fail("statistics record sent although STAT_TYPE is 0");
+   end
    done = 1;
 end
 endmodule
@@ -285,10 +327,10 @@ reg clk = 0;
 initial forever #5 clk = ~clk;
 wire d0, d1, d2, d3;
 wire [31:0] e0, e1, e2, e3;
-wb_panel_unit #(.N_OUT(8),  .N_IN(5),  .CPU(2), .PLL(95), .BOARD(1), .MT(1), .MK(4), .WK(4)) u0 (.clk(clk), .done(d0), .errors(e0));
+wb_panel_unit #(.N_OUT(8),  .N_IN(5),  .CPU(2), .PLL(95), .BOARD(1), .MT(1), .MK(4), .WK(4), .ST(1), .SN(36)) u0 (.clk(clk), .done(d0), .errors(e0));
 wb_panel_unit #(.N_OUT(15), .N_IN(10), .CPU(0), .PLL(0), .BOARD(0))  u1 (.clk(clk), .done(d1), .errors(e1));
-wb_panel_unit #(.N_OUT(8),  .N_IN(5),  .CPU(3), .PLL(60), .PLLK(6075), .BOARD(3), .MT(3), .MK(18), .WK(11)) u2 (.clk(clk), .done(d2), .errors(e2));
-wb_panel_unit #(.N_OUT(8),  .N_IN(5),  .CPU(5), .PLL(0), .PLLK(2700), .BOARD(3)) u3 (.clk(clk), .done(d3), .errors(e3));
+wb_panel_unit #(.N_OUT(8),  .N_IN(5),  .CPU(3), .PLL(60), .PLLK(6075), .BOARD(3), .MT(3), .MK(18), .WK(11), .ST(1), .SN(4)) u2 (.clk(clk), .done(d2), .errors(e2));
+wb_panel_unit #(.N_OUT(8),  .N_IN(5),  .CPU(5), .PLL(0), .PLLK(2700), .BOARD(3), .ST(2), .SN(64), .SG(40)) u3 (.clk(clk), .done(d3), .errors(e3));
 initial
 begin
    #50000000;

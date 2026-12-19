@@ -33,6 +33,11 @@
 //                                   The digits: t, mm, ww: t the memory type (1 block RAM, 2 SDRAM, 3 DDR3), mm = log2 of the size of the memory in KB
 //                                   (00..99: 16 KB is 04, 256 MB is 18), ww the same for the window of it that the SoC maps for the CPU.
 //                                   arg 0xC starts and 0xD ends the record, a start of either record discards one that is open.
+//                 host -> FPGA   0  arg 2  report the statistics record (only if STAT_TYPE != 0, else ignored)
+//                 FPGA -> host   3  a hex nibble of the statistics record (only between its start and end marker)
+//                                7  arg 0xE starts and 0xF ends the statistics record: 0xFE, the type, STAT_NIBBLES nibbles (op 3, arg = the nibble,
+//                                   the most significant first, they are stat_i[4*STAT_NIBBLES-1 : 0] taken at the moment of the request), 0xFF.
+//                                   Type 1 (wb_ddr3 cache): 36 nibbles = {hits[31:0], misses[31:0], evictions[31:0], slow[31:0], lat_max[15:0]}.
 //                 reserved opcodes and arguments are ignored
 //   All nibbles are also reported after the reset and every REFRESH_CLKS clocks (0 = never).
 //
@@ -49,6 +54,9 @@ module wb_panel #(
    parameter MEM_TYPE     = 0,          // memory record (op 7, 0xC .. 0xD): 1 block RAM, 2 SDRAM, 3 DDR3, 0 - not sent
    parameter MEM_KB_LOG2  = 0,          //   log2 of the size of the memory in KB, 0..99
    parameter WIN_KB_LOG2  = 0,          //   log2 of the size of the window of the CPU in KB, 0..99
+   parameter STAT_TYPE    = 0,          // statistics record: its type, 1..15 (1 - wb_ddr3 cache counters), 0 - none
+   parameter STAT_NIBBLES = 0,          //   its size in nibbles, 1..64
+   parameter STAT_GAP     = 0,          //   clocks between two bytes of the record (a channel FIFO of wb_uart_mux has 64 bytes and drops the rest: pace it at the link)
    parameter GAP_CLKS     = 100000,     // minimum time between two change bytes
    parameter REFRESH_CLKS = 0           // periodic report of everything, 0 - off
 )(
@@ -58,6 +66,7 @@ module wb_panel #(
    input  [N_OUT-1:0]   out_i,
    input  [N_IN-1:0]    in_i,
    output [N_IN-1:0]    in_o,
+   input  [255:0]       stat_i,         // the statistics (the lowest 4 * STAT_NIBBLES bits are used), captured on request, may change at any time
 
    input  [7:0]         rx_data_i,      // from the host
    input                rx_valid_i,
@@ -101,6 +110,7 @@ wire [15:0] in_w  = in_o;
 reg  [15:0]  virt;                       // virtual presses
 reg          req_all;                    // report all nibbles
 reg          req_info;                   // report INFO
+reg          req_stat;                   // report the statistics record
 
 assign rx_ready_o = 1'b1;
 assign in_o       = in_i | virt[N_IN-1:0];
@@ -118,6 +128,7 @@ begin
       virt     <= 16'd0;
       req_all  <= 1'b0;                  // the reset marks all slots to send (force_s)
       req_info <= 1'b0;
+      req_stat <= 1'b0;
    end
    else
    begin
@@ -125,12 +136,15 @@ begin
          req_all <= 1'b0;
       if (info_taken)
          req_info <= 1'b0;
+      if (stat_taken)
+         req_stat <= 1'b0;
       if (rx_valid_i)
       begin
          if (rx_ctl)
          begin
             if (rx_op == 3'd0 && rx_arg == 4'd0) req_all  <= 1'b1;
             if (rx_op == 3'd0 && rx_arg == 4'd1) req_info <= 1'b1;
+            if (rx_op == 3'd0 && rx_arg == 4'd2 && STAT_TYPE != 0 && STAT_NIBBLES != 0) req_stat <= 1'b1;
          end
          else
             if (rx_cls && (4 * rx_nib) < N_IN)
@@ -149,6 +163,10 @@ reg          clk_pend;                   // the clock record (op 7) is still to 
 reg  [2:0]   clk_k;                      // its byte: 0 start, 1..5 digits, 6 end
 reg          mem_pend;                   // the memory record is still to be sent, after the clock record
 reg  [2:0]   mem_k;                      // its byte: 0 start, 1..5 digits, 6 end
+reg          stat_pend;                  // the statistics record is being sent, after the INFO
+reg  [6:0]   stat_k;                     // its byte: 0 start, 1 type, 2..STAT_NIBBLES+1 nibbles, STAT_NIBBLES+2 end
+reg  [255:0] stat_snap;                  // the statistics taken at the request
+reg  [31:0]  stat_gap;                   // clocks until the next byte of the record may be sent
 reg  [7:0]   force_s;                    // slots to send in any case
 reg  [3:0]   sent [0:7];                 // what the host knows
 reg  [2:0]   ptr;                        // scanned slot
@@ -165,11 +183,17 @@ wire         gap_ok = (gap_cnt == 32'd0);
 wire         s_go  = s_ex & (force_s[ptr] | (s_chg & gap_ok));
 wire         ref_hit = (REFRESH_CLKS != 0) & (ref_cnt == 32'd0);
 
-wire         info_go = ~busy & ((info_pend != 5'd0) | clk_pend | mem_pend);
-wire         scan_go = ~busy & (info_pend == 5'd0) & ~clk_pend & ~mem_pend & s_go & ~req_all & ~ref_hit;   // not in the cycle that sets force_s
+wire         stat_go = stat_pend & (stat_gap == 32'd0);
+wire         info_go = ~busy & ((info_pend != 5'd0) | clk_pend | mem_pend | stat_go);
+wire         scan_go = ~busy & (info_pend == 5'd0) & ~clk_pend & ~mem_pend & ~stat_pend & s_go & ~req_all & ~ref_hit;   // not in the cycle that sets force_s
 
 wire         all_taken  = req_all;
 wire         info_taken = req_info;
+wire         stat_taken = req_stat & ~stat_pend;           // a request that comes while a record is sent waits for its end
+
+localparam [3:0] STAT4 = STAT_TYPE;
+wire [6:0]   stat_n = stat_k - 7'd2;                       // the nibble being sent
+wire [3:0]   stat_nib = stat_snap[4 * (STAT_NIBBLES - 1 - stat_n) +: 4];
 
 integer i;
 always @(posedge clk or posedge rst)
@@ -181,6 +205,10 @@ begin
       clk_k     <= 3'd0;
       mem_pend  <= 1'b0;
       mem_k     <= 3'd0;
+      stat_pend <= 1'b0;
+      stat_k    <= 7'd0;
+      stat_snap <= 256'd0;
+      stat_gap  <= 32'd0;
       force_s   <= 8'hFF;
       for (i = 0; i < 8; i = i + 1) sent[i] <= 4'd0;
       ptr       <= 3'd0;
@@ -205,6 +233,15 @@ begin
          clk_k     <= 3'd0;
          mem_pend  <= (MEM_TYPE != 0);
          mem_k     <= 3'd0;
+      end
+
+      if (stat_gap != 32'd0)
+         stat_gap <= stat_gap - 1'b1;
+      if (stat_taken)
+      begin
+         stat_pend <= 1'b1;
+         stat_k    <= 7'd0;
+         stat_snap <= stat_i;
       end
 
       if (busy)
@@ -256,7 +293,7 @@ begin
                if (clk_k == 3'd6)
                   clk_pend <= 1'b0;
             end
-            else
+            else if (mem_pend)
             begin                                          // the memory record
                case (mem_k)
                   3'd0:    tx_byte <= {1'b1, 3'd7, 4'hC};
@@ -270,6 +307,21 @@ begin
                mem_k <= mem_k + 1'b1;
                if (mem_k == 3'd6)
                   mem_pend <= 1'b0;
+            end
+            else
+            begin                                          // the statistics record
+               if (stat_k == 7'd0)
+                  tx_byte <= {1'b1, 3'd7, 4'hE};
+               else if (stat_k == 7'd1)
+                  tx_byte <= {1'b1, 3'd3, STAT4};
+               else if (stat_k == STAT_NIBBLES + 2)
+                  tx_byte <= {1'b1, 3'd7, 4'hF};
+               else
+                  tx_byte <= {1'b1, 3'd3, stat_nib};
+               stat_k   <= stat_k + 1'b1;
+               stat_gap <= STAT_GAP;
+               if (stat_k == STAT_NIBBLES + 2)
+                  stat_pend <= 1'b0;
             end
          end
          else

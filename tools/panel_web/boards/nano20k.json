@@ -1,0 +1,73 @@
+{
+  "name": "Sipeed Tang Nano 20K",
+  "leds": [
+    {
+      "name": "L0",
+      "color": "green",
+      "title": "LED0 of the board (active low)"
+    },
+    {
+      "name": "L1",
+      "color": "green",
+      "title": "LED1 of the board (active low)"
+    },
+    {
+      "name": "L2",
+      "color": "green",
+      "title": "LED2 of the board (active low)"
+    },
+    {
+      "name": "L3",
+      "color": "green",
+      "title": "LED3 of the board (active low)"
+    },
+    {
+      "name": "L4",
+      "color": "green",
+      "title": "LED4 of the board (active low)"
+    },
+    {
+      "name": "L5",
+      "color": "green",
+      "title": "LED5 of the board (active low)"
+    },
+    {
+      "name": "L6",
+      "color": "green",
+      "title": "status LED 6 of the SoC (not on this board)"
+    },
+    {
+      "name": "L7",
+      "color": "green",
+      "title": "status LED 7 of the SoC (not on this board)"
+    }
+  ],
+  "keys": [
+    {
+      "name": "TMR",
+      "kind": "slide",
+      "title": "enable the system timer (host only)"
+    },
+    {
+      "name": "SLOW",
+      "kind": "slide",
+      "title": "slow clock (host only)"
+    },
+    {
+      "name": "HALT",
+      "kind": "slide",
+      "title": "halt request (host only)"
+    },
+    {
+      "name": "S1",
+      "kind": "push",
+      "title": "push button S1",
+      "warn": "reset"
+    },
+    {
+      "name": "S2",
+      "kind": "push",
+      "title": "push button S2 (reported only)"
+    }
+  ]
+}

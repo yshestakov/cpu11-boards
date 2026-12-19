@@ -55,7 +55,7 @@ LEDs and keys work without it, unstyled). The page connects to `/ws` and reconne
   (the key is 1 but the server does not hold it) gets a dashed outline and the note "pressed on the board": it cannot be
   released from the page. "release all" releases every virtual key; the page also releases its held buttons when the
   window loses focus, is hidden or closed.
-- **Board files** `boards/<board>.json` (chosen by the board ID of INFO: `qa7`, `de0`) give the names, colours, titles,
+- **Board files** `boards/<board>.json` (chosen by the board ID of INFO: `qa7`, `de0`, `nano20k`) give the names, colours, titles,
   the `kind` of every key (`push` or `slide`) and a `warn` text for the reset keys; a labels file of the server can
   override names and kinds. Without a file every LED and key gets a generic name and the keys are push buttons. The
   number of LEDs and keys always comes from the board, never from the file.
@@ -67,13 +67,20 @@ Use an ssh tunnel (`ssh -L 8080:localhost:8080 <server host>`, then open `http:/
 knowing that anybody who can reach that address can press the keys, the reset buttons included. The server prints the
 tunnel command at start; a busy port gives a message and the exit code 1 (`--port` chooses another).
 
-To try it without a board: `cpu11_panel.py serve --demo qa7` (or `de0`) simulates the board (a walking LED, the reset
+To try it without a board: `cpu11_panel.py serve --demo qa7` (or `de0`, `nano20k`) simulates the board (a walking LED, the reset
 keys of the QA7 light the reset LEDs) and serves the page at `http://127.0.0.1:8080/`.
 
 Tested: the page logic in an embedded JavaScript engine (`tools/test_panel_web.py`), the page against the script (every
 element the script looks up exists, pinned CDN link with integrity hash), the board files, the server (static files, no
 path traversal). **The DOM part of `panel.js` (building the elements, the pointer events) has not been run in a browser
 by me**: look at it with `--demo` first.
+
+## The Tang Nano 20K
+
+The board has two push buttons (S1, S2) and six LEDs (`boards/nano20k`, board ID 3, see `docs/board-nano20k.md`), so the top has 5 keys: keys 0 to 2 are the
+timer enable, the slow clock and the halt request (**no switch on the board: the host only**), key 3 is S1 (the reset, as the reset buttons of the other boards) and key 4 is S2 (reported
+only). The panel reports 8 LEDs, the status LEDs of the SoC; the board shows the first 6 of them, so LED6 and LED7 exist only on the host. The WebUI board file is `tools/panel_web/boards/nano20k.json`,
+the demo is `cpu11_panel.py serve --demo nano20k`. The clock is reported exactly by the clock record (op 7: 60.75 MHz shows as 60.75); bitstreams built before it was added show the rounded op 5 only (60 MHz).
 
 ## In the SoC and on the QA7
 
@@ -110,16 +117,24 @@ reserved control bytes are ignored.
 | Control byte | Direction | Meaning |
 |--------------|-----------|---------|
 | `0x80` (op 0, arg 0) | host to FPGA | report all nibbles |
-| `0x81` (op 0, arg 1) | host to FPGA | report INFO (the bytes below, in the order of the opcodes: LEDs, keys, CPU, PLL, board) |
+| `0x81` (op 0, arg 1) | host to FPGA | report INFO (the bytes below, in the order of the opcodes: LEDs, keys, CPU, PLL, board, then the clock record) |
 | op 1, arg n | FPGA to host | number of LEDs, 0..15 |
 | op 2, arg n | FPGA to host | number of keys, 0..15 |
 | op 3 | | reserved (display) |
 | op 4, arg n | FPGA to host | CPU ID: 1 vm1, 2 vm2, 3 vm3, 4 lsi, 5 t11, 6 f11, 7 am4; not sent if 0 |
-| op 5, arg n | FPGA to host | system clock `(MHz - 50) / 5`, 50..125 MHz; not sent below 50 MHz |
-| op 6, arg n | FPGA to host | board ID: 1 `qa7`, 2 `de0`; not sent if 0 |
-| op 7 | | reserved |
+| op 5, arg n | FPGA to host | system clock `(MHz - 50) / 5`, 50..125 MHz, **rounded down to 5 MHz**; not sent below 50 MHz (kept for hosts that do not know op 7) |
+| op 6, arg n | FPGA to host | board ID: 1 `qa7`, 2 `de0`, 3 `nano20k`; not sent if 0 |
+| op 7, arg 0xA, 0..9, 0xB | FPGA to host | **clock record**: `0xFA`, five bytes `0xF0 \| d`, `0xFB`; see below; not sent if the clock is 0 |
 
 The limit of 15 signals per class comes from the 4-bit argument that carries the count.
+
+**The clock record (op 7).** The nibble of op 5 has 5 MHz steps (60.75 MHz shows as 60, 85.5 as 85) and nothing below 50 MHz. The record carries the clock exactly, as five BCD
+digits in units of 10 kHz, most significant first, between a start and an end byte: `ddd.dd` MHz, 0.01 to 999.99. Example, 60.75 MHz = 06075:
+`0xFA 0xF0 0xF6 0xF0 0xF7 0xF5 0xFB`. The digits are 0..9 and the markers are the arguments 0xA (start) and 0xB (end), so a byte of the record is never mistaken for the other. It is
+not self-contained like the other bytes: a host drops a record that does not have exactly five digits between the markers (a lost byte, a new start inside a record) and keeps the old value
+until the next INFO. The FPGA sends the record at the end of INFO (after the board ID), so a host that ignores reserved opcodes sees nothing new, and a host that knows it prefers
+the record to op 5 (`PanelState.pll_mhz`: a float if the clock is not a whole number of MHz). The clock comes from the parameter `PLL_10KHZ` of `wb_panel` (`wb_soc` passes `(SYSCLK + 5000) / 10000`;
+0 takes `PLL_MHZ * 100`), the digits are computed at elaboration, no logic. Bitstreams built before 2026-12-19 have op 5 only.
 
 Example: LED10 is bit 2 of nibble 2, a frame `0x20 | v` with `v` bit 2 set, so `0x24`. A virtual press of key 4 is
 nibble 1, value 1: `0x51`. A byte equal to the multiplexer escape (0x10) is escaped by `wb_uart_mux` and is

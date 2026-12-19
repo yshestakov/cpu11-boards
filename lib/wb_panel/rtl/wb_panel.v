@@ -24,7 +24,11 @@
 //                                3  reserved (display)
 //                                4  CPU ID: 1 vm1, 2 vm2, 3 vm3, 4 lsi, 5 t11, 6 f11, 7 am4 (not sent if 0)
 //                                5  PLL: (frequency in MHz - 50) / 5, 50..125 MHz (not sent below 50 MHz)
-//                                6  board ID: 1 qa7, 2 de0 (not sent if 0)
+//                                6  board ID: 1 qa7, 2 de0, 3 nano20k (not sent if 0)
+//                                7  clock record (after the board ID, not sent if the clock is 0): 0xFA, then five bytes 0xF0|d, the BCD
+//                                   digits of the system clock in units of 10 kHz, most significant first (ddd.dd MHz, 0.00 .. 999.99), then 0xFB.
+//                                   arg 0..9 is a digit, 0xA (0xFA) starts and 0xB (0xFB) ends a record; a host drops a record with the wrong
+//                                   number of digits and keeps the old value. Op 5 stays for hosts that do not know the record.
 //                 reserved opcodes and arguments are ignored
 //   All nibbles are also reported after the reset and every REFRESH_CLKS clocks (0 = never).
 //
@@ -35,7 +39,8 @@ module wb_panel #(
    parameter N_OUT        = 8,          // LEDs, 1..15
    parameter N_IN         = 5,          // keys, 1..15
    parameter CPU_ID       = 0,          // see above, 0 - unknown
-   parameter PLL_MHZ      = 0,          // system clock, MHz, 0 - unknown
+   parameter PLL_MHZ      = 0,          // system clock, MHz, 0 - unknown (op 5)
+   parameter PLL_10KHZ    = 0,          // system clock in units of 10 kHz (op 7), 0 - from PLL_MHZ * 100
    parameter BOARD_ID     = 0,          // see above, 0 - unknown
    parameter GAP_CLKS     = 100000,     // minimum time between two change bytes
    parameter REFRESH_CLKS = 0           // periodic report of everything, 0 - off
@@ -66,6 +71,13 @@ localparam [3:0] NIN4  = N_IN;
 localparam [3:0] CPU4  = CPU_ID;
 localparam [3:0] BOARD4 = BOARD_ID;
 localparam [3:0] PLL_ARG = (PLL_MHZ >= 50) ? ((PLL_MHZ - 50) / 5) : 4'd0;
+localparam integer CLK10 = (PLL_10KHZ != 0) ? PLL_10KHZ : PLL_MHZ * 100;
+localparam integer CLK10C = (CLK10 > 99999) ? 99999 : CLK10;          // 5 digits
+localparam [3:0] CD4 = (CLK10C / 10000) % 10;
+localparam [3:0] CD3 = (CLK10C / 1000) % 10;
+localparam [3:0] CD2 = (CLK10C / 100) % 10;
+localparam [3:0] CD1 = (CLK10C / 10) % 10;
+localparam [3:0] CD0 = CLK10C % 10;
 
 wire [15:0] out_w = out_i;
 wire [15:0] in_w  = in_o;
@@ -121,6 +133,8 @@ end
 // {class, nibble}, a slot is sent when it was asked for (force) or when it changed (rate limited).
 //
 reg  [4:0]   info_pend;                  // LEDs, KEYs, CPU, PLL, board still to be sent
+reg          clk_pend;                   // the clock record (op 7) is still to be sent, after info_pend
+reg  [2:0]   clk_k;                      // its byte: 0 start, 1..5 digits, 6 end
 reg  [7:0]   force_s;                    // slots to send in any case
 reg  [3:0]   sent [0:7];                 // what the host knows
 reg  [2:0]   ptr;                        // scanned slot
@@ -137,8 +151,8 @@ wire         gap_ok = (gap_cnt == 32'd0);
 wire         s_go  = s_ex & (force_s[ptr] | (s_chg & gap_ok));
 wire         ref_hit = (REFRESH_CLKS != 0) & (ref_cnt == 32'd0);
 
-wire         info_go = ~busy & (info_pend != 5'd0);
-wire         scan_go = ~busy & (info_pend == 5'd0) & s_go & ~req_all & ~ref_hit;   // not in the cycle that sets force_s
+wire         info_go = ~busy & ((info_pend != 5'd0) | clk_pend);
+wire         scan_go = ~busy & (info_pend == 5'd0) & ~clk_pend & s_go & ~req_all & ~ref_hit;   // not in the cycle that sets force_s
 
 wire         all_taken  = req_all;
 wire         info_taken = req_info;
@@ -149,6 +163,8 @@ begin
    if (rst)
    begin
       info_pend <= 5'd0;
+      clk_pend  <= 1'b0;
+      clk_k     <= 3'd0;
       force_s   <= 8'hFF;
       for (i = 0; i < 8; i = i + 1) sent[i] <= 4'd0;
       ptr       <= 3'd0;
@@ -167,7 +183,11 @@ begin
       if (all_taken | ref_hit)
          force_s <= 8'hFF;
       if (info_taken)
+      begin
          info_pend <= {BOARD_ID != 0, PLL_MHZ >= 50, CPU_ID != 0, N_IN > 0, N_OUT > 0};
+         clk_pend  <= (CLK10C != 0);
+         clk_k     <= 3'd0;
+      end
 
       if (busy)
       begin
@@ -198,10 +218,25 @@ begin
                tx_byte <= {1'b1, 3'd5, PLL_ARG};
                info_pend[3] <= 1'b0;
             end
-            else
+            else if (info_pend[4])
             begin
                tx_byte <= {1'b1, 3'd6, BOARD4};
                info_pend[4] <= 1'b0;
+            end
+            else
+            begin                                          // the clock record
+               case (clk_k)
+                  3'd0:    tx_byte <= {1'b1, 3'd7, 4'hA};
+                  3'd1:    tx_byte <= {1'b1, 3'd7, CD4};
+                  3'd2:    tx_byte <= {1'b1, 3'd7, CD3};
+                  3'd3:    tx_byte <= {1'b1, 3'd7, CD2};
+                  3'd4:    tx_byte <= {1'b1, 3'd7, CD1};
+                  3'd5:    tx_byte <= {1'b1, 3'd7, CD0};
+                  default: tx_byte <= {1'b1, 3'd7, 4'hB};
+               endcase
+               clk_k <= clk_k + 1'b1;
+               if (clk_k == 3'd6)
+                  clk_pend <= 1'b0;
             end
          end
          else

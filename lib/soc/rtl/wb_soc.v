@@ -450,7 +450,7 @@ begin : g_mux
       wire [18:0] panel_dbg_leds = led_base | led_dbg;
 
       wb_panel #(
-         .N_OUT(PANEL_LEDS), .N_IN(PANEL_KEYS), .CPU_ID(PANEL_CPU_ID), .PLL_MHZ(SYSCLK / 1000000),
+         .N_OUT(PANEL_LEDS), .N_IN(PANEL_KEYS), .CPU_ID(PANEL_CPU_ID), .PLL_MHZ(SYSCLK / 1000000), .PLL_10KHZ((SYSCLK + 5000) / 10000),
          .BOARD_ID(PANEL_BOARD_ID), .GAP_CLKS(SYSCLK / 1000), .REFRESH_CLKS(SYSCLK * 2)
       ) panel (
          .clk(wb_clk), .rst(mux_rst),

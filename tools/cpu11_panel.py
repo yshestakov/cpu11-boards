@@ -13,7 +13,7 @@ bitstream with the panel channel. The numbers of LEDs and keys and the CPU/PLL a
     cpu11_panel.py keys MASK                                     set all virtual keys, MASK is a number
     cpu11_panel.py serve [--host 127.0.0.1] [--port 8080]        web server: WebUI at /, WebSocket /ws, JSON /api/state
                          [--static DIR] [--refresh 5]            (index.html of DIR, default tools/panel_web)
-    cpu11_panel.py serve --demo qa7|de0                          the same with a simulated board, no hardware needed
+    cpu11_panel.py serve --demo qa7|de0|nano20k                 the same with a simulated board, no hardware needed
 
 The FPGA keeps the virtual presses until they change, also after this script ended. It cannot tell
 which presses are virtual, so the mask of the held keys is kept in the file DIR/ch3.virtual (or --state FILE);
@@ -44,7 +44,7 @@ def describe(state, labels=None):
     labels = labels or {}
     lines = []
     cpu = state.cpu_name or "unknown"
-    pll = "%d MHz" % state.pll_mhz if state.pll_mhz else "unknown"
+    pll = "%g MHz" % state.pll_mhz if state.pll_mhz else "unknown"
     lines.append("board %s, CPU %s, system clock %s, %s LEDs, %s keys" % (state.board_name or "unknown", cpu, pll, state.n_leds, state.n_keys))
     return "\n".join(lines)
 
@@ -112,7 +112,7 @@ def main(argv=None):
     sv.add_argument("--port", type=int, default=8080)
     sv.add_argument("--static", help="directory with the WebUI (index.html), default tools/panel_web if present")
     sv.add_argument("--refresh", type=float, default=5.0, help="seconds between two requests for the full state")
-    sv.add_argument("--demo", choices=("qa7", "de0"), help="serve a simulated board instead of the panel channel (to try the WebUI)")
+    sv.add_argument("--demo", choices=("qa7", "de0", "nano20k"), help="serve a simulated board instead of the panel channel (to try the WebUI)")
     args = ap.parse_args(argv)
 
     labels = None

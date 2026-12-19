@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""panel_demo - a simulated board behind the panel protocol, for `cpu11_panel.py serve --demo qa7|de0`.
+"""panel_demo - a simulated board behind the panel protocol, for `cpu11_panel.py serve --demo qa7|de0|nano20k`.
 
 It answers like wb_panel does (INFO, report all, virtual key nibbles, change bytes for the LEDs and the
 effective keys), so the WebUI can be tried and developed without a board. The LEDs run a pattern; on the QA7
@@ -16,6 +16,7 @@ import panel_proto as pp
 BOARDS = {
     "qa7": dict(n_leds=8, n_keys=6, cpu=2, pll=95, board=1),
     "de0": dict(n_leds=10, n_keys=13, cpu=3, pll=100, board=2),
+    "nano20k": dict(n_leds=8, n_keys=5, cpu=2, pll=60.75, board=3),
 }
 
 
@@ -64,10 +65,12 @@ class DemoPanel:
         out = bytes([0x80 | (1 << 4) | self.n_leds, 0x80 | (2 << 4) | self.n_keys])
         if self.cpu:
             out += bytes([0x80 | (4 << 4) | self.cpu])
-        if self.pll >= 50:
-            out += bytes([0x80 | (5 << 4) | pp.pll_to_arg(self.pll)])
+        if 50 <= self.pll <= 125:                                  # op 5 as the FPGA sends it: the whole MHz, rounded down to 5 MHz
+            out += bytes([0x80 | (5 << 4) | ((int(self.pll) - 50) // 5)])
         if self.board:
             out += bytes([0x80 | (6 << 4) | self.board])
+        if self.pll > 0:
+            out += pp.clock_record(self.pll)                       # op 7: exact
         self.emit(out)
 
     def set_leds(self, mask):

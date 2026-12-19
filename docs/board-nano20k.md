@@ -124,7 +124,7 @@ The limit is the set of half-cycle paths of the vm2 (rising to falling edge of t
 
 Targets `<cpu>_mux_<MHz>` (the macros and the settings are those of the DE0 targets of the same CPU: `image_<cpu>`, 32 KB RAM and the GPIO
 addresses of the vm3 and f11, `CPU_REGS` 1 for the vm1, `CPU_REGS` 2, `ACK_UNMAPPED` 1 and start word 5 for the t11), all with place algorithm 1 and route
-algorithm 2, one build per clock. The vm1 uses the generic register RAM (no `ram_vendor`, no `de0_vm1_vcram.v` as on the DE0: the Gowin tool takes it as it is and the vm1 runs).
+algorithm 2, one build per clock (the sweep of the other options is below). The vm1 uses the generic register RAM (no `ram_vendor`, no `de0_vm1_vcram.v` as on the DE0: the Gowin tool takes it as it is and the vm1 runs).
 
 ### The clock ladders
 
@@ -162,6 +162,31 @@ Link test `tools/board_link_test.py --chunk 32` (the t11 with `--program t11`), 
 The builds with the least margin are the vm1 at 85.5 MHz (+0.14) and the lsi at 72 MHz (+0.23): they are the first to check again after any change.
 
 The first pass of the other six CPUs, **`<cpu>_mux_54` for each**, also passes the link test 9/9 (vm1, vm3, lsi, t11, f11, am4; link divisor 58).
+
+### The place and route option sweep
+
+For the 13 targets just above the best builds, all six combinations of `-place_option 0/1` and `-route_option 0/1/2` (`p<place> r<route>`; `p1 r2` is the default of
+`gw_project.py`). Fmax in MHz, the best combination in bold; **no build reaches its clock** (the last column: best Fmax minus the clock):
+
+| CPU | Clock | p0 r0 | p0 r1 | p0 r2 | p1 r0 | p1 r1 | p1 r2 | Best | Margin |
+|-----|-------|-------|-------|-------|-------|-------|-------|------|--------|
+| vm1 | 90 | 84.6 | 85.5 | **85.7** | 76.2 | 80.9 | 80.8 | p0 r2 | -4.3 |
+| vm1 | 94.5 | 88.6 | 87.7 | **90.2** | 84.6 | 82.9 | 87.0 | p0 r2 | -4.3 |
+| vm1 | 99 | 76.0 | 77.1 | 76.5 | 79.7 | **85.0** | 83.5 | p1 r1 | -14.0 |
+| f11 | 81 | 73.1 | 72.6 | 75.3 | 76.2 | 75.6 | **78.8** | p1 r2 | -2.2 |
+| f11 | 85.5 | 75.9 | 75.9 | 76.9 | 77.3 | 77.8 | **81.1** | p1 r2 | -4.4 |
+| lsi | 75.6 | 70.8 | 71.2 | 71.4 | 72.9 | 74.0 | **74.6** | p1 r2 | -1.0 |
+| lsi | 81 | 74.1 | **75.8** | 74.6 | 72.9 | 75.2 | 74.7 | p0 r1 | -5.2 |
+| t11 | 60.75 | 52.6 | 52.7 | 53.3 | 57.4 | 56.6 | **58.6** | p1 r2 | -2.1 |
+| t11 | 63 | 57.3 | 57.7 | 58.5 | 58.8 | 58.5 | **59.6** | p1 r2 | -3.4 |
+| am4 | 60.75 | 54.5 | **54.5** | 54.2 | 53.6 | 54.0 | 54.2 | p0 r1 | -6.2 |
+| am4 | 63 | 53.9 | 54.1 | 54.0 | 54.8 | 54.9 | **55.5** | p1 r2 | -7.5 |
+| vm3 | 58.5 | 48.8 | 48.9 | 50.5 | 50.5 | 51.8 | **52.5** | p1 r2 | -6.0 |
+| vm3 | 60.75 | 48.9 | 51.2 | 51.6 | **51.7** | 51.5 | 51.0 | p1 r0 | -9.1 |
+
+`p1 r2` is the best combination for 7 of the 13 targets; `p0 r2` wins 2, `p0 r1` 2, `p1 r1` 1 and `p1 r0` 1, so there is no combination that
+is always the best and none of the others beats `p1 r2` where it matters (the closest miss is the vm1 at 94.5 MHz with `p0 r2`: 90.2 MHz, 4.3 MHz short). The best builds above (built with `p1 r2` only, their own clocks were not swept) stay the best of the six CPUs:
+vm1 85.5, f11 75.6, lsi 72, t11 58.5, am4 58.5 and vm3 54 MHz. The sweep was one build per combination (no seeds).
 
 ## The debug module and GDB
 
@@ -230,7 +255,7 @@ The link divisor is chosen so that the FPGA is **not slower** than the host (a s
 
 ## Not done
 
-- A clock search for the debug targets (only 49.5 and 54 MHz were built); the other six CPUs were searched with one set of place and route options only (no option sweep as for the vm2).
+- A clock search for the debug targets (only 49.5 and 54 MHz were built); the option sweep of the other six CPUs covered only the 13 targets just above the best builds.
 - GDB with a compiled program (only the demo loop) on any CPU of this board.
 - The buttons S1/S2 and the LEDs were not tried (S1 was wired to the wrong panel key in the first build and is fixed in the sources; no board test after the fix).
 - No long run; no check of the physical pin of the UART beyond the link test (it works).

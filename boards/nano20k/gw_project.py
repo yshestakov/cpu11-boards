@@ -31,7 +31,10 @@ def main():
     edam = yaml.safe_load(open(a.edam))
     lines = ["set_device %s%s -name %s" % (a.part, " -device_version " + a.device_version if a.device_version else "", a.device_name)]
     incdirs = []
-    for f in edam["files"]:
+    # the macros of nano20k_defs.core must be seen by every file (the CPU cores come first in the FuseSoC order and read ROM file
+    # names from macros): move its files to the front
+    files = sorted(edam["files"], key=lambda f: 0 if str(f.get("core", "")).startswith("yshestakov:boards:nano20k_defs") else 1)
+    for f in files:
         name = f["name"]
         ft = f.get("file_type", "")
         if f.get("is_include_file"):

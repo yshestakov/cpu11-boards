@@ -133,7 +133,7 @@ run at 85 MHz: the Cyclone III is slower and its fitter finds different critical
   `ram_vendor` is not needed for them); the f11 uses 5259 logic elements, the debug variant 10491 (68 %).
 - **t11: no bus timeout**, so unmapped addresses are acknowledged (`DE0_ACK_UNMAPPED=1`), the IREQ/IVEC registers (`DE0_CPU_REGS=2`) and the start word 5 (`DE0_START=5`, the BSEL pins: start at address 0), as on the QA7. The link test
   with `--program t11` (warm and power reset over the link) passes on the DE0.
-- **The panel** reports the clock in a nibble `(MHz - 50) / 5`, valid for 50 to 125 MHz: all the targets are inside that range (65 reads as 65, 70 as 70 ...); a build above 125 MHz would be reported wrongly.
+- **The panel** reports the clock in a nibble `(MHz - 50) / 5`, valid for 50 to 125 MHz: all the targets are inside that range (65 reads as 65, 70 as 70 ...); a build above 125 MHz would be reported wrongly (a bitstream built after 2026-12-19 also sends the exact clock as a record, op 7, see docs/panel.md; the bitstreams of this table were not rebuilt with it).
 - All the targets use `WB_MEM_BYTE_LANES` (see "Build with Quartus 13.0sp1") and the loop limit of `de0_quartus.tcl`.
 
 ### Tests on the board

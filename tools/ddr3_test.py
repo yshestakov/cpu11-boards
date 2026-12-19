@@ -55,10 +55,11 @@ class HostMem:
 
     def info(self):
         self.send(b"I")
-        r = self.recv(17, 5)
-        assert r[:2] == b"D3" and r[16:] == b"k", r
-        hit, miss, evict = struct.unpack("<III", r[4:16])
-        return {"calibrated": bool(r[2]), "addr_w": r[3], "hits": hit, "misses": miss, "evictions": evict}
+        r = self.recv(23, 5)
+        assert r[:2] == b"D3" and r[22:] == b"k", r
+        hit, miss, evict, lat, slow = struct.unpack("<IIIHI", r[4:22])
+        return {"calibrated": bool(r[2]), "addr_w": r[3], "hits": hit, "misses": miss, "evictions": evict,
+                "latency_max_clocks": lat, "slow_over_62": slow}
 
     def write(self, addr, words):
         for i in range(0, len(words), 4096):

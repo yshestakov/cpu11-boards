@@ -48,7 +48,8 @@ wire [ADDR_W-1:0] wb_adr;
 wire [15:0]   wb_dat_w, wb_dat_r;
 wire          wb_cyc, wb_stb, wb_we, wb_ack;
 wire [1:0]    wb_sel;
-wire [31:0]   cnt_hit, cnt_miss, cnt_evict;
+wire [31:0]   cnt_hit, cnt_miss, cnt_evict, cnt_slow;
+wire [15:0]   lat_max;
 
 wb_ddr3_mig #(.ADDR_W(ADDR_W), .CACHE_AW(CACHE_AW)) ddr3
 (
@@ -59,7 +60,7 @@ wb_ddr3_mig #(.ADDR_W(ADDR_W), .CACHE_AW(CACHE_AW)) ddr3
    .ui_clk(ui_clk), .ui_rst(ui_rst), .init_calib_complete(calib),
    .wb_adr_i(wb_adr), .wb_dat_i(wb_dat_w), .wb_dat_o(wb_dat_r), .wb_cyc_i(wb_cyc), .wb_we_i(wb_we),
    .wb_sel_i(wb_sel), .wb_stb_i(wb_stb), .wb_ack_o(wb_ack),
-   .cnt_hit(cnt_hit), .cnt_miss(cnt_miss), .cnt_evict(cnt_evict)
+   .cnt_hit(cnt_hit), .cnt_miss(cnt_miss), .cnt_evict(cnt_evict), .lat_max(lat_max), .cnt_slow(cnt_slow)
 );
 
 // ---- the link: channel 0 the host memory, channel 1 an echo
@@ -89,7 +90,7 @@ wb_hostmem #(.ADDR_W(ADDR_W), .TX_GAP(1200)) hostmem
    .tx_data_o(hm_tx_data), .tx_valid_o(hm_tx_valid),
    .wb_adr_o(wb_adr), .wb_dat_o(wb_dat_w), .wb_dat_i(wb_dat_r), .wb_cyc_o(wb_cyc), .wb_stb_o(wb_stb),
    .wb_we_o(wb_we), .wb_sel_o(wb_sel), .wb_ack_i(wb_ack),
-   .calib_i(calib), .hit_i(cnt_hit), .miss_i(cnt_miss), .evict_i(cnt_evict), .busy_o(hm_busy)
+   .calib_i(calib), .hit_i(cnt_hit), .miss_i(cnt_miss), .evict_i(cnt_evict), .lat_max_i(lat_max), .slow_i(cnt_slow), .busy_o(hm_busy)
 );
 
 // channel 1: echo

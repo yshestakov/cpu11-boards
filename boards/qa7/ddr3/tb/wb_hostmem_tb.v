@@ -24,7 +24,7 @@ wb_hostmem #(.ADDR_W(28), .TX_GAP(6)) dut (
    .tx_data_o(tx_data), .tx_valid_o(tx_valid),
    .wb_adr_o(wb_adr), .wb_dat_o(wb_dat_o), .wb_dat_i(wb_dat_i), .wb_cyc_o(wb_cyc), .wb_stb_o(wb_stb),
    .wb_we_o(wb_we), .wb_sel_o(wb_sel), .wb_ack_i(wb_ack),
-   .calib_i(1'b1), .hit_i(32'h11223344), .miss_i(32'h55667788), .evict_i(32'h99AABBCC), .busy_o(busy));
+   .calib_i(1'b1), .hit_i(32'h11223344), .miss_i(32'h55667788), .evict_i(32'h99AABBCC), .lat_max_i(16'h0123), .slow_i(32'h0A0B0C0D), .busy_o(busy));
 
 // the memory
 reg [15:0] mem [0:65535];
@@ -101,11 +101,12 @@ begin
    repeat (5) @(posedge clk); rst = 1'b0; repeat (5) @(posedge clk);
 
    // I: info
-   nrx = 0; send("I"); wait_idle(17);
+   nrx = 0; send("I"); wait_idle(23);
    check(rxb[0] == "D" && rxb[1] == "3" && rxb[2] == 8'h01 && rxb[3] == 8'd28, "info header");
    check({rxb[7], rxb[6], rxb[5], rxb[4]} == 32'h11223344, "info hits");
    check({rxb[11], rxb[10], rxb[9], rxb[8]} == 32'h55667788, "info misses");
-   check({rxb[15], rxb[14], rxb[13], rxb[12]} == 32'h99AABBCC && rxb[16] == "k", "info evictions and k");
+   check({rxb[15], rxb[14], rxb[13], rxb[12]} == 32'h99AABBCC && rxb[22] == "k", "info evictions and k");
+   check({rxb[17], rxb[16]} == 16'h0123 && {rxb[21], rxb[20], rxb[19], rxb[18]} == 32'h0A0B0C0D, "info latency");
 
    // W: 5 words at 0x100, R them back
    nrx = 0; send("W"); send32(32'h100); send16(16'd5);
@@ -150,7 +151,7 @@ begin
    check({rxb[4], rxb[3], rxb[2], rxb[1]} == 32'd50, "T read only, other seed: all 50 words differ");
 
    // an unknown byte is ignored, the next command works
-   nrx = 0; send(8'h7F); send("I"); wait_idle(17); check(rxb[0] == "D", "unknown byte ignored");
+   nrx = 0; send(8'h7F); send("I"); wait_idle(23); check(rxb[0] == "D", "unknown byte ignored");
 
    if (errors == 0) $display("WB_HOSTMEM TEST PASSED"); else $display("WB_HOSTMEM TEST FAILED: %0d errors", errors);
    $finish;

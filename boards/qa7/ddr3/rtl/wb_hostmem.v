@@ -4,7 +4,8 @@
 // A Wishbone master (16-bit data, byte address ADDR_W) controlled by commands on a channel of wb_uart_mux, for the bring-up of
 // the DDR3 (wb_ddr3) without a CPU. Everything is little endian; every reply ends with 'k' (0x6B).
 //
-//   'I'                                  info:    'D' '3' calib(1) ADDR_W(1) hits(4) misses(4) evictions(4) 'k'
+//   'I'                                  info:    'D' '3' calib(1) ADDR_W(1) hits(4) misses(4) evictions(4) latency_max(2) slow(4) 'k'
+//                                        (latency_max: the longest access of the bridge in clocks; slow: accesses over 62 clocks)
 //   'W' addr(4) n(2) data(2n)            write n words from the byte address addr                           'k'
 //   'R' addr(4) n(2)                     read n words                                                       data(2n) 'k'
 //   'T' addr(4) count(4) stride(4) seed(2) flags(1)
@@ -43,6 +44,8 @@ module wb_hostmem #(
    input  [31:0]        hit_i,
    input  [31:0]        miss_i,
    input  [31:0]        evict_i,
+   input  [15:0]        lat_max_i,
+   input  [31:0]        slow_i,
    output reg           busy_o
 );
 
@@ -176,8 +179,10 @@ begin
                     rb[4]  <= hit_i[7:0];   rb[5]  <= hit_i[15:8];   rb[6]  <= hit_i[23:16];   rb[7]  <= hit_i[31:24];
                     rb[8]  <= miss_i[7:0];  rb[9]  <= miss_i[15:8];  rb[10] <= miss_i[23:16];  rb[11] <= miss_i[31:24];
                     rb[12] <= evict_i[7:0]; rb[13] <= evict_i[15:8]; rb[14] <= evict_i[23:16]; rb[15] <= evict_i[31:24];
-                    rb[16] <= 8'h6B;
-                    rsp_n <= 5'd17; rsp_i <= 5'd0; st <= S_RSP;
+                    rb[16] <= lat_max_i[7:0]; rb[17] <= lat_max_i[15:8];
+                    rb[18] <= slow_i[7:0]; rb[19] <= slow_i[15:8]; rb[20] <= slow_i[23:16]; rb[21] <= slow_i[31:24];
+                    rb[22] <= 8'h6B;
+                    rsp_n <= 5'd23; rsp_i <= 5'd0; st <= S_RSP;
                  end
             "W", "R": begin na <= 4'd6;  st <= S_ARG; busy_o <= 1'b1; end
             "T":      begin na <= 4'd15; st <= S_ARG; busy_o <= 1'b1; end

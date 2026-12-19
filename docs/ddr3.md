@@ -3,7 +3,7 @@
 Goal: more RAM for the PDP-11 CPUs on the QMTech QA7 (`QM_XC7A35T_DDR3`), above all for the vm3 and f11 with their MMU (22-bit physical address, 4 MB),
 where the block RAM allows only 16 to 32 KB. Plan and decisions: the milestones M0 to M4 below.
 
-**Status (2026-12-19): M0 to M4 (f11) are done: the bridge works in xsim against the real MIG and DDR3 model, the whole 256 MB passes the tests on the QA7 board, and the vm3 and the f11 run from the DDR3 and test 2 MB of it through their 22-bit MMUs.** The vm2, the am4, the lsi and the vm1 run from the DDR3 too (at 50 MHz, no MMU). The t11 is not done.
+**Status (2026-12-19): M0 to M4 (f11) are done: the bridge works in xsim against the real MIG and DDR3 model, the whole 256 MB passes the tests on the QA7 board, and the vm3 and the f11 run from the DDR3 and test 2 MB of it through their 22-bit MMUs.** The vm2, the am4, the lsi, the vm1 and the t11 run from the DDR3 too (at 50 MHz, no MMU).
 
 ## The memory
 
@@ -63,6 +63,7 @@ The rest could be a backing store for emulated disks (not planned yet).
 | `boards/qa7/qa7.core`: targets `f11_ddr3`, `f11_ddr3_mmu`, `f11_ddr3_mmu_50` | M4: the f11 with a 2 MB RAM window in the DDR3 at 100 MHz (PI program / MMU test), and the MMU test at 50 MHz |
 | `boards/qa7/qa7.core`: targets `vm2_ddr3`, `vm2_ddr3_mem`; `lib/soc/tst/vm2_memtest.s`, `.mem` | M4: the vm2 with the RAM in the DDR3 at 50 MHz (PI program / memory test) |
 | `boards/qa7/qa7.core`: targets `am4_ddr3`, `am4_ddr3_mem` | M4: the am4 with the RAM in the DDR3 at 50 MHz (PI program / the memory test of the vm2) |
+| `boards/qa7/qa7.core`: targets `t11_ddr3`, `t11_ddr3_mem` | M4: the t11 with the RAM in the DDR3 at 50 MHz (the t11 test program / the memory test of the vm1) |
 | `boards/qa7/qa7.core`: targets `vm1_ddr3`, `vm1_ddr3_mem`; `lib/soc/tst/vm1_memtest.s`, `.mem` | M4: the vm1 with the RAM in the DDR3 at 50 MHz (PI program / memory test) |
 | `boards/qa7/qa7.core`: targets `lsi_ddr3`, `lsi_ddr3_mem` | M4: the lsi with the RAM in the DDR3 at 50 MHz (PI program / the memory test of the vm2) |
 
@@ -245,6 +246,15 @@ simulation in the lsi SoC. Build WNS +0.758 ns, WHS +0.008 ns (the smallest hold
 address 0 after the reset, so the memory test has its own start (`lib/soc/tst/vm1_memtest.s`: `jmp @#start` at 0, otherwise the program of the vm2). PI, 600 digits: **394 ticks** at 50 MHz with the DDR3, 167 ticks at 125 MHz with the block RAM
 (418 scaled to 50 MHz): no slower. The link test passes, the memory test prints **`MWVOK` on 4 runs of 4** (simulated in the vm1 SoC first). Build WNS +0.906 ns, WHS +0.017 ns.
 
+### The t11
+
+`t11_ddr3` (the t11 test program) and `t11_ddr3_mem` (the memory test of the vm1: the T-11 starts at address 0 as well, `QA7_START=5`, and the test program of the vm1 starts there with `jmp @#start`). The t11 has **no bus timer**, so a slow access only waits for
+READY, and no clock limit comes from the DDR3 latency; the SoC still runs at **50 MHz** (`ui_clk / 2`, the same clocking as the others). The case to watch was the **interrupt acknowledge cycle, which cannot be stalled**: its vector comes from the VIC
+through `wbi_dat_i`, not from the memory, and the CPU then fetches PC and PSW from the RAM in ordinary cycles that may wait, so the DDR3 latency does not reach the unstallable cycle.
+Result: the memory test prints **`MWVOK` on 4 runs of 4** (simulated in the t11 SoC first); the link test of the t11 program (`tools/board_link_test.py --program t11`: echo, warm and power reset, the interrupt test banner, the echo of all 256 values
+through the console) passes **5 runs of 5**, each with two CPU restarts. (Run it with `--program t11`: the default expects the PI banner.) There is no PI program for the t11, so no speed comparison with block RAM was made.
+Build WNS +0.906 ns, WHS +0.008 ns.
+
 ## Milestones
 
 | | Content | State |
@@ -253,7 +263,7 @@ address 0 after the reset, so the memory test has its own start (`lib/soc/tst/vm
 | M1 | the bridge and its simulation against the real MIG, DDR3 model | **done** (this document) |
 | M2 | a board target without a CPU: MIG + bridge + a host master on the link (`wb_hostmem`, not the `wb_dbg` window), the 200 MHz MMCM, throughput and the memory test | **done on the board** |
 | M3 | the vm3 with 2 MB through the bridge: `wb_soc` memory port, SoC clock `ui_clk` / 2, the reset held until the calibration, PI time against the block RAM, the MMU memory test | **done on the board** (cache counters on the panel and a window up to 4 MB: not done) |
-| M4 | the f11 (done on the board, with the bus timer caveat above), the vm2, the am4, the lsi and the vm1 (done at 50 MHz) and the t11 (not started) | f11, vm2, am4, lsi, vm1 **done**, the t11 open |
+| M4 | the f11 (done on the board, with the bus timer caveat above), the vm2, the am4, the lsi, the vm1 and the t11 (done at 50 MHz) | **all seven CPUs done** |
 
 ## Open points
 

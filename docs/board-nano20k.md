@@ -6,7 +6,7 @@ The Tang Nano 20K (Gowin GW2AR-LV18QN88C8/I7, GW2A-18, 20736 LUT4, 46 BSRAM of 1
 **Status (2026-12-19): the vm2 runs on the board at 60.75 MHz** (`vm2_mux_60_75`). Built with the Gowin IDE 1.9.8 (`gw_sh`), loaded into the
 SRAM with `openFPGALoader`, link test `tools/board_link_test.py --chunk 32` 9/9 (PI program on the PDP-11, echo of 20000 random bytes,
 warm and power reset over the link). **The other six CPUs (vm1, vm3, lsi, t11, f11, am4) also pass the link test 9/9 at 54 MHz and at their best clock** (vm1 85.5, f11 75.6, lsi 72, t11 58.5, am4 58.5, vm3 54 MHz;
-see "The other six CPUs"). **All seven also run with `wb_dbg`** (`<cpu>_mux_dbg_54`): `tools/board_dbg_test.py --soak` passes 11/11 on each and a GDB session works (see "The debug
+see "The other six CPUs"). **All seven also run with `wb_dbg`** (`<cpu>_mux_dbg_54`): `tools/board_dbg_test.py --soak` passes 11/11 on each and GDB works, also with a program compiled by GCC (see "The debug
 module and GDB"). The buttons and the LEDs were not tried on this board (see the last section).
 
 ## What is where
@@ -227,10 +227,30 @@ build/gdb-pdp11/obj/gdb/gdb -batch -nx -x gdb-port/pdp11.gdbinit -ex "target rem
 The 11 checks: attach, 10 free runs stopped by Ctrl-C, 5 breakpoint stops, a write watchpoint in free run, memory and register access, and the soak (300 Ctrl-C stops at random moments,
 200 breakpoint stops, 100 free run watchpoint stops and 40 random memory blocks of 1..1024 bytes, **0 bad in all of them on every CPU**, 2 to 3 minutes per CPU).
 The GDB session stops in the demo loop (`inc r0` / `mov r0, @#3000` / `br`), shows `The target architecture is set to "auto" (currently "pdp11")`, `pc`, `sp` and `r0`
-in octal, and three `stepi` move the PC along the loop. Only the demo loop was debugged, not a compiled program (as on the DE0).
+in octal, and three `stepi` move the PC along the loop. The demo loop is the program of this session; a compiled C program follows below.
 
 The memory blocks of up to 1024 bytes of the soak pass although a plain write burst of more than about 64 bytes loses bytes on this board (next section): the debug protocol
 is a request and reply exchange, which probably keeps the bursts short (not checked: the host program and the bridge were not changed for this board).
+
+### GDB with a compiled program
+
+`gdb-port/example/main.c` (`add()` stores the sum in the global `counter`, `main` calls it five times and loops) compiled by `pdp11-aout-gcc` 15.2.0 for each CPU and debugged on the `<cpu>_mux_dbg_54`
+build of the same CPU (2026-12-19). The option is the CPU's: **`-mbm1` for the vm1, `-mbm2` for the vm2, `-m10` for the vm3, lsi, t11, f11 and am4** (all of them remove the `setd`/`seti`
+that GCC puts at the start of `main` and that trap on a CPU without an FPU; `-m10` is the base PDP-11 instruction set, which every CPU here has).
+
+```sh
+pdp11-aout-gcc -O0 -mbm2 -c gdb-port/example/main.c -o vm2.o
+pdp11-aout-ld -Ttext 0x1000 -e _main -o vm2.out vm2.o          # 0x1000: away from the vectors and the demo code (see docs/gdb-port.md)
+# bridge with --channels 5 on /dev/ttyUSB2 and tools/cpu11_gdb.py --dev <link-dir>/ch4 --listen 127.0.0.1:3368, then
+build/gdb-pdp11/obj/gdb/gdb -batch -nx -x gdb-port/pdp11.gdbinit vm2.out -ex "set remotetimeout 30" -ex "target remote 127.0.0.1:3368" -ex load \
+    -ex 'set $sp = 02000' -ex 'set $pc = main' -ex "break add" -ex continue -ex bt -ex finish -ex delete \
+    -ex 'watch *(short*)&counter' -ex continue -ex continue -ex continue -ex detach
+```
+
+The same output on all seven CPUs: `load` puts `.text` (0x62 bytes) at 0x1000 and `.data` at 0x1062, `break add` stops at 0x1012 (after the prologue),
+`bt` shows `#0 add`, `#1 main`, `finish` returns to `main` (0x104c), and the hardware watchpoint on `counter` stops three times with the old and new values `0 -> 01`, `01 -> 03`, `03 -> 06` (octal,
+the stop is one instruction after the store, at `add+30`; the vm1 code from `-mbm1` is 4 bytes shorter there: `add+26`). So the unwinder and the debug module work with the vm1, vm3, lsi, t11, f11 and am4 as they did before only on the vm2 (DE0, QA7).
+Still no source level debugging (the PDP-11 GCC emits no debug information), and only this one small program.
 
 ## The USB UART of the board loses bytes in bursts
 
@@ -251,12 +271,13 @@ The link divisor is chosen so that the FPGA is **not slower** than the host (a s
 | `vm2_mux_60_75`: link test with `--chunk 32` | 9/9; the panel reports board 3, vm2, 60 MHz, 8 LEDs, 5 keys |
 | `vm1/vm3/lsi/t11/f11/am4_mux_54`: link test with `--chunk 32` | 9/9 each; and the best builds, vm1 85.5, f11 75.6, lsi 72, t11 58.5, am4 58.5 MHz: 9/9 each (see "The other six CPUs") |
 | `<cpu>_mux_dbg_54` for the seven CPUs: `board_dbg_test.py --soak` and a GDB session | 11/11 each, 0 bad in the soak; GDB stops, shows the registers and steps (see "The debug module and GDB") |
+| `<cpu>_mux_dbg_54` for the seven CPUs: a C program compiled by `pdp11-aout-gcc`, `load`, `break add`, `bt`, `finish`, a watchpoint | the same output on all seven (see "GDB with a compiled program") |
 | `gw_sh` build of `vm2_mux_54`, the 11 ladder targets and the 51 targets of the other six CPUs (18 first-pass, 33 clock search) and the 14 debug targets | all build (about 45 s to 1 min each, up to 6 in parallel) |
 
 ## Not done
 
 - A clock search for the debug targets (only 49.5 and 54 MHz were built); the option sweep of the other six CPUs covered only the 13 targets just above the best builds.
-- GDB with a compiled program (only the demo loop) on any CPU of this board.
+- GDB with a bigger program than the 4-function example, and source level debugging (the PDP-11 GCC has no debug output).
 - The buttons S1/S2 and the LEDs were not tried (S1 was wired to the wrong panel key in the first build and is fixed in the sources; no board test after the fix).
 - No long run; no check of the physical pin of the UART beyond the link test (it works).
 - The bitstream is loaded into the SRAM only (volatile); programming the flash was not tried.

@@ -63,7 +63,9 @@ module wb_soc #(
    parameter DEBUG        = 0,
    parameter [11:0] DBG_VEC = 12'o310,    // DEBUG = 1: vector of the debug interrupt (priority 7)           // 1 - debug module wb_dbg between the CPU and the interconnect (ports dbg_*; docs/wb-dbg.md)
    parameter MEM_EXT      = 0,           // 1 - the RAM is outside (mem_* port, e.g. wb_ddr3), wb_mem is not instantiated
-   parameter PANEL_DEBUG  = 0            // PANEL: 1 - 7 more LEDs after the others show the state of the console UART (needs 8 + PANEL_XLEDS + 7 <= 15)
+   parameter PANEL_DEBUG  = 0,           // PANEL: 1 - 7 more LEDs after the others show the state of the console UART (needs 8 + PANEL_XLEDS + 7 <= 15)
+   parameter MEM_TYPE     = 0,           // PANEL: kind of the RAM for the memory record: 1 block RAM, 2 SDRAM, 3 DDR3; 0 - block RAM, or unknown if MEM_EXT = 1
+   parameter MEM_KB_LOG2  = 0            // PANEL: log2 of the size of the RAM in KB (DDR3 256 MB: 18); 0 - the window, 2**(MEM_AW + 1) bytes
 )(
    input          osc_clk,             // external oscillator clock
    input          sys_clk_p,           // system clock positive phase
@@ -484,7 +486,10 @@ begin : g_mux
 
       wb_panel #(
          .N_OUT(PANEL_LEDS), .N_IN(PANEL_KEYS), .CPU_ID(PANEL_CPU_ID), .PLL_MHZ(SYSCLK / 1000000), .PLL_10KHZ((SYSCLK + 5000) / 10000),
-         .BOARD_ID(PANEL_BOARD_ID), .GAP_CLKS(SYSCLK / 1000), .REFRESH_CLKS(SYSCLK * 2)
+         .BOARD_ID(PANEL_BOARD_ID),
+         .MEM_TYPE((MEM_TYPE != 0) ? MEM_TYPE : (MEM_EXT ? 0 : 1)),
+         .MEM_KB_LOG2((MEM_KB_LOG2 != 0) ? MEM_KB_LOG2 : (MEM_AW - 9)), .WIN_KB_LOG2(MEM_AW - 9),
+         .GAP_CLKS(SYSCLK / 1000), .REFRESH_CLKS(SYSCLK * 2)
       ) panel (
          .clk(wb_clk), .rst(mux_rst),
          .out_i(panel_dbg_leds[PANEL_LEDS-1:0]), .in_i(panel_keys_i), .in_o(panel_keys_o),

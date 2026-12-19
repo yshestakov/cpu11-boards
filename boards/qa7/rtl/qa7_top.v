@@ -65,6 +65,8 @@
 // ui_clk (100 MHz) of the MIG by an MMCM (QA7_DDR3_DIV), the CPU is held in reset until the DDR3 is calibrated.
 // QA7_SYS_CLOCK must be 800000000 / QA7_DDR3_DIV.
 `define QA7_MEM_EXT 1
+`define QA7_MEM_TYPE 3              // reported by the panel: DDR3, 256 MB = 2**18 KB (MT41J128M16)
+`define QA7_MEM_KB_LOG2 18
 `ifndef QA7_DDR3_CACHE_AW
 `define QA7_DDR3_CACHE_AW 11        // lines of the cache: 2**11 = 2048 lines of 16 bytes = 32 KB
 `endif
@@ -79,6 +81,8 @@
 `endif
 `else
 `define QA7_MEM_EXT 0
+`define QA7_MEM_TYPE 0              // block RAM (the panel computes the size from QA7_MEM_AW)
+`define QA7_MEM_KB_LOG2 0
 `endif
 
 module qa7_top
@@ -219,6 +223,8 @@ wb_soc #(
    .READER(`QA7_READER),
    .MEM_AW(`QA7_MEM_AW),
    .MEM_EXT(`QA7_MEM_EXT),
+   .MEM_TYPE(`QA7_MEM_TYPE),
+   .MEM_KB_LOG2(`QA7_MEM_KB_LOG2),
    .GPIO_ADDR(`QA7_GPIO_ADDR),
    .GPIO_AMASK(`QA7_GPIO_AMASK),
    .GPIO_SEL(`QA7_GPIO_SEL),

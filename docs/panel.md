@@ -117,7 +117,7 @@ reserved control bytes are ignored.
 | Control byte | Direction | Meaning |
 |--------------|-----------|---------|
 | `0x80` (op 0, arg 0) | host to FPGA | report all nibbles |
-| `0x81` (op 0, arg 1) | host to FPGA | report INFO (the bytes below, in the order of the opcodes: LEDs, keys, CPU, PLL, board, then the clock record) |
+| `0x81` (op 0, arg 1) | host to FPGA | report INFO (the bytes below, in the order of the opcodes: LEDs, keys, CPU, PLL, board, then the clock record and the memory record) |
 | op 1, arg n | FPGA to host | number of LEDs, 0..15 |
 | op 2, arg n | FPGA to host | number of keys, 0..15 |
 | op 3 | | reserved (display) |
@@ -125,6 +125,7 @@ reserved control bytes are ignored.
 | op 5, arg n | FPGA to host | system clock `(MHz - 50) / 5`, 50..125 MHz, **rounded down to 5 MHz**; not sent below 50 MHz (kept for hosts that do not know op 7) |
 | op 6, arg n | FPGA to host | board ID: 1 `qa7`, 2 `de0`, 3 `nano20k`; not sent if 0 |
 | op 7, arg 0xA, 0..9, 0xB | FPGA to host | **clock record**: `0xFA`, five bytes `0xF0 \| d`, `0xFB`; see below; not sent if the clock is 0 |
+| op 7, arg 0xC, 0..9, 0xD | FPGA to host | **memory record**: `0xFC`, five bytes `0xF0 \| d`, `0xFD`; see below; not sent if the memory type is 0 |
 
 The limit of 15 signals per class comes from the 4-bit argument that carries the count.
 
@@ -136,6 +137,17 @@ until the next INFO. The FPGA sends the record at the end of INFO (after the boa
 the record to op 5 (`PanelState.pll_mhz`: a float if the clock is not a whole number of MHz). The clock comes from the parameter `PLL_10KHZ` of `wb_panel` (`wb_soc` passes `(SYSCLK + 5000) / 10000`;
 0 takes `PLL_MHZ * 100`), the digits are computed at elaboration, no logic. Bitstreams built before 2026-12-19 have op 5 only.
 
+**The memory record (op 7, markers 0xC and 0xD).** Which memory the RAM of the PDP-11 is and how much of it there is: five digits `t mm ww` between `0xFC` and `0xFD`.
+`t` is the type: **1 block RAM** (inside the FPGA), **2 SDRAM**, **3 DDR3** (4..9 are free, a host shows an unknown one as `memoryN`). `mm` is the size of the memory as the log2 of its size in KB (`04` is 16 KB, `13` is 8 MB,
+`18` is 256 MB), `ww` the same for the **window**, the part of the memory the SoC maps for the CPU (`MEM_AW`: the PDP-11 sees a 64 KB or 2 MB window of the 256 MB of the DDR3). Example, the QA7 with the DDR3 and a 2 MB window, `3 18 11`:
+`0xFC 0xF3 0xF1 0xF8 0xF1 0xF1 0xFD`. The record follows the clock record, so a host that does not know it sees only op 7 bytes with the arguments 0xC, 0..9 and 0xD, which the clock record decoder of this document
+already ignores (a digit outside a record is dropped; a start byte of one record discards an open record of the other kind; a record that ends with the wrong marker or has a number of digits other than five is dropped).
+The values come from the parameters of `wb_soc`: `MEM_TYPE` (0 means block RAM, or unknown when `MEM_EXT = 1`, the record is then not sent), `MEM_KB_LOG2` (0 means the window) and `MEM_AW` (the window, `MEM_AW - 9`):
+a board with a block RAM (`MEM_EXT = 0`) needs nothing, the QA7 with the DDR3 sets `QA7_MEM_TYPE = 3` and `QA7_MEM_KB_LOG2 = 18` (the MT41J128M16, 256 MB). `wb_panel` has the parameters `MEM_TYPE`, `MEM_KB_LOG2` and `WIN_KB_LOG2`.
+A board with an SDR SDRAM sets type 2 and its size the same way (see [mem_ctrl.md](mem_ctrl.md)). The host: `PanelState.mem_type / mem_name / mem_bytes / win_bytes / mem_text` (`DDR3 256 MB, window 2 MB`;
+`block RAM 16 KB` when the window is all of the memory), `pp.memory_record(...)` builds one, the WebSocket `info` has `memory`, `memory_bytes` and `window_bytes` (`null` for a bitstream that does not send the record), the WebUI shows a badge.
+Bitstreams built before this record was added do not send it: `cpu11_panel.py info` says `memory not reported`.
+
 Example: LED10 is bit 2 of nibble 2, a frame `0x20 | v` with `v` bit 2 set, so `0x24`. A virtual press of key 4 is
 nibble 1, value 1: `0x51`. A byte equal to the multiplexer escape (0x10) is escaped by `wb_uart_mux` and is
 transparent here.
@@ -146,6 +158,7 @@ transparent here.
 
 ```sh
 tools/cpu11_panel.py info            # board qa7, CPU f11, system clock 100 MHz, 15 LEDs, 10 keys
+                                     # memory DDR3 256 MB, window 2 MB
 tools/cpu11_panel.py show            # LEDs and keys, MSB first, * = lit / pressed
 tools/cpu11_panel.py watch           # follow the changes
 tools/cpu11_panel.py tap 2 --ms 200  # press key 2 for 200 ms
@@ -192,7 +205,8 @@ Server to client, on connect and after every change, always the whole state:
 
 ```json
 {"type": "state", "link": true,
- "info": {"board": "qa7", "cpu": "f11", "pll_mhz": 100, "leds": 15, "keys": 10},
+ "info": {"board": "qa7", "cpu": "f11", "pll_mhz": 100, "leds": 15, "keys": 10,
+          "memory": "DDR3", "memory_bytes": 268435456, "window_bytes": 2097152},
  "leds": [0, 0, 1, ...], "keys": [0, 1, ...], "virtual": [false, true, ...], "labels": {}}
 ```
 

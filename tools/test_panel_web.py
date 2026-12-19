@@ -105,6 +105,10 @@ class LogicTest(unittest.TestCase):
         self.assertEqual(self.call("infoBadges", {"board": "qa7", "cpu": "vm2", "pll_mhz": 95}), ["qa7", "CPU vm2", "95 MHz"])
         self.assertEqual(self.call("infoBadges", {"board": None, "cpu": None, "pll_mhz": None}), [])
         self.assertEqual(self.call("infoBadges", None), [])
+        self.assertEqual(self.call("infoBadges", {"board": "qa7", "memory": "DDR3", "memory_bytes": 268435456, "window_bytes": 2097152}),
+                         ["qa7", "DDR3 256 MB, window 2 MB"])
+        self.assertEqual(self.call("infoBadges", {"memory": "block RAM", "memory_bytes": 16384, "window_bytes": 16384}), ["block RAM 16 KB"])
+        self.assertEqual(self.call("infoBadges", {"memory": None, "memory_bytes": None, "window_bytes": None}), [])
 
 
 class StaticFilesTest(unittest.TestCase):
@@ -191,7 +195,8 @@ class ServedTest(unittest.IsolatedAsyncioTestCase):
             m = json.loads((await ws.receive(timeout=3)).data)
             if m["type"] == "state" and m["link"] and m["info"]["keys"] == 13 and None not in m["keys"] + m["leds"]:
                 break
-        self.assertEqual(m["info"], {"board": "de0", "cpu": "vm3", "pll_mhz": 100, "leds": 10, "keys": 13})
+        self.assertEqual(m["info"], {"board": "de0", "cpu": "vm3", "pll_mhz": 100, "leds": 10, "keys": 13,
+                                       "memory": "block RAM", "memory_bytes": 32768, "window_bytes": 32768})
         with open(os.path.join(WEB, "boards", "de0.json")) as f:
             b = json.load(f)
         self.assertEqual((len(b["leds"]), len(b["keys"])), (m["info"]["leds"], m["info"]["keys"]))

@@ -10,6 +10,9 @@ Every byte of the protocol is self-contained, so a lost byte damages one nibble 
                       op 6 board ID, op 7 the clock record: 0xFA, five bytes 0xF0|d (BCD digits of the clock in
                       units of 10 kHz, most significant first), 0xFB. A record with another number of digits is
                       dropped. Op 5 is rounded down to 5 MHz and absent below 50 MHz; the record is exact.
+                      Op 7 also carries the memory record: 0xFC, five bytes 0xF0|d, 0xFD; the digits are t, mm, ww:
+                      the memory type (1 block RAM, 2 SDRAM, 3 DDR3), log2 of the size of the memory in KB and
+                      log2 of the size of the window of the CPU in KB (16 KB is 04, 256 MB is 18).
 
 The host needs no per-board constants: it asks for INFO and learns the numbers of LEDs and keys.
 The module has the codec (`PanelState.feed`, `cmd_*`) and `PanelClient`, which works on any file
@@ -21,7 +24,16 @@ import time
 
 CPU_NAMES = {1: "vm1", 2: "vm2", 3: "vm3", 4: "lsi", 5: "t11", 6: "f11", 7: "am4"}
 BOARD_NAMES = {1: "qa7", 2: "de0", 3: "nano20k"}
+MEM_TYPES = {1: "block RAM", 2: "SDRAM", 3: "DDR3"}
 OP_COUNT_LED, OP_COUNT_KEY, OP_DISPLAY, OP_CPU, OP_PLL, OP_BOARD, OP_CLOCK = 1, 2, 3, 4, 5, 6, 7
+
+
+def size_text(log2_kb):
+    """2**log2_kb KB as text: 16 KB, 2 MB, 256 MB, 4 GB."""
+    for limit, unit in ((10, "KB"), (20, "MB"), (30, "GB")):
+        if log2_kb < limit:
+            return "%d %s" % (1 << (log2_kb - (limit - 10)), unit)
+    return "%d TB" % (1 << (log2_kb - 30))
 
 
 def pll_to_arg(mhz):
@@ -41,6 +53,14 @@ def clock_record(mhz):
     if not 0 < v <= 99999:
         raise ValueError("clock 0.01 .. 999.99 MHz")
     return bytes([0xFA] + [0xF0 | int(c) for c in "%05d" % v] + [0xFB])
+
+
+def memory_record(mem_type, mem_log2_kb, win_log2_kb):
+    """The bytes of the memory record (op 7): the type (1 block RAM, 2 SDRAM, 3 DDR3), log2 of the size of the memory in KB and of
+    the window of the CPU in KB (0..99 each)."""
+    if not 0 < mem_type <= 9 or not 0 <= mem_log2_kb <= 99 or not 0 <= win_log2_kb <= 99:
+        raise ValueError("type 1..9, sizes 0..99 (log2 of KB)")
+    return bytes([0xFC] + [0xF0 | int(c) for c in "%d%02d%02d" % (mem_type, mem_log2_kb, win_log2_kb)] + [0xFD])
 
 
 def cmd_report_all():
@@ -72,7 +92,11 @@ class PanelState:
         self.cpu_id = None
         self.pll_arg = None
         self.clock_10khz = None     # from the clock record (op 7), exact
-        self._rec = None            # digits of a record being received
+        self._rec = None            # digits of a record being received (the clock record or the memory record)
+        self._rec_kind = None       # "clock" or "mem"
+        self.mem_type = None        # from the memory record (op 7): 1 block RAM, 2 SDRAM, 3 DDR3
+        self.mem_log2_kb = None     #   log2 of the size of the memory in KB
+        self.win_log2_kb = None     #   log2 of the size of the window of the CPU in KB
         self.board_id = None
         self.led_nib = [None] * 4   # None - not received yet
         self.key_nib = [None] * 4
@@ -87,15 +111,21 @@ class PanelState:
             if b & 0x80:
                 op, arg = (b >> 4) & 7, b & 0xF
                 if op == OP_CLOCK:
-                    if arg == 0xA:
-                        self._rec = []
-                    elif arg == 0xB:
-                        rec, self._rec = self._rec, None
-                        if rec is not None and len(rec) == 5:
-                            val = int("".join(str(d) for d in rec))
-                            if val != self.clock_10khz:
-                                self.clock_10khz = val
-                                events.append(("info", "clock", val))
+                    if arg in (0xA, 0xC):
+                        self._rec, self._rec_kind = [], ("clock" if arg == 0xA else "mem")      # a start discards a record that is open
+                    elif arg in (0xB, 0xD):
+                        rec, kind, self._rec, self._rec_kind = self._rec, self._rec_kind, None, None
+                        if rec is not None and len(rec) == 5 and kind == ("clock" if arg == 0xB else "mem"):
+                            if kind == "clock":
+                                val = int("".join(str(d) for d in rec))
+                                if val != self.clock_10khz:
+                                    self.clock_10khz = val
+                                    events.append(("info", "clock", val))
+                            else:
+                                val = (rec[0], 10 * rec[1] + rec[2], 10 * rec[3] + rec[4])
+                                if val != (self.mem_type, self.mem_log2_kb, self.win_log2_kb):
+                                    self.mem_type, self.mem_log2_kb, self.win_log2_kb = val
+                                    events.append(("info", "memory", val))
                     elif arg <= 9 and self._rec is not None:
                         self._rec.append(arg)
                     continue
@@ -143,6 +173,31 @@ class PanelState:
             mhz = self.clock_10khz / 100.0
             return int(mhz) if mhz == int(mhz) else mhz
         return None if self.pll_arg is None else arg_to_pll(self.pll_arg)
+
+    @property
+    def mem_name(self):
+        """Kind of the memory: "block RAM", "SDRAM", "DDR3", None if the FPGA did not report it."""
+        if self.mem_type is None:
+            return None
+        return MEM_TYPES.get(self.mem_type, "memory%d" % self.mem_type)
+
+    @property
+    def mem_bytes(self):
+        return None if self.mem_log2_kb is None else 1024 << self.mem_log2_kb
+
+    @property
+    def win_bytes(self):
+        return None if self.win_log2_kb is None else 1024 << self.win_log2_kb
+
+    @property
+    def mem_text(self):
+        """"DDR3 256 MB, window 2 MB" ("block RAM 16 KB" when the window is all of it), None if not reported."""
+        if self.mem_type is None:
+            return None
+        text = "%s %s" % (self.mem_name, size_text(self.mem_log2_kb))
+        if self.win_log2_kb != self.mem_log2_kb:
+            text += ", window %s" % size_text(self.win_log2_kb)
+        return text
 
     @staticmethod
     def _bits(nibs, count):

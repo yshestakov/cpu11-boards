@@ -29,6 +29,10 @@
 //                                   digits of the system clock in units of 10 kHz, most significant first (ddd.dd MHz, 0.00 .. 999.99), then 0xFB.
 //                                   arg 0..9 is a digit, 0xA (0xFA) starts and 0xB (0xFB) ends a record; a host drops a record with the wrong
 //                                   number of digits and keeps the old value. Op 5 stays for hosts that do not know the record.
+//                                7  memory record (after the clock record, not sent if MEM_TYPE is 0): 0xFC, then five bytes 0xF0|d, then 0xFD.
+//                                   The digits: t, mm, ww: t the memory type (1 block RAM, 2 SDRAM, 3 DDR3), mm = log2 of the size of the memory in KB
+//                                   (00..99: 16 KB is 04, 256 MB is 18), ww the same for the window of it that the SoC maps for the CPU.
+//                                   arg 0xC starts and 0xD ends the record, a start of either record discards one that is open.
 //                 reserved opcodes and arguments are ignored
 //   All nibbles are also reported after the reset and every REFRESH_CLKS clocks (0 = never).
 //
@@ -42,6 +46,9 @@ module wb_panel #(
    parameter PLL_MHZ      = 0,          // system clock, MHz, 0 - unknown (op 5)
    parameter PLL_10KHZ    = 0,          // system clock in units of 10 kHz (op 7), 0 - from PLL_MHZ * 100
    parameter BOARD_ID     = 0,          // see above, 0 - unknown
+   parameter MEM_TYPE     = 0,          // memory record (op 7, 0xC .. 0xD): 1 block RAM, 2 SDRAM, 3 DDR3, 0 - not sent
+   parameter MEM_KB_LOG2  = 0,          //   log2 of the size of the memory in KB, 0..99
+   parameter WIN_KB_LOG2  = 0,          //   log2 of the size of the window of the CPU in KB, 0..99
    parameter GAP_CLKS     = 100000,     // minimum time between two change bytes
    parameter REFRESH_CLKS = 0           // periodic report of everything, 0 - off
 )(
@@ -78,6 +85,11 @@ localparam [3:0] CD3 = (CLK10C / 1000) % 10;
 localparam [3:0] CD2 = (CLK10C / 100) % 10;
 localparam [3:0] CD1 = (CLK10C / 10) % 10;
 localparam [3:0] CD0 = CLK10C % 10;
+localparam [3:0] MT4 = MEM_TYPE;
+localparam [3:0] MD2 = (MEM_KB_LOG2 / 10) % 10;
+localparam [3:0] MD1 = MEM_KB_LOG2 % 10;
+localparam [3:0] WD2 = (WIN_KB_LOG2 / 10) % 10;
+localparam [3:0] WD1 = WIN_KB_LOG2 % 10;
 
 wire [15:0] out_w = out_i;
 wire [15:0] in_w  = in_o;
@@ -135,6 +147,8 @@ end
 reg  [4:0]   info_pend;                  // LEDs, KEYs, CPU, PLL, board still to be sent
 reg          clk_pend;                   // the clock record (op 7) is still to be sent, after info_pend
 reg  [2:0]   clk_k;                      // its byte: 0 start, 1..5 digits, 6 end
+reg          mem_pend;                   // the memory record is still to be sent, after the clock record
+reg  [2:0]   mem_k;                      // its byte: 0 start, 1..5 digits, 6 end
 reg  [7:0]   force_s;                    // slots to send in any case
 reg  [3:0]   sent [0:7];                 // what the host knows
 reg  [2:0]   ptr;                        // scanned slot
@@ -151,8 +165,8 @@ wire         gap_ok = (gap_cnt == 32'd0);
 wire         s_go  = s_ex & (force_s[ptr] | (s_chg & gap_ok));
 wire         ref_hit = (REFRESH_CLKS != 0) & (ref_cnt == 32'd0);
 
-wire         info_go = ~busy & ((info_pend != 5'd0) | clk_pend);
-wire         scan_go = ~busy & (info_pend == 5'd0) & ~clk_pend & s_go & ~req_all & ~ref_hit;   // not in the cycle that sets force_s
+wire         info_go = ~busy & ((info_pend != 5'd0) | clk_pend | mem_pend);
+wire         scan_go = ~busy & (info_pend == 5'd0) & ~clk_pend & ~mem_pend & s_go & ~req_all & ~ref_hit;   // not in the cycle that sets force_s
 
 wire         all_taken  = req_all;
 wire         info_taken = req_info;
@@ -165,6 +179,8 @@ begin
       info_pend <= 5'd0;
       clk_pend  <= 1'b0;
       clk_k     <= 3'd0;
+      mem_pend  <= 1'b0;
+      mem_k     <= 3'd0;
       force_s   <= 8'hFF;
       for (i = 0; i < 8; i = i + 1) sent[i] <= 4'd0;
       ptr       <= 3'd0;
@@ -187,6 +203,8 @@ begin
          info_pend <= {BOARD_ID != 0, PLL_MHZ >= 50, CPU_ID != 0, N_IN > 0, N_OUT > 0};
          clk_pend  <= (CLK10C != 0);
          clk_k     <= 3'd0;
+         mem_pend  <= (MEM_TYPE != 0);
+         mem_k     <= 3'd0;
       end
 
       if (busy)
@@ -223,7 +241,7 @@ begin
                tx_byte <= {1'b1, 3'd6, BOARD4};
                info_pend[4] <= 1'b0;
             end
-            else
+            else if (clk_pend)
             begin                                          // the clock record
                case (clk_k)
                   3'd0:    tx_byte <= {1'b1, 3'd7, 4'hA};
@@ -237,6 +255,21 @@ begin
                clk_k <= clk_k + 1'b1;
                if (clk_k == 3'd6)
                   clk_pend <= 1'b0;
+            end
+            else
+            begin                                          // the memory record
+               case (mem_k)
+                  3'd0:    tx_byte <= {1'b1, 3'd7, 4'hC};
+                  3'd1:    tx_byte <= {1'b1, 3'd7, MT4};
+                  3'd2:    tx_byte <= {1'b1, 3'd7, MD2};
+                  3'd3:    tx_byte <= {1'b1, 3'd7, MD1};
+                  3'd4:    tx_byte <= {1'b1, 3'd7, WD2};
+                  3'd5:    tx_byte <= {1'b1, 3'd7, WD1};
+                  default: tx_byte <= {1'b1, 3'd7, 4'hD};
+               endcase
+               mem_k <= mem_k + 1'b1;
+               if (mem_k == 3'd6)
+                  mem_pend <= 1'b0;
             end
          end
          else

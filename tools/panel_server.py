@@ -9,7 +9,8 @@ One process owns the panel channel (DIR/ch3 of cpu11_mux.py) and serves any numb
                        that describes the protocol
 
 Messages, server to client (sent on connect and after every change, always the whole state):
-    {"type": "state", "link": true, "info": {"board": "qa7", "cpu": "vm2", "pll_mhz": 95, "leds": 8, "keys": 5},
+    {"type": "state", "link": true, "info": {"board": "qa7", "cpu": "vm2", "pll_mhz": 95, "leds": 8, "keys": 5,
+              "memory": "DDR3", "memory_bytes": 268435456, "window_bytes": 2097152},
      "leds": [1, 0, ...], "keys": [0, 0, ...], "virtual": [false, ...], "labels": {...}}
       link      the panel answers (false: no answer to the periodic request)
       leds, keys  null for a signal not received yet; keys are the effective keys (physical OR virtual)
@@ -82,7 +83,8 @@ class PanelServer:
         return {
             "type": "state",
             "link": self.link,
-            "info": {"board": st.board_name, "cpu": st.cpu_name, "pll_mhz": st.pll_mhz, "leds": st.n_leds, "keys": st.n_keys},
+            "info": {"board": st.board_name, "cpu": st.cpu_name, "pll_mhz": st.pll_mhz, "leds": st.n_leds, "keys": st.n_keys,
+                     "memory": st.mem_name, "memory_bytes": st.mem_bytes, "window_bytes": st.win_bytes},
             "leds": st.leds() if st.n_leds is not None else [],
             "keys": st.keys() if st.n_keys is not None else [],
             "virtual": [bool((self.virtual >> i) & 1) for i in range(n_keys)],

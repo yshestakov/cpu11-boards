@@ -22,6 +22,9 @@ module and GDB"). The buttons and the LEDs were not tried on this board (see the
 | `boards/nano20k/syn/nano20k_<cpu>_<MHz>.v` | the macros of one target: clock, link baud, CPU ID, the PLL divisors, and the settings of the CPU (RAM size, GPIO addresses, `CPU_REGS`, ...) |
 | `boards/nano20k/gw_project.py` | makes the `gw_sh` project script from the EDAM file of FuseSoC (see "Build") |
 | `boards/nano20k/gw_fusesoc.sh` | the whole build: FuseSoC setup, `gw_project.py`, `gw_sh`; prints the bitstream and the Fmax |
+| `boards/nano20k/gen_targets.py` | writes the macro files `syn/nano20k_<cpu>[_dbg]_<MHz>.v` and the filesets and targets between the markers of `nano20k.core` from the lists in the script (`--check` compares only; the committed files are exactly its output) |
+| `boards/nano20k/gw_batch.sh` | builds several targets at a time, one `RESULT` line each with the Fmax and the logic; `--sweep` tries the place and route option combinations |
+| `boards/nano20k/board_test.sh` | loads builds into the board and runs the link test, the debug test with a GDB session, or the GDB session with a compiled program (`link`, `dbg`, `gdb`) |
 
 ## The board
 
@@ -85,12 +88,12 @@ with `PSDA_SEL = "1000"` (180 degrees) did not give a working CPU on the board, 
 ## The clock ladder of the vm2
 
 Clocks that the PLL can make from 27 MHz (`IDIV <= 9`) and the Fmax of the system clock from the timing analysis of the build (`impl/pnr/project_tr_content.html`,
-"Max Frequency Summary"). **Pass: Fmax at or above the clock.** All with place algorithm 1 and route algorithm 2 except (1): the first two builds (49.5 and 54 MHz) used the default algorithms, and were not rebuilt. About 2800 LUT (13 %) and 17 % of the BSRAM.
+"Max Frequency Summary"). **Pass: Fmax at or above the clock.** All with place algorithm 1 and route algorithm 2 (the 49.5 and 54 MHz rows were first built with the default algorithms, 56.8 and 51.7 MHz, and were rebuilt with `p1 r2`). About 2800 LUT (13 %) and 17 % of the BSRAM.
 
 | Target | PLL (27 * FB / ID) | Link divisor (baud) | Fmax, MHz | Result |
 |--------|--------------------|---------------------|-----------|--------|
-| `vm2_mux_49_5` | 11 / 6 | 53 (933962) | 56.8 (1) | pass |
-| `vm2_mux_54` | 2 / 1 | 58 (931034) | 51.7 (1) | **fail** (54.2 before the button fix; the link test 9/9 was made with that build) |
+| `vm2_mux_49_5` | 11 / 6 | 53 (933962) | 61.7 | pass |
+| `vm2_mux_54` | 2 / 1 | 58 (931034) | 54.3 | pass (+0.3; the link test 9/9 of 54 MHz was made with an earlier build, before the button fix: 54.2 MHz) |
 | `vm2_mux_58_5` | 13 / 6 | 63 (928571) | 58.5 | no margin (+0.05) |
 | `vm2_mux_59_4` | 11 / 5 | 64 (928125) | 59.5 | no margin |
 | **`vm2_mux_60_75`** | 9 / 4 | 65 (934615) | **68.4** | **pass, board test 9/9** |
@@ -158,7 +161,7 @@ Link test `tools/board_link_test.py --chunk 32` (the t11 with `--program t11`), 
 | am4 | `am4_mux_58_5` | 58.5 | 63 | 59.98 | +1.48 | 1639 | 9/9 |
 | vm3 | `vm3_mux_54` | 54 | 58 | 54.29 | +0.29 | 4249 | 9/9 |
 
-(The vm2 is in its own section: `vm2_mux_60_75`, 60.75 MHz, 9/9.) The panel rounds the clock down in steps of 5 MHz (85.5 MHz shows as 85, 75.6 as 75, 72 as 70, 58.5 as 55, 54 as 50).
+(The vm2 is in its own section: `vm2_mux_60_75`, 60.75 MHz, 9/9.) The panel of these bitstreams rounds the clock down in steps of 5 MHz (85.5 MHz shows as 85, 75.6 as 75, 72 as 70, 58.5 as 55, 54 as 50); builds made after the clock record was added to `wb_panel` (docs/panel.md) show it exactly.
 The builds with the least margin are the vm1 at 85.5 MHz (+0.14) and the lsi at 72 MHz (+0.23): they are the first to check again after any change.
 
 The first pass of the other six CPUs, **`<cpu>_mux_54` for each**, also passes the link test 9/9 (vm1, vm3, lsi, t11, f11, am4; link divisor 58).
@@ -274,7 +277,7 @@ fails at 58.5, 60.75, 63 and 67.5). The t11 at 60.75 MHz (+0.25) and the f11 at 
 | vm3 | `vm3_mux_dbg_54` (54 MHz) | 11/11, ALL OK, 0 bad | the same | 50 MHz |
 
 The run times of the soak are the same for every clock (the 300 Ctrl-C stops about 57 s, the 200 breakpoint stops 52 s, the 100 watchpoint stops 18 s): the link, not the CPU, sets the pace.
-The vm2 and vm3 are the 54 MHz builds of the first test, run again. The panel shows the clock rounded down in steps of 5 MHz. The GDB session with a compiled program (next section) was made with the 54 MHz builds only,
+The vm2 and vm3 are the 54 MHz builds of the first test, run again. The panel of these bitstreams shows the clock rounded down in steps of 5 MHz (an exact clock record came later). The GDB session with a compiled program (next section) was made with the 54 MHz builds only,
 not with these faster ones.
 
 ### GDB with a compiled program

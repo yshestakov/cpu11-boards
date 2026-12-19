@@ -68,7 +68,11 @@ module wb_soc #(
    parameter MEM_TYPE     = 0,           // PANEL: kind of the RAM for the memory record: 1 block RAM, 2 SDRAM, 3 DDR3; 0 - block RAM, or unknown if MEM_EXT = 1
    parameter MEM_KB_LOG2  = 0,           // PANEL: log2 of the size of the RAM in KB (DDR3 256 MB: 18); 0 - the window, 2**(MEM_AW + 1) bytes
    parameter PANEL_STAT_TYPE    = 0,     // PANEL: type of the statistics record (wb_panel STAT_TYPE; 1 - the counters of wb_ddr3), 0 - none
-   parameter PANEL_STAT_NIBBLES = 0      // PANEL: its size in nibbles (36 for the type 1)
+   parameter PANEL_STAT_NIBBLES = 0,     // PANEL: its size in nibbles (36 for the type 1)
+   parameter BOOT_ROM     = 0,           // 1 - the boot ROM wb_bootrom (the absolute loader) at BOOT_ROM_BASE; with ext_bootrom = 1 the CPU starts from 0173000
+   parameter BOOT_ROM_AW  = 8,           // BOOT_ROM: the ROM has 2**BOOT_ROM_AW words (256 words = 512 bytes)
+   parameter BOOT_ROMF    = "absldr.mem",// BOOT_ROM: the image
+   parameter [21:0] BOOT_ROM_BASE = 22'o17773000   // BOOT_ROM: the base, a multiple of the size of the window
 )(
    input          osc_clk,             // external oscillator clock
    input          sys_clk_p,           // system clock positive phase
@@ -85,6 +89,7 @@ module wb_soc #(
    input          sup_pwr,             // supervisor power reset request
    input   [15:0] ext_una,             // config word/start address (start_i of the adapter)
    input    [1:0] ext_boot,            // boot mode (boot_i of the adapter)
+   input          ext_bootrom,         // BOOT_ROM = 1: 1 - ignore ext_una and ext_boot, start from 0173000 (the boot ROM); read at the reset of the CPU
    input          ext_halt,            // external halt request
    input          ena_timer,           // enable system timer
    input          ena_slow,            // enable slow clock
@@ -144,7 +149,7 @@ module wb_soc #(
    input          mem_ack_i
 );
 localparam ADDR_W = 22;
-localparam N_SLV  = 5;
+localparam N_SLV  = 6;
 
 //______________________________________________________________________________
 //
@@ -219,6 +224,12 @@ wb_rst #(
 // CPU waits as long as the RAM needs. The other accesses (the I/O page, the registers) keep their bus timeout. The t11 has no bus timer.
 wire cpu_gnt = (MEM_EXT && MEM_GNT) ? ~(mem_cyc_o & mem_stb_o & ~mem_ack_i) : 1'b1;
 
+// The start options: with the boot ROM and ext_bootrom the CPU is configured to start from 0173000, the adapter knows how
+wire [15:0] rom_start;
+wire  [1:0] rom_boot;
+wire [15:0] start_w = (BOOT_ROM && ext_bootrom) ? rom_start : ext_una;
+wire  [1:0] boot_w  = (BOOT_ROM && ext_bootrom) ? rom_boot  : ext_boot;
+
 `WB_SOC_CPU #(.ADDR_W(ADDR_W)) cpu
 (
    .bus_gnt_i(cpu_gnt),
@@ -233,8 +244,10 @@ wire cpu_gnt = (MEM_EXT && MEM_GNT) ? ~(mem_cyc_o & mem_stb_o & ~mem_ack_i) : 1'
    .halt_i(ext_halt),
    .evnt_i(i50Hz & ena_timer),
    .irq_i(vm_virq),
-   .start_i(ext_una),
-   .boot_i(ext_boot),
+   .start_i(start_w),
+   .boot_i(boot_w),
+   .rom_start_o(rom_start),
+   .rom_boot_o(rom_boot),
 
    .wbm_adr_o(c_adr),
    .wbm_dat_o(c_out),
@@ -312,10 +325,14 @@ localparam [ADDR_W-1:0] RDR_MASK  = (READER && MUX) ? 22'o17777774 : 22'o0000000
 localparam [ADDR_W-1:0] CREG_BASE = CPU_REGS ? 22'o17777700 : 22'o17777777;
 localparam [ADDR_W-1:0] CREG_MASK = (CPU_REGS == 2) ? 22'o17777770 : CPU_REGS ? 22'o17777760 : 22'o00000000;   // 8 / 16 bytes
 
+// the boot ROM (wb_bootrom), only with BOOT_ROM = 1
+localparam [ADDR_W-1:0] BOOT_BASE = BOOT_ROM ? BOOT_ROM_BASE : 22'o17777777;
+localparam [ADDR_W-1:0] BOOT_MASK = BOOT_ROM ? ({ADDR_W{1'b1}} << (BOOT_ROM_AW + 1)) : 22'o00000000;
+
 wb_intercon #(
    .N_SLAVES(N_SLV), .ADDR_W(ADDR_W), .DEFAULT_ACK(ACK_UNMAPPED),
-   .SLV_BASE({RDR_BASE, CREG_BASE, GPIO_BASE, UART_BASE, MEM_BASE}),
-   .SLV_MASK({RDR_MASK, CREG_MASK, GPIO_MASK, UART_MASK, MEM_MASK})
+   .SLV_BASE({BOOT_BASE, RDR_BASE, CREG_BASE, GPIO_BASE, UART_BASE, MEM_BASE}),
+   .SLV_MASK({BOOT_MASK, RDR_MASK, CREG_MASK, GPIO_MASK, UART_MASK, MEM_MASK})
 ) intercon (
    .m_adr_i(wb_adr), .m_dat_i(wb_out), .m_dat_o(wb_mux), .m_cyc_i(wb_cyc),
    .m_stb_i(wb_stb), .m_we_i(wb_we), .m_sel_i(wb_sel), .m_ack_o(wb_ack),
@@ -579,6 +596,22 @@ begin : g_mux
 end
 endgenerate
 
+generate
+if (BOOT_ROM)
+begin : g_bootrom
+   wb_bootrom #(.ADDR_W(ADDR_W), .ROM_AW(BOOT_ROM_AW), .ROMF(BOOT_ROMF)) bootrom
+   (
+      .wb_clk_i(wb_clk), .wb_adr_i(s_adr), .wb_dat_o(s_dat[95:80]),
+      .wb_cyc_i(s_cyc), .wb_we_i(s_we), .wb_stb_i(s_stb[5]), .wb_ack_o(s_ack[5])
+   );
+end
+else
+begin : g_nobootrom
+   assign s_dat[95:80] = 16'h0000;
+   assign s_ack[5]     = 1'b0;
+end
+endgenerate
+
 wb_gpio #(.ADDR_W(ADDR_W), .SNOOP(CPU_REGS == 1), .SEL_BIT(CPU_REGS ? 0 : GPIO_SEL)) gpio
 (
    .wb_clk_i(wb_clk), .wb_rst_i(sys_init), .wb_adr_i(s_adr), .wb_dat_i(s_out),
@@ -593,7 +626,7 @@ begin : g_vic
    wb_vic #(.N(2)) vic
    (
       .wb_clk_i(wb_clk), .wb_rst_i(vm_dclo), .wb_irq_o(vm_virq), .wb_dat_o(vm_ivec), .wb_stb_i(vm_istb), .wb_ack_o(vm_iack),
-      .wb_una_i(vm_una), .rsel(ext_una),
+      .wb_una_i(vm_una), .rsel(start_w),
       .ivec({{1'b0, UART_PRIO, TX_VEC}, {1'b0, UART_PRIO, RX_VEC}}),
       .ireq({tx_irq, rx_irq}),
       .iack({tx_ack, rx_ack})
@@ -606,7 +639,7 @@ begin : g_vic_dbg
    wb_vic #(.N(3)) vic
    (
       .wb_clk_i(wb_clk), .wb_rst_i(vm_dclo), .wb_irq_o(vm_virq), .wb_dat_o(vm_ivec), .wb_stb_i(vm_istb), .wb_ack_o(vm_iack),
-      .wb_una_i(vm_una), .rsel(ext_una),
+      .wb_una_i(vm_una), .rsel(start_w),
       .ivec({{1'b0, UART_PRIO, TX_VEC}, {1'b0, UART_PRIO, RX_VEC}, {1'b0, 3'o7, DBG_VEC}}),
       .ireq({tx_irq, rx_irq, dbg_irq}),
       .iack({tx_ack, rx_ack, dbg_iack})

@@ -10,6 +10,8 @@ module wb_ddr3_mig #(
    parameter ADDR_W        = 22,
    parameter CACHE_AW      = 9,
    parameter PRELOAD_LINES = 0,
+   parameter ACK_HOLD      = 1,
+   parameter IMG_WIDE      = 0,
    parameter MEMF          = ""
 )(
    // DDR3 pins
@@ -102,7 +104,7 @@ mig_7series_0 u_mig
    .sys_rst             (sys_rst)
 );
 
-wb_ddr3 #(.ADDR_W(ADDR_W), .CACHE_AW(CACHE_AW), .PRELOAD_LINES(PRELOAD_LINES), .MEMF(MEMF)) bridge
+wb_ddr3 #(.ADDR_W(ADDR_W), .CACHE_AW(CACHE_AW), .PRELOAD_LINES(PRELOAD_LINES), .ACK_HOLD(ACK_HOLD), .IMG_WIDE(IMG_WIDE), .MEMF(MEMF)) bridge
 (
    .wb_clk_i            (ui_clk),
    .wb_rst_i            (ui_rst),

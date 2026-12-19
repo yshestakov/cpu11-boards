@@ -12,16 +12,22 @@
 // Address: bits [3:0] byte in the line, [3:1] the word; the index follows, then the tag. The MIG address (app_addr) is
 // the word address of the line: the byte address >> 1, bits [2:0] are zero for a burst of 8.
 //
-// Preload: PRELOAD_LINES lines are filled from MEMF (16-bit hex words) at configuration time and marked valid and dirty, so a
+// Preload: PRELOAD_LINES lines are filled from MEMF at configuration time and marked valid and dirty, so a
 // program image of up to the cache size needs no copy loop (it is written back when its line is evicted).
 //
 // The module does not touch anything until init_calib_complete (the DDR3 calibration), no acknowledge before that.
+//
+// A master in a clock that is a fraction of ui_clk (the SoC at 50 MHz, ui_clk 100 MHz, clocks from one MMCM, so related) sees a
+// one clock acknowledge only by chance: ACK_HOLD = 2 holds it for two clocks; the request is held by the master until it sees it.
 //
 module wb_ddr3 #(
    parameter ADDR_W        = 22,        // bus address width (bytes)
    parameter CACHE_AW      = 9,         // log2 of the number of lines (9: 512 lines = 8 KB)
    parameter PRELOAD_LINES = 0,         // lines taken from MEMF (<= 2**CACHE_AW)
-   parameter MEMF          = ""         // image, 16-bit hex words
+   parameter ACK_HOLD      = 1,         // clocks of ui_clk the acknowledge is held: 2 for a master at half the clock
+   parameter IMG_WIDE      = 0,         // 0: MEMF has 16-bit hex words (simulation); 1: one 128-bit hex line per cache line, loaded directly into the
+                                        //    RAM array: the only form that Vivado turns into the initial contents of the block RAM
+   parameter MEMF          = ""         // image
 )(
    input                wb_clk_i,        // ui_clk of the MIG
    input                wb_rst_i,        // ui_clk_sync_rst
@@ -76,6 +82,7 @@ reg               lat_we;
 reg [1:0]         lat_sel;
 reg [15:0]        lat_dat;
 reg [15:0]        dat_r;
+reg [1:0]         hold;                    // clocks the acknowledge has been held
 reg               refill;                  // the lookup after a line fill: not counted as a hit
 
 wire [CACHE_AW-1:0] lat_idx = lat_adr[IDX_H:IDX_L];
@@ -126,15 +133,21 @@ begin
    end
    if (PRELOAD_LINES > 0)
    begin
-      for (pi = 0; pi < PRELOAD_LINES*8; pi = pi + 1)
-         img[pi] = 16'h0000;
-      $readmemh(MEMF, img);
       for (pi = 0; pi < PRELOAD_LINES; pi = pi + 1)    // lines with the image: valid and dirty
       begin
          vld[pi] = 1'b1;
          dty[pi] = 1'b1;
-         for (pw = 0; pw < 8; pw = pw + 1)
-            dram[pi][16*pw +: 16] = img[pi*8 + pw];
+      end
+      if (IMG_WIDE)
+         $readmemh(MEMF, dram);
+      else
+      begin
+         for (pi = 0; pi < PRELOAD_LINES*8; pi = pi + 1)
+            img[pi] = 16'h0000;
+         $readmemh(MEMF, img);
+         for (pi = 0; pi < PRELOAD_LINES; pi = pi + 1)
+            for (pw = 0; pw < 8; pw = pw + 1)
+               dram[pi][16*pw +: 16] = img[pi*8 + pw];
       end
    end
 end
@@ -182,6 +195,7 @@ begin
       cnt_evict    <= 32'd0;
       dat_r        <= 16'd0;
       refill       <= 1'b0;
+      hold         <= 2'd0;
    end
    else
    case (st)
@@ -283,7 +297,13 @@ begin
       st <= S_LOOK;                     // the data lanes are written at the end of this clock (wr_en is registered)
 
    S_DONE:
-      st <= S_IDLE;
+      if (hold == ACK_HOLD - 1)
+      begin
+         hold <= 2'd0;
+         st   <= S_IDLE;
+      end
+      else
+         hold <= hold + 2'd1;
 
    default:
       st <= S_IDLE;

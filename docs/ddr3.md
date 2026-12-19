@@ -3,7 +3,7 @@
 Goal: more RAM for the PDP-11 CPUs on the QMTech QA7 (`QM_XC7A35T_DDR3`), above all for the vm3 and f11 with their MMU (22-bit physical address, 4 MB),
 where the block RAM allows only 16 to 32 KB. Plan and decisions: the milestones M0 to M4 below.
 
-**Status (2026-12-19): M0 to M2 are done: the bridge works in xsim against the real MIG and DDR3 model, and on the QA7 board the whole 256 MB passes the tests over the USB-UART link.** The CPUs do not use it yet (M3).
+**Status (2026-12-19): M0 to M3 are done: the bridge works in xsim against the real MIG and DDR3 model, the whole 256 MB passes the tests on the QA7 board, and the vm3 runs from the DDR3 and tests 2 MB of it through its 22-bit MMU.** The f11 and the other CPUs (M4) are not done.
 
 ## The memory
 
@@ -32,6 +32,10 @@ The rest could be a backing store for emulated disks (not planned yet).
 | `boards/qa7/ddr3/rtl/wb_hostmem.v`, `tb/wb_hostmem_tb.v` | M2: a Wishbone master on a channel of the link (commands I, W, R, T), and its iverilog test |
 | `boards/qa7/ddr3/rtl/qa7_ddr3_top.v`, `syn/qa7_ddr3.xdc`, `build_ddr3_test.tcl` | M2: the bring-up design (MIG + bridge + `wb_hostmem` + `wb_uart_mux`), its pins and the Vivado batch build |
 | `tools/ddr3_test.py` | M2: the host tool (info, write, read, test, suite) |
+| `boards/qa7/ddr3/rtl/qa7_ui_pll.v`, `mig_ip.tcl`, `mem128.tcl` | M3: the 50 MHz SoC clock from `ui_clk`, the MIG IP in the FuseSoC project, the converter of the image to 128-bit lines |
+| `boards/qa7/qa7.core`: targets `vm3_ddr3`, `vm3_ddr3_mmu` | M3: the vm3 with a 2 MB RAM window in the DDR3 (PI program / MMU memory test) |
+| `lib/soc/rtl/wb_soc.v` (`MEM_EXT`), `boards/qa7/rtl/qa7_top.v` (`QA7_DDR3`) | M3: the RAM port of the SoC and the DDR3 variant of the board top |
+| `lib/soc/tst/vm3_mmutest.s`, `.mem`, `mkmem.py` | M3: the MMU test program of the vm3 and the script that makes its image |
 
 The Xilinx testbench (clocks, reset, wire delays and the Micron DDR3 model) is example code of the generated MIG and is **not kept in the repository**: `mk_tb.py` patches it at run time.
 
@@ -110,6 +114,46 @@ which needs about 5 clocks per word: a CPU will see the hit time of the bridge. 
 
 A bug the test caught on the way: the last word's error was lost (the reply was built in the same clock as the last compare); fixed with a wait state, `wb_hostmem_tb` checks it (50 of 50 differing words).
 
+## M3: the vm3 runs from the DDR3 (2026-12-19)
+
+**Structure.** `wb_soc` got a parameter `MEM_EXT` and a Wishbone master port `mem_*` for its RAM window; with `MEM_EXT = 1` the block RAM `wb_mem` is not built. The board top `qa7_top` has a DDR3 variant (`QA7_DDR3`): the MIG
+and the bridge as in M2, and the SoC clock is **`ui_clk` / 2 = 50 MHz** from an MMCM (`qa7_ui_pll`) fed by `ui_clk`. The clocks are related, so static timing analysis checks the crossing and no synchronizers are needed; a 50 MHz master
+sees a one clock acknowledge of the 100 MHz bridge only by chance, so the bridge holds it for two clocks (`ACK_HOLD = 2`). The CPU stays in reset until the DDR3 is calibrated (`ext_ready`). The window is 2 MB (`QA7_MEM_AW = 20`),
+a power of two below the I/O page; the cache has 2048 lines of 16 bytes (32 KB) and is **preloaded with the test image** (`QA7_DDR3_IMG_LINES`), so the CPU finds its program at reset.
+
+**Why 50 MHz.** The DDR3 clock is fixed by the 200 MHz input of the MIG: the MIG accepts that input only for 400 MHz (`ui_clk` 100 MHz); the periods 3000, 3125, 3200 and 3300 ps were tried and the generator replaced the 200 MHz by another
+input frequency, which would run the memory at a clock its timing counts (the refresh interval too) were not computed for. The vm3's best clock is 85 MHz and the vm3 cannot do 100 MHz, so a divisor of 2 is the simple choice.
+A faster SoC clock needs a real clock domain crossing (a few more clocks per miss, hidden by the cache); not done.
+
+```sh
+fusesoc --config fusesoc.conf run --build-root <dir> --target=vm3_ddr3 yshestakov:boards:qa7        # the PI program; --target=vm3_ddr3_mmu: the MMU test
+.venv/bin/python tools/cpu11_mux.py run /dev/ttyUSB0 --link-dir /tmp/cpu11 --pidfile /tmp/cpu11.pid &
+.venv/bin/python tools/board_link_test.py --pidfile /tmp/cpu11.pid                                    # vm3_ddr3
+```
+
+Build: WNS **+0.906 ns**, WHS +0.014 ns, 0 failing endpoints.
+
+**What went wrong first, and why a simulation did not show it.** The first bitstream printed nothing. The panel (`cpu11_panel.py show`) showed the CPU out of reset, and the initial contents of the cache RAM in the routed design
+(`INIT_00` of the RAMB36, read from the checkpoint) were **all zero**: Vivado does not turn an `initial` block that copies a second array into a RAM into initial contents, only a `$readmemh` straight into the RAM array. The CPU found zeros in the
+vectors and halted. The fix: `IMG_WIDE = 1`, the image is a file with one 128-bit line per cache line (`test128.mem`, made from `test.mem` by `mem128.tcl` in the project flow) and is read into the array directly; the INIT values are checked
+in the routed design. The xsim test has the same option (`WIDE=1 PRELOAD=1 HALF=1`: wide image, preload, master at half the clock): the preloaded lines read back from the cache with no miss, the dirty preloaded lines are written back to
+the DDR3 on eviction and come back intact.
+
+**On the board** (`board_link_test.py`, `vm3_ddr3`): the banner, the PI calculation (30 digits, also 300 and 600), warm and power reset: all checks pass. The test program reports its time in system ticks (50 Hz):
+
+| PI, 600 digits | Ticks (20 ms) | Seconds | Scaled to 50 MHz |
+|----------------|---------------|---------|------------------|
+| vm3, DDR3 RAM, 50 MHz (`vm3_ddr3`) | 96 | 1.92 | 96 |
+| vm3, block RAM, 80 MHz (`vm3_mux_80`) | 62 | 1.24 | 99 |
+
+**At the same clock the vm3 with the DDR3 is as fast as with the block RAM** on this program (it fits the cache: almost every access is a hit, and a hit takes 3 `ui_clk` cycles = 30 ns, which is two clocks of the SoC, as the block RAM).
+This says nothing yet about programs larger than the cache.
+
+**The MMU test** (`vm3_ddr3_mmu`, `lib/soc/tst/vm3_mmutest.s`): the vm3 maps the pages 0 to 6 onto themselves and page 7 onto the I/O page, switches the 22-bit mapping on (SR3 bit 4) and the MMU (SR0), then slides kernel page 5 as a window
+over the physical memory from 64 KB to 2 MB: 248 windows of 8 KB, writes a pattern (it differs per window) and verifies it. The console prints `M`, `W` (written), `V` (verified), `OK` or `ERR` and the PAR of the first bad window, then `@`.
+**On the board: `MWVOK`**, 1,015,808 words, the write pass takes 0.79 s (779 ns per word) and the verify pass 0.99 s (971 ns per word); that is the speed of the vm3's four-instruction loop at 50 MHz more than of the memory (one word in eight misses
+the cache, about 0.4 us each). The program was first run in the iverilog simulation of the vm3 SoC (`sim_vm3`, RAM window of 2 MB, one 64-word window): `MWVOK@`. Not done: a failing run (a deliberately wrong mapping) to see `ERR`.
+
 ## Milestones
 
 | | Content | State |
@@ -117,13 +161,16 @@ A bug the test caught on the way: the last word's error was lost (the reply was 
 | M0 | MIG regenerated for Vivado 2023.2 from the QMTech configuration; the MIG example design simulated in xsim (calibration, `TEST PASSED`) | **done in simulation**; the QMTech example **on the board** is not done |
 | M1 | the bridge and its simulation against the real MIG, DDR3 model | **done** (this document) |
 | M2 | a board target without a CPU: MIG + bridge + a host master on the link (`wb_hostmem`, not the `wb_dbg` window), the 200 MHz MMCM, throughput and the memory test | **done on the board** |
-| M3 | the vm3 with 1 to 4 MB through the bridge: `wb_soc` memory size and the I/O page at the top of the 4 MB, the clock domain crossing between the CPU clock and `ui_clk` (or the SoC at 100 MHz), the reset held until the calibration, cache counters on the panel, PI time against the BRAM version | not started |
+| M3 | the vm3 with 2 MB through the bridge: `wb_soc` memory port, SoC clock `ui_clk` / 2, the reset held until the calibration, PI time against the block RAM, the MMU memory test | **done on the board** (cache counters on the panel and a window up to 4 MB: not done) |
 | M4 | the f11 and the other CPUs | not started |
 
 ## Open points
 
-- **Clock crossing.** The bridge runs in `ui_clk` (100 MHz at 400 MHz DDR3). The best clocks of the CPUs are 85 to 115 MHz (see [board-qa7.md](board-qa7.md)); either the SoC runs at `ui_clk` (works for the vm2, f11, vm1) or the bridge gets
-  an asynchronous crossing (a few clocks more per miss, hidden by the cache).
+- **Clock crossing.** The bridge runs in `ui_clk` (100 MHz at 400 MHz DDR3). The best clocks of the CPUs are 85 to 115 MHz (see [board-qa7.md](board-qa7.md)); the vm3 uses `ui_clk` / 2 (M3), the vm2, f11 and vm1 could run at `ui_clk`;
+  anything else needs an asynchronous crossing in the bridge (a few clocks more per miss, hidden by the cache).
+- **The boot loader.** The bootstrap loader of [bootloader.md](bootloader.md) modifies its own code, so it cannot be in a ROM; it works in the DDR3 window (the cache preload gives a RAM that is initialised at reset, the image can be the loader). A CPU that
+  should start with its low 56 KB mapped to the DDR3 and nothing preloaded needs a loader in a ROM at high addresses that does not modify itself (the DEC absolute loader for `.lda` tapes fits), or a few words of RAM in the I/O page for a
+  self-modifying one. Not designed yet.
 - **DDR3 speed.** 400 MHz on a -1 speed grade device: the MIG 4.2 generated it without complaint, but check the limit in the data sheet; 333 MHz (period 3000 ps) gives `ui_clk` 83.3 MHz.
 - **Cache policy.** Write-back as implemented; a write buffer or a larger cache can follow the first measurements.
 - **I/O page.** The 4 MB of the 22-bit space include the I/O page at the top (8 KB); the bridge must not cover it (the interconnect decodes a power of two now).

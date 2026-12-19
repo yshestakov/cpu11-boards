@@ -2,7 +2,7 @@
 """Host side of the DDR3 bring-up of the QA7 (boards/qa7/ddr3, target qa7_ddr3_top).
 
 The bridge cpu11_mux.py serves the channels of the link as PTYs in --link-dir; the bring-up design has two:
-channel 0 is wb_hostmem (commands I, W, R, T, see boards/qa7/ddr3/rtl/wb_hostmem.v), channel 1 an echo.
+channel 0 is wb_hostmem (commands I, W, R, T, see lib/wb_hostmem/rtl/wb_hostmem.v), channel 1 an echo.
 
   .venv/bin/python tools/cpu11_mux.py run /dev/ttyUSB0 --channels 2 --link-dir /tmp/cpu11 --pidfile /tmp/cpu11.pid &
   .venv/bin/python tools/ddr3_test.py info

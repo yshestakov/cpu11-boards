@@ -260,6 +260,32 @@ targets:
     flags: {cpu_vm3: true, image_vm3_mmutest: true}
     parameters: [WB_SOC_CPU=cpu_adapt_vm3, QA7_CPU_ID=3, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=50000000, QA7_LINK_BAUD=925000, QA7_MEM_AW=20, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=1, QA7_DDR3_CACHE_AW=11, QA7_DDR3_IMG_LINES=2048]
 
+  # f11 with the DDR3 as its RAM (M4 of docs/ddr3.md): the SoC clock is ui_clk itself (100 MHz, the clock of f11_mux), so the bridge acknowledges
+  # for one clock; a 2 MB RAM window, the test image preloaded. 100 MHz / 925000 = 108.1, divisor 108, 925926 baud (+0.47 %)
+  f11_ddr3:
+    <<: *default
+    description: F11 SoC at 100 MHz with a 2 MB RAM in the DDR3, console over the multiplexed link
+    filesets: [rtl, ddr3, ddr3_ip, constraints]
+    flags: {cpu_f11: true, image_f11: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_f11, QA7_CPU_ID=6, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=100000000, QA7_DDR3_DIV=8, QA7_DDR3_ACK_HOLD=1, QA7_LINK_BAUD=925000, QA7_MEM_AW=20, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=0, QA7_DDR3_CACHE_AW=11, QA7_DDR3_IMG_LINES=2048, 'F11_FILE_MICROM_000="000.rom"', 'F11_FILE_MICROM_001="001.rom"', 'F11_FILE_MICROM_002="002.rom"']
+
+  # the MMU memory test (lib/soc/tst/vm3_mmutest.s) on the f11: the F-11 has the same 22-bit MMU registers (SR3 bit 4)
+  f11_ddr3_mmu:
+    <<: *default
+    description: F11 SoC at 100 MHz with a 2 MB RAM in the DDR3, runs the MMU / memory test
+    filesets: [rtl, ddr3, ddr3_ip, constraints]
+    flags: {cpu_f11: true, image_vm3_mmutest: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_f11, QA7_CPU_ID=6, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=100000000, QA7_DDR3_DIV=8, QA7_DDR3_ACK_HOLD=1, QA7_LINK_BAUD=925000, QA7_MEM_AW=20, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=0, QA7_DDR3_CACHE_AW=11, QA7_DDR3_IMG_LINES=2048, 'F11_FILE_MICROM_000="000.rom"', 'F11_FILE_MICROM_001="001.rom"', 'F11_FILE_MICROM_002="002.rom"']
+
+  # the same at half the clock (the SoC at 50 MHz): the f11 takes a bus error when a bus cycle lasts over 64 of its clocks (640 ns at 100 MHz, 1.28 us at 50 MHz),
+  # the DDR3 access can come close to the first (docs/ddr3.md, M4); this target has twice the margin
+  f11_ddr3_mmu_50:
+    <<: *default
+    description: F11 SoC at 50 MHz with a 2 MB RAM in the DDR3, runs the MMU / memory test
+    filesets: [rtl, ddr3, ddr3_ip, constraints]
+    flags: {cpu_f11: true, image_vm3_mmutest: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_f11, QA7_CPU_ID=6, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=50000000, QA7_DDR3_DIV=16, QA7_DDR3_ACK_HOLD=2, QA7_LINK_BAUD=925000, QA7_MEM_AW=20, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=0, QA7_DDR3_CACHE_AW=11, QA7_DDR3_IMG_LINES=2048, 'F11_FILE_MICROM_000="000.rom"', 'F11_FILE_MICROM_001="001.rom"', 'F11_FILE_MICROM_002="002.rom"']
+
   # the t11 boot test program ends in WAIT: serve lib/soc/tst/boot_test_wait.tape (see docs/bootloader.md)
   t11_boot:
     <<: *default
@@ -337,6 +363,14 @@ parameters:
   QA7_DDR3:
     datatype: bool
     description: The RAM is the DDR3 (MIG and the cache bridge), the SoC clock is ui_clk / 2
+    paramtype: vlogdefine
+  QA7_DDR3_DIV:
+    datatype: int
+    description: SoC clock of the DDR3 build = 800 MHz / DIV (16 - 50 MHz, 8 - 100 MHz)
+    paramtype: vlogdefine
+  QA7_DDR3_ACK_HOLD:
+    datatype: int
+    description: clocks the DDR3 bridge holds the acknowledge (2 for a SoC at half of ui_clk, 1 at the same rate)
     paramtype: vlogdefine
   QA7_DDR3_CACHE_AW:
     datatype: int

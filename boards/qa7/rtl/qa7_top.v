@@ -61,11 +61,18 @@
 `endif
 
 `ifdef QA7_DDR3
-// The RAM of the PDP-11 is the DDR3 (boards/qa7/ddr3, docs/ddr3.md): MIG + the cache bridge wb_ddr3; the SoC runs at 50 MHz, made from the
-// ui_clk (100 MHz) of the MIG, the CPU is held in reset until the DDR3 is calibrated. QA7_SYS_CLOCK must be 50000000.
+// The RAM of the PDP-11 is the DDR3 (boards/qa7/ddr3, docs/ddr3.md): MIG + the cache bridge wb_ddr3; the SoC clock is made from the
+// ui_clk (100 MHz) of the MIG by an MMCM (QA7_DDR3_DIV), the CPU is held in reset until the DDR3 is calibrated.
+// QA7_SYS_CLOCK must be 800000000 / QA7_DDR3_DIV.
 `define QA7_MEM_EXT 1
 `ifndef QA7_DDR3_CACHE_AW
 `define QA7_DDR3_CACHE_AW 11        // lines of the cache: 2**11 = 2048 lines of 16 bytes = 32 KB
+`endif
+`ifndef QA7_DDR3_DIV
+`define QA7_DDR3_DIV 16             // SoC clock = 800 MHz / DIV: 16 - 50 MHz (ui_clk / 2), 8 - 100 MHz (ui_clk)
+`endif
+`ifndef QA7_DDR3_ACK_HOLD
+`define QA7_DDR3_ACK_HOLD 2         // clocks of ui_clk the bridge holds the acknowledge: 2 for the half rate SoC, 1 for the same rate
 `endif
 `ifndef QA7_DDR3_IMG_LINES
 `define QA7_DDR3_IMG_LINES 2048     // lines taken from the test image (test128.mem, made from test.mem by ddr3/mem128.tcl), 16 bytes each: 2048 = 32 KB
@@ -160,7 +167,7 @@ qa7_pll200 pll200 (.inclk0(qa7_clock_50), .c0(clk200), .c1(), .locked(pll200_loc
 
 wire        ui_clk, ui_rst, ddr3_calib;
 wire [31:0] cnt_hit, cnt_miss, cnt_evict;
-wb_ddr3_mig #(.ADDR_W(22), .CACHE_AW(`QA7_DDR3_CACHE_AW), .PRELOAD_LINES(`QA7_DDR3_IMG_LINES), .ACK_HOLD(2), .IMG_WIDE(1), .MEMF("test128.mem")) ddr3
+wb_ddr3_mig #(.ADDR_W(22), .CACHE_AW(`QA7_DDR3_CACHE_AW), .PRELOAD_LINES(`QA7_DDR3_IMG_LINES), .ACK_HOLD(`QA7_DDR3_ACK_HOLD), .IMG_WIDE(1), .MEMF("test128.mem")) ddr3
 (
    .ddr3_dq(ddr3_dq), .ddr3_dqs_n(ddr3_dqs_n), .ddr3_dqs_p(ddr3_dqs_p), .ddr3_addr(ddr3_addr), .ddr3_ba(ddr3_ba),
    .ddr3_ras_n(ddr3_ras_n), .ddr3_cas_n(ddr3_cas_n), .ddr3_we_n(ddr3_we_n), .ddr3_reset_n(ddr3_reset_n),
@@ -172,7 +179,7 @@ wb_ddr3_mig #(.ADDR_W(22), .CACHE_AW(`QA7_DDR3_CACHE_AW), .PRELOAD_LINES(`QA7_DD
    .cnt_hit(cnt_hit), .cnt_miss(cnt_miss), .cnt_evict(cnt_evict)
 );
 
-qa7_ui_pll uipll (.clk_in(ui_clk), .c0(sys_clk_p), .c1(sys_clk_n), .locked(sys_plock));   // 50 MHz of the SoC
+qa7_ui_pll #(.DIV(`QA7_DDR3_DIV)) uipll (.clk_in(ui_clk), .c0(sys_clk_p), .c1(sys_clk_n), .locked(sys_plock));   // the clock of the SoC
 
 reg [1:0] calib_s;                                               // the level crosses into the clock of the SoC
 always @(posedge sys_clk_p) calib_s <= {calib_s[0], ddr3_calib};

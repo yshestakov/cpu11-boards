@@ -1,15 +1,17 @@
 //
-// qa7_ui_pll - the clock of the SoC from ui_clk of the MIG: ui_clk (100 MHz) / 2 = 50 MHz, both phases
+// qa7_ui_pll - the clock of the SoC from ui_clk of the MIG: ui_clk (100 MHz) / DIV * 8 / 8: DIV = 16 gives 50 MHz, DIV = 8 gives 100 MHz, both phases
 //
 // The clocks of the SoC and of the bridge (wb_ddr3) come from MMCMs of one source, so they are related and the paths between them are
-// timed (no synchronizers). A divisor of 2 keeps the edges aligned every 20 ns; ratios like 4/5 would leave 2.5 ns windows.
+// timed (no synchronizers). A ratio of 1 or 2 keeps the edges aligned every 10 or 20 ns; ratios like 4/5 would leave 2.5 ns windows.
 // Structure as the wrappers of xpll.v, but the input is an internal clock (no input buffer).
 //
-module qa7_ui_pll
+module qa7_ui_pll #(
+   parameter DIV = 16        // VCO 800 MHz / DIV: 16 - 50 MHz, 8 - 100 MHz
+)
 (
    input  clk_in,        // ui_clk, 100 MHz
-   output c0,            // 50 MHz
-   output c1,            // 50 MHz, 180 degrees
+   output c0,            // 800 / DIV MHz
+   output c1,            // the same, 180 degrees
    output locked
 );
 wire clkfbout, clkfbout_buf, c0_i, c1_i, locked_int;
@@ -26,7 +28,7 @@ MMCME2_ADV
   .CLKFBOUT_MULT_F      (8.000),           // VCO 800 MHz
   .CLKFBOUT_PHASE       (0.000),
   .CLKFBOUT_USE_FINE_PS ("FALSE"),
-  .CLKOUT0_DIVIDE_F     (16.000),          // 50 MHz
+  .CLKOUT0_DIVIDE_F     (DIV * 1.0),       // 800 / DIV MHz
   .CLKOUT0_PHASE        (0.000),
   .CLKOUT0_DUTY_CYCLE   (0.500),
   .CLKOUT0_USE_FINE_PS  ("FALSE"),

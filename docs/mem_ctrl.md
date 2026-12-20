@@ -270,6 +270,21 @@ The tape was served to the bridge of the board (started without `--lda`) by a sm
 | f11 | 7,317 (47 %) | +2.80 / +0.15 ns | pass, 0.3 to 0.4 s | 1261 / 745 | 490 ns |
 | am4 | 4,930 (32 %) | +2.51 / +0.13 ns | pass, 0.3 to 0.4 s | 1260 / 746 | 530 ns |
 
-Not yet done: a long memory test (the PDP-11 test programs from the SDRAM), the margin over temperature.
+**Memory soak (2026-12-20).** `lib/soc/tst/memsoak.s` (tape `memsoak.lda`, start 01000, made with `pdp11-aout-as`, `mkmem.py`, `mem2lda.py --start 01000`): 48 KB (020000 .. 0157776, six times the cache) are written as address + seed, verified forward and backward, the seed changes after every pass; the console gets one character per pass, `P` all right, `E` a bad word.
+The same tape runs on all seven CPUs (loaded by the boot ROM; the console is channel 0 of the link). Every pass is full of line fills and write-backs, the refresh runs all the time. Result with phase 0:
+
+| CPU | time | passes | with errors | misses / write-backs |
+|-----|------|--------|-------------|----------------------|
+| vm1 | 120 s | 1024 | 0 | 9.0 M / 3.2 M |
+| vm2 | **1200 s** | **17,897** | 0 | 156.6 M / 56.5 M |
+| vm3 | 120 s | 1414 | 0 | 12.4 M / 4.5 M |
+| lsi | 120 s | 1134 | 0 | 9.9 M / 3.6 M |
+| t11 | 120 s | 724 | 0 | 6.3 M / 2.3 M |
+| f11 | 120 s | 1051 | 0 | 9.2 M / 3.3 M |
+| am4 | 120 s | 1263 | 0 | 11.1 M / 4.0 M |
+
+What this covers: the 64 KB window of the CPU is `ctrl_addr` words 0 .. 32767, that is all four banks and 32 rows of the chip, not the whole 8 MB; the vm3 and f11 have a 2 MB window but the program does not turn on their MMU, so the rest was not touched on the board (the controller is tested over its whole range in the simulation).
+The room temperature of one session, one board; the margin over temperature was not measured.
+Not yet done: the upper 7.9 MB of the chip on the board (the vm3 and f11 with the MMU on), the margin over temperature.
 
 **Decisions taken** (against the open questions of section 3): the VLNV is `yshestakov:ip:mem_ctrl`; the repository root is the core root; the licence is left as in the file headers (the core file says so, the field was not set to an SPDX id); the alternatives of section 1 were not evaluated, because the controller works.

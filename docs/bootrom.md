@@ -157,6 +157,7 @@ with `tools/board_rom_pi_test.py` (4 loads in a row, warm and power resets alter
 | vm2 | `vm2_ddr3_rom`, 100 MHz, 64 KB (strategy NetDelay_low) | `pi_vm2.lda`, 10,647 bytes (PC/PSW pair at 0, start 01622) | +0.014 / +0.018 ns | 0.6 s | PI correct, 4 of 4 loads; longest access 510 ns = the 51 clock timer of the vm2, no error (the grant) |
 | vm3 | `vm3_ddr3_rom`, 50 MHz, 2 MB | `pi_vm3.lda`, 10,647 bytes (PC/PSW pair at 0, start 01622) | +0.710 / +0.015 ns | 0.6 s | PI correct, 4 of 4 loads; panel: DDR3 256 MB, window 2 MB |
 | lsi | `lsi_ddr3_rom`, 50 MHz, 64 KB | `pi_lsi.lda`, 10,647 bytes (PC/PSW pair at 0, start 01622) | +0.906 / +0.016 ns | 0.6 s | PI correct, 4 of 4 loads; boot mode 01 starts it from 0173000 (mode 00 does not) |
+| am4 | `am4_ddr3_rom`, 50 MHz, 64 KB | `pi_am4.lda`, 10,661 bytes (PC/PSW pair at 0, start 01622) | +0.906 / +0.009 ns | 0.6 s | PI correct, 4 of 4 loads; boot mode 01 as the lsi |
 
 ## Not done
 

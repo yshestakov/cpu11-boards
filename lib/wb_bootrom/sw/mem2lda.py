@@ -5,8 +5,9 @@ loader tape (.lda), for the boot ROM (docs/bootrom.md).
   mem2lda.py IMAGE.mem OUT.lda [--start 01622] [--to 024006] [--chunk 248] [--leader 16]
 
 The tape covers the addresses 0 .. --to (the highest non-zero byte of the image if not given), zeros included: a program may rely on
-zero RAM, and the DDR3 is not initialised. --start is the start address of the program (default: the PC of the vector at address 0,
-which is how the images start through the vectors); the loader of the boot ROM jumps to it. The tape has no trailer: the loader reads
+zero RAM, and the DDR3 is not initialised. --start is the start address of the program, default: how the image starts at address 0:
+a PC/PSW pair there (vm2, vm3, lsi, am4, f11): the PC; `JMP @#addr` (vm1: 000137): addr; `JMP offset(PC)` (t11: 000167): 4 + offset.
+The loader of the boot ROM jumps to it. The tape has no trailer: the loader reads
 exactly the bytes of the tape, which cpu11_mux.py --lda-repeat relies on.
 """
 import argparse
@@ -30,11 +31,21 @@ def read_image(path):
     return words
 
 
+def start_address(words):
+    """The start address of an image that starts at address 0 (see the docstring)."""
+    w0 = words.get(0, 0)
+    if w0 == 0o137:
+        return words.get(1, 0)
+    if w0 == 0o167:
+        return (4 + words.get(1, 0)) & 0xFFFF
+    return w0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("image")
     ap.add_argument("out")
-    ap.add_argument("--start", type=lambda s: int(s, 8), help="start address, octal (default: word 0 of the image)")
+    ap.add_argument("--start", type=lambda s: int(s, 8), help="start address, octal (default: from the start of the image at address 0)")
     ap.add_argument("--to", type=lambda s: int(s, 8), help="the last address of the tape, octal (default: the highest non-zero byte)")
     ap.add_argument("--chunk", type=int, default=248, help="data bytes of a block")
     ap.add_argument("--leader", type=int, default=16)
@@ -48,7 +59,7 @@ def main(argv=None):
     if end & 1:
         end += 1
     data = bytes(data[:end])
-    start = a.start if a.start is not None else words.get(0, 0)
+    start = a.start if a.start is not None else start_address(words)
     tape = lda.tape([(0, data)], start=start, leader=a.leader, chunk=a.chunk, trailer=0)
     with open(a.out, "wb") as f:
         f.write(tape)

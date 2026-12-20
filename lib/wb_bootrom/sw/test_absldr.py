@@ -143,5 +143,16 @@ class Mem2LdaTest(unittest.TestCase):
         self.assertEqual(sum(len(d) for _, d in segs), top)                         # contiguous: the zeros are on the tape
 
 
+class StartAddressTest(unittest.TestCase):
+    """mem2lda.start_address: how the test images of lib/soc/tst start at address 0."""
+
+    def test_the_images(self):
+        import mem2lda
+        tst = os.path.join(HERE, "..", "..", "soc", "tst")
+        want = {"vm1": 0o1622, "vm2": 0o1622, "vm3": 0o1622, "lsi": 0o1622, "am4": 0o1622, "f11": 0o1622, "t11": 0o1600}
+        for cpu, start in want.items():
+            self.assertEqual(mem2lda.start_address(mem2lda.read_image(os.path.join(tst, cpu + ".mem"))), start, cpu)
+
+
 if __name__ == "__main__":
     unittest.main()

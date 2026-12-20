@@ -7,6 +7,10 @@ the QA7 target f11_ddr3_rom. Start the bridge first, the tape is served by it (a
 
 For every load (a warm reset, then a power reset, then warm again) it measures the time to the banner, which includes the load of
 the tape over the link, types 0 and the number of digits and checks the digits of PI. Exit status 0 if all passed.
+
+--program t11 (the tape lib/soc/tst/t11.lda, the t11 test program): the banner is "Interrupt test..." and "T-11 started, echo test...@",
+then the console echoes every byte value typed (in chunks of 16: the console takes one character per 87 us). The T-11 model does not
+restart reliably when a reset catches it in the middle of a bus cycle (docs/bootloader.md): a reset is repeated up to --attempts times.
 """
 import argparse
 import os
@@ -25,12 +29,38 @@ def main():
     ap.add_argument("--pi-digits", type=int, default=100)
     ap.add_argument("--loads", type=int, default=3, help="number of resets, each loads the tape again")
     ap.add_argument("--banner-timeout", type=float, default=120.0)
+    ap.add_argument("--program", choices=("pi", "t11"), default="pi", help="the program on the tape")
+    ap.add_argument("--attempts", type=int, default=6, help="t11: how often a reset is repeated until the CPU restarts")
     args = ap.parse_args()
     pid = bridge_pid(args.pidfile)
     ch0 = opn(os.path.join(args.link_dir, "ch0"))
     failed = 0
     for n in range(args.loads):
         kind, sig = (("warm", signal.SIGUSR1), ("power", signal.SIGUSR2))[n % 2]
+        if args.program == "t11":
+            b, tries, t0 = b"", 0, time.time()
+            while tries < args.attempts:
+                tries += 1
+                rd(ch0, t=0.3)
+                t0 = time.time()
+                os.kill(pid, sig)
+                b = rd(ch0, t=args.banner_timeout, until=b"echo test...@")
+                if b"T-11 started, echo test...@" in b:
+                    break
+            dt = time.time() - t0
+            ok = b"Interrupt test..." in b and b"T-11 started, echo test...@" in b
+            print("%s reset %d: both messages after %.1f s (the tape was loaded, %d attempt%s): %s"
+                  % (kind, n + 1, dt, tries, "" if tries == 1 else "s", "ok" if ok else "MISSING " + show(b).decode("ascii", "replace")))
+            failed += not ok
+            if ok:
+                rd(ch0, t=0.3)
+                data, got = bytes(range(256)), b""
+                for i in range(0, 256, 16):
+                    os.write(ch0, data[i:i + 16])
+                    got += rd(ch0, 16, t=2)
+                print("  the console echoes all 256 byte values: %s (%d of 256 bytes)" % ("ok" if got == data else "WRONG", len(got)))
+                failed += got != data
+            continue
         rd(ch0, t=0.3)
         t0 = time.time()
         os.kill(pid, sig)

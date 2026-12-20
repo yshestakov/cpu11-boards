@@ -1,6 +1,6 @@
-# GDB remote debugging of the PDP-11 SoCs: plan for review (revision 2)
+# GDB remote debugging of the PDP-11 SoCs: plan (revision 2), implemented
 
-Status: **implemented (2026-12-17)**: the debug module works on all seven CPUs in simulation and on the QA7 ([wb-dbg.md](wb-dbg.md)), the host side is [gdb-host.md](gdb-host.md), and the PDP-11 port of GDB (C1) is [gdb-port.md](gdb-port.md); this document is the plan they were built from (some details changed, they are recorded there). Revision 2 follows the review comment on revision 1: the debug logic is a
+Status: **implemented (2026-12-17; this note revised 2026-12-20)**: the debug module works on all seven CPUs in simulation and on the QA7 ([wb-dbg.md](wb-dbg.md)), and according to the board documents on the DE0 and the Tang Nano 20K as well ([board-de0.md](board-de0.md), [board-nano20k.md](board-nano20k.md)), the host side is [gdb-host.md](gdb-host.md), and the PDP-11 port of GDB (C1) is [gdb-port.md](gdb-port.md); this document is the plan they were built from (some details changed, they are recorded there). Revision 2 follows the review comment on revision 1: the debug logic is a
 **module in the FPGA fabric attached to the CPU adapters**, with an RSP translator on the host in front of it, and it should
 make hardware breakpoints on memory accesses possible. Revision 1 (a monitor resident in the target's RAM) is kept as an
 alternative in [section 3](#3-approaches). The decisions this plan needs are in [section 11](#11-decisions-needed-from-you).
@@ -238,7 +238,7 @@ Measured in the sources of this repository (cpu11 at `d5bdd09`):
 | f11 | none (extra `wbi_una_o`, `vm_umap`) | unconfirmed | yes | `HALT` invokes ODT or exception 10 (the E7 option) | RTL: T bit in `dc_302.v`/`dc_303.v`; `RTT`: not found in the RTL (microcode ROM) |
 | t11 | none (its `SEL` pins are not exported) | unconfirmed | **none**: the SoC acknowledges unmapped addresses with zero | `HLT` pin: supervisor exception | the DEC style test `t504.mac` checks the T bit and `RTT` |
 
-**What is still to be verified in simulation, per CPU** (these are the exit criteria of stage 4): the order of the vector read and
+**What had to be verified per CPU** (the exit criteria of stage 4; **done for all seven CPUs, in simulation and on the QA7**, the results are in [wb-dbg.md](wb-dbg.md), "The seven CPUs side by side"; **not done: the MMU on** for the vm3 and f11): the order of the vector read and
 the two stack writes of a trap (sets `TRAP_PUSH_FIRST`) and of the two reads of `RTT`; that `RTT` leaves a pending trace trap for after the next instruction;
 the vm3 and f11 with the MMU on (the CPU's virtual view differs from the physical memory access of the master port); the prefetch
 effect on the captured PC and **on the injected instructions** (each one at its own window address, completion by an executed write or
@@ -248,7 +248,7 @@ the branch-back fetch); that a write to the capture register and a fetch in the 
 
 | Risk | Effect | Mitigation |
 |------|--------|------------|
-| no PDP-11 in GDB (section 2) | the translator has no GDB client yet | C2 interim, C1 as a project, the register layout is fixed here |
+| no PDP-11 in GDB (section 2) | the translator has no GDB client yet | C2 interim, C1 as a project (**done**, [gdb-port.md](gdb-port.md)), the register layout is fixed here |
 | the order of the trap's bus cycles differs between the models | the capture takes the wrong two writes as the frame on that CPU | the per CPU parameter `TRAP_PUSH_FIRST`, verified by a simulation test on every CPU (stage 2 for the vm2, stage 4 for the others) |
 | a CPU that behaves differently with `RTT` or the T bit | step is wrong or loops on it | per CPU test; a different resume sequence for it |
 | step-and-compare slows the program and does not step interrupt service routines | breakpoints in ISRs are missed, timing changes | documented; the fetch-tag option (4.4) as the later fix |
@@ -280,7 +280,8 @@ flowchart LR
 | 4 | the per CPU checks of section 7, one simulation per CPU, then a board run where a bitstream exists | every CPU passes the trap / `RTT` / step / memory test |
 | 5 | decision of section 2 (C1 or C2) | **done (2026-12-17)**: C1, the PDP-11 port of GDB, see [gdb-port.md](gdb-port.md) |
 
-I would ask before programming a board. Tests that need no hardware: framing, every handler, the model, the simulations.
+**Status 2026-12-20: stages 1 to 5 are done** (stage 1: [gdb-host.md](gdb-host.md); stages 2 to 4: [wb-dbg.md](wb-dbg.md); stage 5: [gdb-port.md](gdb-port.md)). The board runs were made as the stages came, after asking.
+Tests that need no hardware: framing, every handler, the model, the simulations.
 
 ## 10. What changes in the repository
 
@@ -288,7 +289,7 @@ I would ask before programming a board. Tests that need no hardware: framing, ev
 |------|-------|
 | debug module | `lib/wb_dbg/` (new core, RTL, testbench) |
 | instance and the third interrupt request | `lib/soc/rtl/wb_soc.v` (`DEBUG`), `wb_vic` N = 3 |
-| channel 4 | `wb_soc` `N_CH` 5, `qa7_top` (`QA7_DEBUG`), the `de0` top; the bridge default |
+| channel 4 | `wb_soc` `N_CH` 5, `qa7_top` (`QA7_DEBUG`), the `de0` and `nano20k` tops; the bridge default |
 | translator, framing, tests | `tools/rsp.py`, `tools/cpu11_gdb.py`, `tools/test_cpu11_gdb.py` |
 | docs | this file, `docs/uart-mux.md` (channel 4), `docs/host-tools.md` |
 
@@ -306,7 +307,7 @@ Answered in the review of this PR:
 | 7 | `target.xml` over `qXfer` | **provided** (`qSupported` then advertises `qXfer:features:read+`; register names `r0`..`r5`, `sp`, `pc`, `ps`, architecture name `pdp11`, which a GDB port would define) |
 | 8 | order of the CPUs | **vm2 first** |
 
-**6. The client: decided.** C1 (a PDP-11 port of GDB) **later**, the light RSP client (C2) in the meantime; stage 1 provides it (`tools/cpu11_dbg.py`).
+**6. The client: decided.** C1 (a PDP-11 port of GDB) **later**, the light RSP client (C2) in the meantime; stage 1 provides it (`tools/cpu11_dbg.py`). **C1 was done on 2026-12-17** ([gdb-port.md](gdb-port.md)).
 
 ## 12. Appendix A: the client in detail (decision 6)
 

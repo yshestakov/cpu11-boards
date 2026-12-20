@@ -1,8 +1,8 @@
 # GDB remote debugging, the host side (stage 1)
 
-Stage 1 of [gdb-plan.md](gdb-plan.md): everything on the host that needs no hardware. The debug module itself (`wb_dbg`, specified in
-[wb-dbg.md](wb-dbg.md)) **does not exist yet**; its place is taken by a Python model, so the server, the client and the link are tested and
-can be tried with `--demo`.
+Stage 1 of [gdb-plan.md](gdb-plan.md): everything on the host that needs no hardware. When this stage was written the debug module itself (`wb_dbg`, specified in
+[wb-dbg.md](wb-dbg.md)) did not exist; its place is taken by a Python model, so the server, the client and the link are tested and
+can be tried with `--demo`. **The module was built in the later stages and runs on all seven CPUs ([wb-dbg.md](wb-dbg.md)); the model stays as the test double and for `--demo`.**
 
 ```mermaid
 flowchart LR

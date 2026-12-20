@@ -1,9 +1,14 @@
-# `wb_dbg`: the debug module, transport and registers (specification, stage 0)
+# `wb_dbg`: the debug module, transport and registers
 
-Status: **specification; the module (`lib/wb_dbg/rtl/wb_dbg.v`) is built, simulated and tested on a QA7 board on all seven CPUs: vm1, vm2, vm3, lsi, am4, t11 and f11 (registers, memory, step, `BPT`, four comparators, `RUN`, `HALT` and data watchpoints of a free running program through the debug interrupt, transport on channel 4 of the multiplexer). Not done: the MMU, the DE0 board, hardware tests of more than minutes.**
-the Python model in the tests) and the future RTL. The design and the decisions are in [gdb-plan.md](gdb-plan.md); this document fixes
-the details the plan leaves open. Everything marked **to be refined in simulation** may change when the RTL meets the CPUs; the
-**transport frames and the register map** are meant to stay.
+Status (2026-12-20): **implemented.** The module (`lib/wb_dbg/rtl/wb_dbg.v`) is built, simulated and tested on a QA7 board on all seven CPUs: vm1, vm2, vm3, lsi, am4, t11 and f11 (registers, memory, step, `BPT`, four comparators,
+`RUN`, `HALT` and data watchpoints of a free running program through the debug interrupt, transport on channel 4 of the multiplexer). According to [board-de0.md](board-de0.md) and [board-nano20k.md](board-nano20k.md) it also runs
+on the Terasic DE0 and on the Tang Nano 20K (all seven CPUs, the soak of `tools/board_dbg_test.py` and a GDB session); those runs were made on other machines and were not repeated here. **Not done:** the MMU (the vm3 and f11 with the MMU on),
+hardware runs of hours.
+
+This document began as the specification and is now also the record of the build. It is the contract between the host side (the RSP server `tools/cpu11_gdb.py`, the light client, `dbg_link.py`, the Python model used by the tests)
+and the RTL: the transport frames and the register map were fixed before the RTL and are described in sections 1 to 5; the sections from "Stage 2" on record what was built and measured in each stage, in the order it happened (so a
+sentence such as "not built" or "not tested" in an early section is the state of that day, and a later section says what changed). The design and the decisions are in [gdb-plan.md](gdb-plan.md). Details marked
+**to be refined in simulation** were refined in the stage sections; the **transport frames and the register map** are meant to stay.
 
 ## 1. Overview
 
@@ -160,6 +165,8 @@ addresses and do not disturb the sequence.) This is where T is set for a step or
 
 ## Stage 2: what is built and what was measured (vm2)
 
+*Historical: the right column of the table is what stage 2 did not have yet; every item of it was built in the stages below.*
+
 `lib/wb_dbg/rtl/wb_dbg.v`, inserted in `wb_soc` by the parameter `DEBUG = 1` (ports `dbg_rx_*`, `dbg_tx_*`; no mux channel yet).
 Test: `fusesoc run --target=sim_vm2_dbg yshestakov:wb:wb_soc` (testbench `lib/soc/tb/wb_soc_dbg_tb.v`, program `lib/soc/tst/dbg_vm2.mem`),
 64 checks, 8 s. The testbench is a host that speaks the frames; it drives the real vm2 core.
@@ -232,7 +239,7 @@ Test: `sim_vm2_dbg_mux` (the host side of the link in the testbench: select chan
 have must not be used**: the hardware ignores the selection and the bytes go to the channel selected before.
 
 **Board.** `boards/qa7/qa7.core` target `vm2_mux_dbg` (`QA7_DEBUG=1`) with the image `lib/soc/tst/dbg_demo_vm2.mem`: a counting loop (`INC R0`, `MOV R0,@#3000`) at priority 0, to
-attach to with `cpu11_gdb.py` (the attach uses `HALT`). The DE0 board is not changed. It works on the hardware, see below.
+attach to with `cpu11_gdb.py` (the attach uses `HALT`). (The DE0 and the Tang Nano 20K got the module later, see [board-de0.md](board-de0.md) and [board-nano20k.md](board-nano20k.md).) It works on the hardware, see below.
 
 How the pieces fit on a board: `cpu11_mux.py run --channels 5 --link-dir D ...` -> `cpu11_gdb.py --dev D/debug` -> `cpu11_dbg.py` (or a GDB once the PDP-11 port of
 GDB exists). The mux, the panel and the debug channel can be used at the same time.
@@ -255,12 +262,12 @@ the light client (`rsp_client.py`). The CPU runs the counting loop of `dbg_demo_
 2. **The first image had no handler for the 50 Hz line clock interrupt (vector 100)** and the program, running at priority 0, jumped into zeroed memory and trashed the RAM. The demo image now has an `RTI` there.
    Any program that runs below priority 7 on the SoC needs a vector 100.
 
-Not tested: the console (channel 0) and the panel at the same time as the debug channel on the board, other CPUs, long runs (hours), temperature.
+Not tested (as of 2026-12-16; the other CPUs and the soaks came in the sections below): the console (channel 0) and the panel at the same time as the debug channel on the board, other CPUs, long runs (hours), temperature.
 
 
 ## Stage 4: other CPUs
 
-### vm3 (simulated, bitstream built, not run on a board)
+### vm3 (simulated; the bitstream was run on the board later the same day, see "The vm3 on the QA7 board")
 
 `sim_vm3_dbg` (the same 115 checks as the vm2, image `lib/soc/tst/dbg_vm3.mem`: start vector 24/26) and `sim_vm3_dbg_cosim` (the 5 scenarios of the real host software against the RTL) pass.
 
@@ -423,6 +430,8 @@ starts from the vector 24. **Neither needs the step retry**: with the retry disa
 
 The two CPUs that stall a step (vm3, f11) are the two with an MMU; whether that is the reason was not examined. The retry is harmless on the others and stays on for all.
 
+(The last column is the clock of the first board run of each CPU. The best clocks with and without `wb_dbg` that were found afterwards are in the table of [board-qa7.md](board-qa7.md).)
+
 
 ## Watchpoints in free run (the debug interrupt)
 
@@ -486,4 +495,4 @@ simulation and the board regression again). Not done.
 WNS +0.054 ns, WHS +0.060 ns (+0.041 / +0.071 ns after the panel memory record of 2026-12-19), 0 failing endpoints, no critical warning; the critical path is inside the vm1 (`mj_reg`). The margin is thin. On the QA7 board `tools/board_link_test.py` passes
 (echo of 20000 random bytes, warm and power reset over the link, the PI program with 30 and with 200 digits). This confirms that the limit above is the debug module.
 
-Not rebuilt at the new clock: the other CPUs (they keep the clocks of the earlier sections).
+Not rebuilt at the new clock when this section was written: the other CPUs (they kept the clocks of the earlier sections). The clocks of all seven CPUs with and without `wb_dbg` were explored afterwards, see the table of [board-qa7.md](board-qa7.md).

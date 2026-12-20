@@ -13,6 +13,11 @@ filesets:
       - tb/wb_pc11r_tb.v
     file_type: verilogSource
 
+  tb_fifo:
+    files:
+      - tb/wb_pc11r_fifo_tb.v
+    file_type: verilogSource
+
 targets:
   default: &default
     filesets: [rtl]
@@ -31,6 +36,16 @@ targets:
     default_tool: icarus
     filesets: [rtl, tb]
     toplevel: wb_pc11r_tb
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  # the read-ahead FIFO (FIFO_AW = 5): the tape in order, throughput, resets with tokens in flight, a stray byte
+  sim_fifo:
+    description: Read-ahead FIFO of the reader against a host model
+    default_tool: icarus
+    filesets: [rtl, tb_fifo]
+    toplevel: wb_pc11r_fifo_tb
     tools:
       icarus:
         iverilog_options: [-g2005]

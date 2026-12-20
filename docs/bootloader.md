@@ -90,6 +90,9 @@ nobody asked for. When software starts a read and no byte is waiting, the device
 `01`) to the host; the host answers with **one** tape byte; the device then sets done.
 At the end of the tape the host stops answering and the reader stays busy, like a reader without tape.
 
+With the **read-ahead FIFO** (`wb_pc11r` `FIFO_AW > 0`, [bootrom.md](bootrom.md)) the device asks for batches of tokens and the CPU takes its bytes from a FIFO, which brings a load of 10 KB from 9.4 s to 0.65 s;
+the token `02` then means "rewind the tape" (sent after every reset), and the host answers the tokens before it first.
+
 ```mermaid
 sequenceDiagram
     participant S as PDP-11 loader

@@ -1,0 +1,2 @@
+/* an empty image: the DDR3 cache is not preloaded (QA7_DDR3_IMG_LINES=0), the program is loaded by the boot ROM */
+@00000000 0000

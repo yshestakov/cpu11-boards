@@ -32,6 +32,8 @@ module cpu_adapt_vm2 #(
    input  [7:4]         irq_i,         // vectored interrupt requests (wb_vic)
    input  [15:0]        start_i,       // start address / configuration word
    input  [1:0]         boot_i,        // boot mode
+   output [15:0]        rom_start_o,   // start_i that makes the CPU start from 0173000 (the boot ROM): the unaddressed read word: [15:8] start address, 0xF7 = 0173400, where the ROM has the PC/PSW pair the vm2 reads (it does not execute at its start address)
+   output [1:0]         rom_boot_o,    // boot_i that does it
                                        //
    output [ADDR_W-1:0]  wbm_adr_o,
    output [15:0]        wbm_dat_o,
@@ -94,4 +96,8 @@ vm2_wb #(.VM2_CORE_FIX_PREFETCH(FIX_PREFETCH)) cpu
 );
 assign wbs_dat_o = 16'h0000;
 assign wbs_ack_o = 1'b0;
+
+assign rom_start_o = 16'hF700;
+assign rom_boot_o  = 2'b00;
+
 endmodule

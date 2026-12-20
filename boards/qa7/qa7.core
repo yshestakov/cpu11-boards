@@ -417,6 +417,63 @@ targets:
     flags: {cpu_vm2: true, image_vm2_memtest: true}
     parameters: [WB_SOC_CPU=cpu_adapt_vm2, QA7_CPU_ID=2, QA7_CPU_REGS=0, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=100000000, QA7_DDR3_DIV=8, QA7_DDR3_ACK_HOLD=1, QA7_LINK_BAUD=925000, QA7_MEM_AW=15, QA7_DDR3_CACHE_AW=11, QA7_DDR3_IMG_LINES=1024, QA7_MEM_GNT=0]
 
+  # f11 at 100 MHz with the DDR3 as its RAM, started from the boot ROM (docs/bootrom.md): the RAM is empty, the loader reads an absolute (.lda) tape from the reader
+  # (channel 1 of the link, cpu11_mux.py --lda FILE; the reader reads ahead with a FIFO of 32 bytes, QA7_READER_FIFO_AW=5) and starts the program. No preload: the cache has 512 lines (8 KB), the image is the tape.
+  f11_ddr3_rom:
+    <<: *default
+    description: F11 SoC at 100 MHz with a 2 MB RAM in the DDR3, started from the boot ROM that loads an .lda tape (the PI program, lib/soc/tst/pi_f11.lda)
+    filesets: [rtl, ddr3, ddr3_ip, constraints]
+    flags: {cpu_f11: true, image_none: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_f11, QA7_CPU_ID=6, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=100000000, QA7_DDR3_DIV=8, QA7_DDR3_ACK_HOLD=1, QA7_LINK_BAUD=925000, QA7_MEM_AW=20, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=0, QA7_DDR3_CACHE_AW=9, QA7_DDR3_IMG_LINES=0, 'F11_FILE_MICROM_000="000.rom"', 'F11_FILE_MICROM_001="001.rom"', 'F11_FILE_MICROM_002="002.rom"', QA7_MEM_GNT=1, QA7_BOOT_ROM=1, QA7_READER=1, QA7_READER_FIFO_AW=5]
+
+  # vm1 started from the boot ROM (docs/bootrom.md): the DDR3 is empty after the power-up, the absolute loader reads the tape from the reader (cpu11_mux.py --lda FILE)
+  vm1_ddr3_rom:
+    <<: *default
+    description: VM1 SoC at 100 MHz, the RAM in the DDR3 (64 KB window), started from the boot ROM that loads the PI tape (lib/soc/tst/pi_vm1.lda)
+    filesets: [rtl, ddr3, ddr3_ip, constraints]
+    flags: {cpu_vm1: true, image_none: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm1, QA7_CPU_ID=1, QA7_CPU_REGS=1, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=100000000, QA7_DDR3_DIV=8, QA7_DDR3_ACK_HOLD=1, QA7_LINK_BAUD=925000, QA7_MEM_AW=15, QA7_DDR3_CACHE_AW=9, QA7_DDR3_IMG_LINES=0, QA7_MEM_GNT=1, QA7_BOOT_ROM=1, QA7_READER=1, QA7_READER_FIFO_AW=5]
+
+  # vm2 started from the boot ROM (docs/bootrom.md): the DDR3 is empty after the power-up, the absolute loader reads the tape from the reader (cpu11_mux.py --lda FILE)
+  vm2_ddr3_rom:
+    <<: *default
+    description: VM2 SoC at 100 MHz, the RAM in the DDR3 (64 KB window), started from the boot ROM that loads the PI tape (lib/soc/tst/pi_vm2.lda)
+    filesets: [rtl, ddr3, ddr3_ip, constraints_100]      # Performance_NetDelay_low: the vm2 at 100 MHz is thin (+0.019 ns with the default strategy, -0.035 ns with the ROM)
+    flags: {cpu_vm2: true, image_none: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, QA7_CPU_ID=2, QA7_CPU_REGS=0, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=100000000, QA7_DDR3_DIV=8, QA7_DDR3_ACK_HOLD=1, QA7_LINK_BAUD=925000, QA7_MEM_AW=15, QA7_DDR3_CACHE_AW=9, QA7_DDR3_IMG_LINES=0, QA7_MEM_GNT=1, QA7_BOOT_ROM=1, QA7_READER=1, QA7_READER_FIFO_AW=5]
+
+  # vm3 started from the boot ROM (docs/bootrom.md): the DDR3 is empty after the power-up, the absolute loader reads the tape from the reader (cpu11_mux.py --lda FILE)
+  vm3_ddr3_rom:
+    <<: *default
+    description: VM3 SoC at 50 MHz, the RAM in the DDR3 (2 MB window), started from the boot ROM that loads the PI tape (lib/soc/tst/pi_vm3.lda)
+    filesets: [rtl, ddr3, ddr3_ip, constraints]
+    flags: {cpu_vm3: true, image_none: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm3, QA7_CPU_ID=3, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=50000000, QA7_LINK_BAUD=925000, QA7_MEM_AW=20, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=1, QA7_DDR3_CACHE_AW=9, QA7_DDR3_IMG_LINES=0, QA7_MEM_GNT=1, QA7_BOOT_ROM=1, QA7_READER=1, QA7_READER_FIFO_AW=5]
+
+  # lsi started from the boot ROM (docs/bootrom.md): the DDR3 is empty after the power-up, the absolute loader reads the tape from the reader (cpu11_mux.py --lda FILE)
+  lsi_ddr3_rom:
+    <<: *default
+    description: LSI-11 SoC at 50 MHz, the RAM in the DDR3 (64 KB window), started from the boot ROM that loads the PI tape (lib/soc/tst/pi_lsi.lda)
+    filesets: [rtl, ddr3, ddr3_ip, constraints]
+    flags: {cpu_lsi: true, image_none: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_lsi, QA7_CPU_ID=4, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=50000000, QA7_DDR3_DIV=16, QA7_DDR3_ACK_HOLD=2, QA7_LINK_BAUD=925000, QA7_MEM_AW=15, QA7_DDR3_CACHE_AW=9, QA7_DDR3_IMG_LINES=0, 'LSI11_FILE_MICROM="all_22b.rom"', QA7_MEM_GNT=1, QA7_BOOT_ROM=1, QA7_READER=1, QA7_READER_FIFO_AW=5]
+
+  # am4 started from the boot ROM (docs/bootrom.md): the DDR3 is empty after the power-up, the absolute loader reads the tape from the reader (cpu11_mux.py --lda FILE)
+  am4_ddr3_rom:
+    <<: *default
+    description: AM4 SoC at 50 MHz, the RAM in the DDR3 (64 KB window), started from the boot ROM that loads the PI tape (lib/soc/tst/pi_am4.lda)
+    filesets: [rtl, ddr3, ddr3_ip, constraints]
+    flags: {cpu_am4: true, image_none: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_am4, QA7_CPU_ID=7, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=50000000, QA7_DDR3_DIV=16, QA7_DDR3_ACK_HOLD=2, QA7_LINK_BAUD=925000, QA7_MEM_AW=15, QA7_DDR3_CACHE_AW=9, QA7_DDR3_IMG_LINES=0, 'M4_FILE_MICROM="mc.rom"', QA7_MEM_GNT=1, QA7_BOOT_ROM=1, QA7_READER=1, QA7_READER_FIFO_AW=5]
+
+  # t11 started from the boot ROM (docs/bootrom.md): the DDR3 is empty after the power-up, the absolute loader reads the tape from the reader (cpu11_mux.py --lda FILE)
+  t11_ddr3_rom:
+    <<: *default
+    description: T-11 SoC at 50 MHz, the RAM in the DDR3 (64 KB window), started from the boot ROM that loads the t11 test program (lib/soc/tst/t11.lda)
+    filesets: [rtl, ddr3, ddr3_ip, constraints]
+    flags: {cpu_t11: true, image_none: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_t11, QA7_CPU_ID=5, QA7_CPU_REGS=2, QA7_ACK_UNMAPPED=1, QA7_START=5, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=50000000, QA7_DDR3_DIV=16, QA7_DDR3_ACK_HOLD=2, QA7_LINK_BAUD=925000, QA7_MEM_AW=15, QA7_DDR3_CACHE_AW=9, QA7_DDR3_IMG_LINES=0, QA7_MEM_GNT=1, QA7_BOOT_ROM=1, QA7_READER=1, QA7_READER_FIFO_AW=5]
+
   # the t11 boot test program ends in WAIT: serve lib/soc/tst/boot_test_wait.tape (see docs/bootloader.md)
   t11_boot:
     <<: *default
@@ -502,6 +559,14 @@ parameters:
   QA7_DDR3_ACK_HOLD:
     datatype: int
     description: clocks the DDR3 bridge holds the acknowledge (2 for a SoC at half of ui_clk, 1 at the same rate)
+    paramtype: vlogdefine
+  QA7_READER_FIFO_AW:
+    datatype: int
+    description: wb_soc READER_FIFO_AW, the reader has a read-ahead FIFO of 2**n bytes (0 - none)
+    paramtype: vlogdefine
+  QA7_BOOT_ROM:
+    datatype: int
+    description: 1 - the boot ROM (absolute loader) at 0173000 and the CPU starts from it (wb_soc BOOT_ROM, ext_bootrom)
     paramtype: vlogdefine
   QA7_MEM_GNT:
     datatype: int

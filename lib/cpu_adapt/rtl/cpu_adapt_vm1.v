@@ -27,6 +27,8 @@ module cpu_adapt_vm1 #(
    input  [7:4]         irq_i,         // vectored interrupt requests (wb_vic)
    input  [15:0]        start_i,       // start address / configuration word
    input  [1:0]         boot_i,        // boot mode
+   output [15:0]        rom_start_o,   // start_i that makes the CPU start from 0173000 (the boot ROM): register 177716: the start address is the high byte, 0xF6 = 0173000
+   output [1:0]         rom_boot_o,    // boot_i that does it
                                        //
    output [ADDR_W-1:0]  wbm_adr_o,
    output [15:0]        wbm_dat_o,
@@ -109,4 +111,8 @@ vm1_wb #(
 );
 
 assign wbi_una_o = 1'b0;               // the vm1 has no unaddressed read
+
+assign rom_start_o = 16'hF600;
+assign rom_boot_o  = 2'b00;
+
 endmodule

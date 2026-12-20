@@ -1,0 +1,42 @@
+CAPI=2:
+name: yshestakov:wb:wb_bootrom:0.1.0
+description: Boot ROM (read-only Wishbone slave) with the absolute loader for .lda tapes
+
+filesets:
+  rtl:
+    files:
+      - rtl/wb_bootrom.v
+    file_type: verilogSource
+
+  # the image of the loader (made by sw/build.sh from sw/absldr.s); the file name is the parameter ROMF of the module
+  image:
+    files:
+      - sw/absldr.mem: {file_type: mem, copyto: absldr.mem}
+
+  tb:
+    files:
+      - tb/wb_bootrom_tb.v
+      - tb/wb_bootrom_tb.mem: {file_type: user, copyto: wb_bootrom_tb.mem}
+    file_type: verilogSource
+
+targets:
+  default: &default
+    filesets: [rtl, image]
+    toplevel: wb_bootrom
+
+  lint:
+    <<: *default
+    description: Elaborate the component alone
+    default_tool: icarus
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  sim:
+    description: Simulate wb_bootrom (the image reads back, writes change nothing)
+    default_tool: icarus
+    filesets: [rtl, tb]
+    toplevel: wb_bootrom_tb
+    tools:
+      icarus:
+        iverilog_options: [-g2005]

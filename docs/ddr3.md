@@ -314,7 +314,8 @@ target gave identical misses and write-backs. The longest access of a CPU run (5
 
 - **Clock crossing.** The bridge runs in `ui_clk` (100 MHz at 400 MHz DDR3). The best clocks of the CPUs are 85 to 115 MHz (see [board-qa7.md](board-qa7.md)); the vm3 uses `ui_clk` / 2 (M3), the vm2, f11 and vm1 could run at `ui_clk`;
   anything else needs an asynchronous crossing in the bridge (a few clocks more per miss, hidden by the cache).
-- **The boot loader.** The bootstrap loader of [bootloader.md](bootloader.md) modifies its own code, so it cannot be in a ROM; it works in the DDR3 window (the cache preload gives a RAM that is initialised at reset, the image can be the loader). A CPU that
+- **The boot loader** (solved by the boot ROM, [bootrom.md](bootrom.md): `f11_ddr3_rom` loads the PI program into the empty DDR3 from an `.lda` tape; the text below is the problem as it was posed).
+- **The boot loader, as it was posed.** The bootstrap loader of [bootloader.md](bootloader.md) modifies its own code, so it cannot be in a ROM; it works in the DDR3 window (the cache preload gives a RAM that is initialised at reset, the image can be the loader). A CPU that
   should start with its low 56 KB mapped to the DDR3 and nothing preloaded needs a loader in a ROM at high addresses that does not modify itself (the DEC absolute loader for `.lda` tapes fits), or a few words of RAM in the I/O page for a
   self-modifying one. Not designed yet.
 - **DDR3 speed.** 400 MHz on a -1 speed grade device: the MIG 4.2 generated it without complaint, but check the limit in the data sheet; 333 MHz (period 3000 ps) gives `ui_clk` 83.3 MHz.

@@ -38,6 +38,8 @@ module cpu_adapt_f11 #(
    input  [7:4]         irq_i,         // vectored interrupt requests (wb_vic)
    input  [15:0]        start_i,       // start address / configuration word
    input  [1:0]         boot_i,        // boot mode
+   output [15:0]        rom_start_o,   // start_i that makes the CPU start from 0173000 (the boot ROM): the word: [8] 173000 selector; boot mode 01: start from 173000 (00 does not start)
+   output [1:0]         rom_boot_o,    // boot_i that does it (mode 01 starts from 173000 in simulation; 00 does not start the lsi, am4 and f11)
                                        //
    output [ADDR_W-1:0]  wbm_adr_o,
    output [15:0]        wbm_dat_o,
@@ -105,4 +107,8 @@ f11_wb #(
 
 assign wbs_dat_o = 16'h0000;           // no register block of its own
 assign wbs_ack_o = 1'b0;
+
+assign rom_start_o = 16'h0100;
+assign rom_boot_o  = 2'b01;
+
 endmodule

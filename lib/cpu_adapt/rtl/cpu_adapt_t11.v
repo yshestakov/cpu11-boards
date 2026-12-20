@@ -41,6 +41,8 @@ module cpu_adapt_t11 #(
    input  [7:4]         irq_i,         // vectored interrupt requests (wb_vic)
    input  [15:0]        start_i,       // start address / configuration word
    input  [1:0]         boot_i,        // boot mode (not used)
+   output [15:0]        rom_start_o,   // start_i that makes the CPU start from 0173000 (the boot ROM): BSEL pins 110: start from 173000
+   output [1:0]         rom_boot_o,    // boot_i that does it
                                        //
    output [ADDR_W-1:0]  wbm_adr_o,
    output [15:0]        wbm_dat_o,
@@ -202,5 +204,9 @@ t11_wb cpu
    .wbi_dat_i(ti_req[4] ? {8'o000, ti_vec} : wbi_dat_i),
    .wbi_stb_o(wbi_stb_o)
 );
+
+
+assign rom_start_o = 16'h0006;
+assign rom_boot_o  = 2'b00;
 
 endmodule

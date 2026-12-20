@@ -276,6 +276,36 @@ class TapeTest(unittest.TestCase):
         self.assertFalse(r)
 
 
+class ReadAheadTapeTest(TapeTest):
+    """--lda-blank and the REWIND token (0x02) of a reader with a read-ahead FIFO: every token has one answer, in order; a rewind
+    token starts the tape again; after the end of the tape the answers are zeros."""
+    EXTRA_ARGS = ["--lda-blank"]
+
+    def tokens(self, data):
+        os.write(self.model.master, self.model.enc.encode(1, bytes(data)))
+
+    def test_end_of_tape_and_rewind(self):                     # replaces the test of the plain tape: nothing stays unanswered
+        self.request(len(self.TAPE) + 3)
+        self.assertEqual(self.wait_bytes(len(self.TAPE) + 3), self.TAPE + b"\x00" * 3)
+
+    def test_rewind_token(self):
+        self.request(3)
+        self.assertEqual(self.wait_bytes(3), self.TAPE[:3])
+        self.tokens([2])                                         # no answer to the rewind itself
+        self.request(2)
+        self.assertEqual(self.wait_bytes(5), self.TAPE[:3] + self.TAPE[:2])
+
+    def test_rewind_inside_a_burst_comes_after_the_answers_before_it(self):
+        self.tokens([1, 1, 2, 1, 1, 1])
+        self.assertEqual(self.wait_bytes(5), self.TAPE[:2] + self.TAPE[:3])
+
+    def test_the_tokens_owed_at_the_end_are_answered_before_the_rewind(self):
+        self.request(len(self.TAPE) + 4)                         # four tokens past the end: answered with zeros, not left owed
+        self.wait_bytes(len(self.TAPE) + 4)
+        self.tokens([2, 1, 1])
+        self.assertEqual(self.wait_bytes(len(self.TAPE) + 6), self.TAPE + b"\x00" * 4 + self.TAPE[:2])
+
+
 class RepeatTapeTest(TapeTest):
     """--lda-repeat: after the last byte the next request starts the tape again (the CPU was reset and loads again)."""
     EXTRA_ARGS = ["--lda-repeat"]

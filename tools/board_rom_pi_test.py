@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Test of a board that starts from the boot ROM and loads the PI program from an absolute tape (docs/bootrom.md), for example
-the QA7 target f11_ddr3_rom. Start the bridge first, the tape is served by it and starts again after every load:
+the QA7 target f11_ddr3_rom. Start the bridge first, the tape is served by it (a read-ahead reader rewinds it by itself after every reset):
 
-  tools/cpu11_mux.py run /dev/ttyUSB0 --link-dir /tmp/cpu11 --pidfile /tmp/cpu11.pid --lda lib/soc/tst/pi_f11.lda --lda-repeat --reset warm
+  tools/cpu11_mux.py run /dev/ttyUSB0 --link-dir /tmp/cpu11 --pidfile /tmp/cpu11.pid --lda lib/soc/tst/pi_f11.lda
   tools/board_rom_pi_test.py [--link-dir /tmp/cpu11] [--pidfile /tmp/cpu11.pid] [--pi-digits 100] [--loads 3]
 
 For every load (a warm reset, then a power reset, then warm again) it measures the time to the banner, which includes the load of

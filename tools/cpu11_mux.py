@@ -141,9 +141,10 @@ def log(msg):
 class ReaderTape:
     """The tape of the PC11 reader: one byte per request token of the FPGA."""
 
-    def __init__(self, path, repeat=False):
+    def __init__(self, path, repeat=False, blank=False):
         self.path = path
         self.repeat = repeat                 # a request after the last byte starts the tape again (a new load: the CPU was reset)
+        self.blank = blank                   # a request after the last byte is answered with a zero (blank tape): every token has an answer (read-ahead FIFO)
         self.data = b""
         self.pos = 0
         self.reload()
@@ -158,6 +159,9 @@ class ReaderTape:
         out = b""
         while n > 0:
             if self.pos >= len(self.data):
+                if self.blank and not self.repeat:
+                    out += b"\x00" * n
+                    break
                 if not self.repeat or not self.data:
                     break
                 self.pos = 0
@@ -236,13 +240,13 @@ class Bridge:
                 if not self.synced:
                     self.discarded += len(ev[2])
                 elif self.tape is not None and ev[1] == self.READER_CHANNEL:
-                    self.serve_tape(len(ev[2]))                 # every byte on this channel is a request token
+                    self.serve_tape_tokens(ev[2])               # every byte on this channel is a request token (or a rewind)
                 else:
                     self.backlog[ev[1]].extend(ev[2])
         self.flush_ptys()
 
-    def set_tape(self, path, repeat=False):
-        self.tape = ReaderTape(path, repeat)
+    def set_tape(self, path, repeat=False, blank=False):
+        self.tape = ReaderTape(path, repeat, blank)
         log("reader: tape %s, %d bytes" % (path, len(self.tape.data)))
 
     def rewind_tape(self):
@@ -250,7 +254,25 @@ class Bridge:
             self.tape.reload()
             log("reader: tape reloaded, %d bytes, rewound" % len(self.tape.data))
 
+    REQ_TOKEN, REWIND_TOKEN = 0x01, 0x02
+
+    def serve_tape_tokens(self, tokens):
+        """The bytes of channel 1 are tokens: REWIND_TOKEN (a reader with read-ahead after a reset) rewinds the tape, every other byte asks for
+        one byte of it. The tokens are served in order, so the answers to the tokens before a REWIND come first (the reader drops them)."""
+        n = 0
+        for t in tokens:
+            if t == self.REWIND_TOKEN:
+                self.serve_tape(n)
+                n = 0
+                self.tape.reload()                  # also picks up a changed file
+                log("reader: rewind requested by the FPGA")
+            else:
+                n += 1
+        self.serve_tape(n)
+
     def serve_tape(self, n_requests):
+        if n_requests <= 0:
+            return
         was_finished = self.tape.finished
         chunk = self.tape.take(n_requests)
         if chunk:
@@ -390,6 +412,9 @@ def main(argv=None):
     run.add_argument("--lda-repeat", action="store_true",
                      help="with --lda: a request after the last byte of the tape starts it again (the boot ROM loads the program "
                           "after every reset and reads exactly the tape)")
+    run.add_argument("--lda-blank", action="store_true",
+                     help="with --lda: after the last byte every request is answered with a zero (a reader with a read-ahead FIFO "
+                          "asks for more than the loader reads and needs an answer to every token)")
     run.add_argument("--pidfile", help="write the process id to FILE, refuse to start if it is owned by a live process "
                                        "(no pid file is written without this option)")
     rst = sub.add_parser("reset", help="send a reset request and exit")
@@ -418,7 +443,7 @@ def run_bridge(args):
 
     bridge = Bridge(ser, args.channels, link_dir=args.link_dir, esc=args.esc)
     if args.lda:
-        bridge.set_tape(args.lda, args.lda_repeat)
+        bridge.set_tape(args.lda, args.lda_repeat, args.lda_blank)
 
     def on_stop(*_):
         bridge.stop = True

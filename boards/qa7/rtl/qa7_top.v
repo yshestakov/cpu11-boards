@@ -41,6 +41,10 @@
 `ifndef QA7_ACK_UNMAPPED
 `define QA7_ACK_UNMAPPED 0          // 1 - acknowledge the unmapped addresses (t11 has no bus timeout)
 `endif
+`ifndef QA7_READER_FIFO_AW
+`define QA7_READER_FIFO_AW 0        // the reader (channel 1): 0 - one byte per round trip to the host, 5 - a read-ahead FIFO of 32 bytes (the host must understand the rewind token: cpu11_mux.py --lda-blank)
+`endif
+
 `ifndef QA7_BOOT_ROM
 `define QA7_BOOT_ROM 0              // 1 - the boot ROM (wb_bootrom, the absolute loader) at 0173000, the CPU starts from it; the program is loaded from the reader (channel 1 of the link)
 `endif
@@ -236,6 +240,7 @@ wb_soc #(
    .PANEL_CPU_ID(`QA7_CPU_ID),
    .PANEL_BOARD_ID(1),
    .READER(`QA7_READER),
+   .READER_FIFO_AW(`QA7_READER_FIFO_AW),
    .MEM_AW(`QA7_MEM_AW),
    .MEM_EXT(`QA7_MEM_EXT),
    .MEM_GNT(`QA7_MEM_GNT),

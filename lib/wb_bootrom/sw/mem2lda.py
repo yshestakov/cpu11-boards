@@ -7,7 +7,10 @@ loader tape (.lda), for the boot ROM (docs/bootrom.md).
 The tape covers the addresses 0 .. --to (the highest non-zero byte of the image if not given), zeros included: a program may rely on
 zero RAM, and the DDR3 is not initialised. --start is the start address of the program, default: how the image starts at address 0:
 a PC/PSW pair there (vm2, vm3, lsi, am4, f11): the PC; `JMP @#addr` (vm1: 000137): addr; `JMP offset(PC)` (t11: 000167): 4 + offset.
-The loader of the boot ROM jumps to it. The tape has no trailer: the loader reads
+The loader of the boot ROM jumps to it.
+
+--patch ADDR=WORD (octal, ADDR a byte address, repeatable) changes a word of the image before the tape is made; the t11 tape
+uses it, see docs/bootrom.md. The tape has no trailer: the loader reads
 exactly the bytes of the tape, which cpu11_mux.py --lda-repeat relies on.
 """
 import argparse
@@ -47,10 +50,15 @@ def main(argv=None):
     ap.add_argument("out")
     ap.add_argument("--start", type=lambda s: int(s, 8), help="start address, octal (default: from the start of the image at address 0)")
     ap.add_argument("--to", type=lambda s: int(s, 8), help="the last address of the tape, octal (default: the highest non-zero byte)")
+    ap.add_argument("--patch", action="append", default=[], metavar="ADDR=WORD", help="octal: change the word at the byte address ADDR (even) to WORD")
     ap.add_argument("--chunk", type=int, default=248, help="data bytes of a block")
     ap.add_argument("--leader", type=int, default=16)
     a = ap.parse_args(argv)
     words = read_image(a.image)
+    for p in a.patch:
+        addr, val = (int(x, 8) for x in p.split("="))
+        assert addr % 2 == 0, "the address of a patch must be even"
+        words[addr // 2] = val
     data = bytearray()
     for i in range(max(words) + 1):
         data += (words.get(i, 0) & 0xFFFF).to_bytes(2, "little")

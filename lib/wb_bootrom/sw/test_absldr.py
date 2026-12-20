@@ -143,6 +143,25 @@ class Mem2LdaTest(unittest.TestCase):
         self.assertEqual(sum(len(d) for _, d in segs), top)                         # contiguous: the zeros are on the tape
 
 
+class T11TapeTest(unittest.TestCase):
+    """lib/soc/tst/t11.lda: the t11 test program with its HALT test skipped (RTS PC at 03042), zero filled to 037777, started at 01600."""
+
+    def test_t11_tape(self):
+        import mem2lda
+        tst = os.path.join(HERE, "..", "..", "soc", "tst")
+        segs, start = lda.parse(open(os.path.join(tst, "t11.lda"), "rb").read())
+        img = mem2lda.read_image(os.path.join(tst, "t11.mem"))
+        mem = bytearray(0o40000)
+        for a, d in segs:
+            mem[a:a + len(d)] = d
+        self.assertEqual(start, 0o1600)
+        self.assertEqual(sum(len(d) for _, d in segs), 0o40000)                    # zero filled to the top of the 16 KB
+        self.assertEqual(mem[0o3042] | mem[0o3043] << 8, 0o207)                    # RTS PC where the HALT test begins
+        for a, w in img.items():
+            if 2 * a != 0o3042:
+                self.assertEqual(mem[2 * a] | mem[2 * a + 1] << 8, w, oct(2 * a))
+
+
 class StartAddressTest(unittest.TestCase):
     """mem2lda.start_address: how the test images of lib/soc/tst start at address 0."""
 

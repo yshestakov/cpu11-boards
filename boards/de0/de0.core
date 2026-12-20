@@ -59,6 +59,20 @@ filesets:
       - syn/de0_quartus.tcl: {file_type: tclSource}
       - syn/de0.sdc: {file_type: SDC}
 
+  # the SDRAM as the RAM (macro DE0_SDRAM): the PLL with the SDRAM clock, the pins, the cache and the controller (core wb_sdram_sdc, sdram_ctrl of github.com/yshestakov/sdram_controller)
+  sdram:
+    files:
+      - rtl/de0_pll_sdram.v
+      - syn/de0_sdram_pins.tcl: {file_type: tclSource}
+      - syn/de0_sdram.sdc: {file_type: SDC}
+    file_type: verilogSource
+    depend: ["yshestakov:wb:wb_sdram_sdc"]
+
+  # the phase of the SDRAM clock (a string macro, it goes first: Quartus carries the macros to the following files only)
+  sdram_phase:
+    files:
+      - syn/de0_sdram_phase.v: {file_type: verilogSource}
+
   # simulation only: stand-in PLLs and the test bench of the whole top
   pll_model:
     files:
@@ -227,6 +241,23 @@ targets:
       icarus:
         iverilog_options: [-g2005]
 
+  # vm2 with the RAM in the SDRAM chip of the board (docs/board-de0.md): the cache and the controller at 100 MHz, the SoC at 50 MHz, a 64 KB RAM window (MEM_AW 15), 8192
+  # words of test.mem copied into the SDRAM at the start, a cache of 512 lines of 8 words = 8 KB. DE0_LINK_BAUD 458000 as in vm2_mux_50 (50 MHz SoC clock)
+  vm2_sdram:
+    <<: *default
+    description: VM2 SoC at 50 MHz with the RAM in the SDRAM chip (sdram_ctrl at 100 MHz, 8 KB cache), console and panel over the RS-232 link
+    filesets: [sdram_phase, rtl, pll, sdram, constraints]
+    flags: {cpu_vm2: true, image_vm2: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, DE0_CPU_ID=2, DE0_SDRAM=true, DE0_SYS_CLOCK=50000000, DE0_LINK_BAUD=458000, DE0_MEM_AW=15, DE0_IMG_WORDS=8192, DE0_CACHE_AW=9, DE0_BL=8, WB_MEM_BYTE_LANES=true]
+
+  # the same with the debug module on channel 4 of the link: halt the CPU and read the SDRAM through tools/cpu11_dbg.py (to see what the chip returns)
+  vm2_sdram_dbg:
+    <<: *default
+    description: VM2 SoC with the SDRAM (as vm2_sdram) and the debug module on channel 4 of the link
+    filesets: [sdram_phase, rtl, pll, sdram, constraints]
+    flags: {cpu_vm2: true, image_vm2: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, DE0_CPU_ID=2, DE0_SDRAM=true, DE0_DEBUG=1, DE0_SYS_CLOCK=50000000, DE0_LINK_BAUD=458000, DE0_MEM_AW=15, DE0_IMG_WORDS=8192, DE0_CACHE_AW=9, DE0_BL=8, WB_MEM_BYTE_LANES=true]
+
 parameters:
   DE0_GPIO_ADDR:
     datatype: int
@@ -283,6 +314,26 @@ parameters:
   DE0_START:
     datatype: int
     description: Start word of the CPU (ext_una)
+    paramtype: vlogdefine
+  DE0_SDRAM:
+    datatype: bool
+    description: the RAM is the SDRAM chip of the board (wb_sdram_sdc, de0_pll_sdram), the macro only has to be defined
+    paramtype: vlogdefine
+  DE0_IMG_WORDS:
+    datatype: int
+    description: words of test.mem copied into the SDRAM at the start (DE0_SDRAM)
+    paramtype: vlogdefine
+  DE0_CACHE_AW:
+    datatype: int
+    description: log2 of the lines of the cache of wb_sdram_sdc (DE0_SDRAM)
+    paramtype: vlogdefine
+  DE0_BL:
+    datatype: int
+    description: words per cache line = burst length of the SDRAM, 2, 4 or 8 (DE0_SDRAM)
+    paramtype: vlogdefine
+  DE0_MEM_GNT:
+    datatype: int
+    description: 1 - the grant of the CPU is withdrawn while the SDRAM has not answered (DE0_SDRAM)
     paramtype: vlogdefine
 
 # vim: set ts=2 sw=2 et:

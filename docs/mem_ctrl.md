@@ -256,6 +256,20 @@ Two things were found on the way. (1) The pins of the buses `de0_dram_addr[*]` a
 bus repeated 8 times. (2) With the pins right and the debug module (`vm2_sdram_dbg`: the same with the module on channel 4) the memory returned the data one word late for 5000 and 7000 ps; the phase sweep with the link test (builds of 0..9750 ps, each loaded and tested):
 pass: 9750, 0, 250, 500, 750 ps; fail: 9000, 9500, 1000, 2000, 3000, 4000 (garbage), 5000 and 7000 (one word late), 6000, 8000 ps. The window is about 1.5 ns wide, the middle is about 250 ps, but TimeQuest closes the crossing of the cache and the chip clocks only with a shift of 0 (setup +2.9 ns; with 250 ps the path of one direction has a few hundred ps: -4.1 ns), and 0 is inside the window, so `DE0_SDRAM_PHASE` is 0.
 The window was measured on one fit; check the margin again after a change that moves the I/O cells.
-Not yet done: the other CPUs on the DE0 SDRAM, a long memory test (the PDP-11 test programs), the margin over temperature.
+**All seven CPUs on the DE0 SDRAM (2026-12-20).** Targets `<cpu>_sdram_rom` of `boards/de0` (`vm1 vm2 vm3 lsi t11 f11 am4`): the SoC at 50 MHz, the cache and the controller at 100 MHz, `DE0_BOOT_ROM=1` (the boot ROM of [bootrom.md](bootrom.md), the CPU starts from it) and the reader with a read-ahead FIFO (`DE0_READER=1`, `DE0_READER_FIFO_AW=5`);
+the SDRAM is empty after the configuration and **the program is the tape** (`lib/soc/tst/pi_<cpu>.lda`, for the t11 `t11.lda`), loaded by the absolute loader through channel 1 of the link. The window is 64 KB (`DE0_MEM_AW=15`), 2 MB for the vm3 and the f11 (`DE0_MEM_AW=20`). The phase is 0 for all.
+The tape was served to the bridge of the board (started without `--lda`) by a small script that answers the tokens on `/tmp/cpu11/ch1` as `cpu11_mux.py --lda` does (with `--lda FILE` on the bridge it is the same); `tools/board_rom_pi_test.py --pi-digits 30` (warm, power, warm reset: the tape is loaded again, the banner, `0`, the digits of PI compared) and for the t11 `--program t11` (echo of all 256 byte values):
+
+| CPU | LEs (of 15,408) | setup / hold slack (85 C) | 3 loads | misses, write-backs (3 loads + PI) | longest access |
+|-----|-----------------|---------------------------|---------|------------------------------------|----------------|
+| vm1 | 5,456 (35 %) | +3.09 / +0.14 ns | pass, banner 0.3 to 0.5 s | 1476 / 958 | 510 ns |
+| vm2 | 5,528 (36 %) | +2.52 / +0.15 ns | pass, 0.3 to 0.4 s | 1250 / 738 | 590 ns |
+| vm3 | 7,335 (48 %) | +2.68 / +0.12 ns | pass, 0.3 to 0.4 s | 1255 / 741 | 590 ns |
+| lsi | 5,184 (34 %) | +3.06 / +0.13 ns | pass, 0.3 to 0.4 s | 1251 / 739 | 570 ns |
+| t11 | 4,957 (32 %) | +2.73 / +0.14 ns | pass, 0.5 s, echo 256 of 256 | 3148 / 2636 | 440 ns |
+| f11 | 7,317 (47 %) | +2.80 / +0.15 ns | pass, 0.3 to 0.4 s | 1261 / 745 | 490 ns |
+| am4 | 4,930 (32 %) | +2.51 / +0.13 ns | pass, 0.3 to 0.4 s | 1260 / 746 | 530 ns |
+
+Not yet done: a long memory test (the PDP-11 test programs from the SDRAM), the margin over temperature.
 
 **Decisions taken** (against the open questions of section 3): the VLNV is `yshestakov:ip:mem_ctrl`; the repository root is the core root; the licence is left as in the file headers (the core file says so, the field was not set to an SPDX id); the alternatives of section 1 were not evaluated, because the controller works.

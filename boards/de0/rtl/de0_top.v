@@ -64,6 +64,12 @@
 `ifndef DE0_MEM_GNT
 `define DE0_MEM_GNT 1
 `endif
+`ifndef DE0_BOOT_ROM
+`define DE0_BOOT_ROM 0              // 1 - the boot ROM (wb_bootrom, the absolute loader) at 0173000, the CPU starts from it; the program is loaded from the reader (docs/bootrom.md)
+`endif
+`ifndef DE0_READER_FIFO_AW
+`define DE0_READER_FIFO_AW 0        // the reader (channel 1): 0 - one byte per round trip to the host, 5 - a read-ahead FIFO of 32 bytes (cpu11_mux.py --lda-blank)
+`endif
 `ifndef DE0_IMG_WORDS
 `define DE0_IMG_WORDS 0
 `endif
@@ -214,6 +220,8 @@ wb_soc #(
    .PANEL_CPU_ID(`DE0_CPU_ID),
    .PANEL_BOARD_ID(2),
    .READER(`DE0_READER),
+   .READER_FIFO_AW(`DE0_READER_FIFO_AW),
+   .BOOT_ROM(`DE0_BOOT_ROM),
    .MEM_AW(`DE0_MEM_AW),
 `ifdef DE0_SDRAM
    .MEM_EXT(1),
@@ -254,7 +262,7 @@ wb_soc #(
    .sup_pwr(1'b0),
    .ext_una(`DE0_START),
    .ext_boot(2'b11),
-   .ext_bootrom(1'b0),                  // no boot ROM on this board yet (wb_soc BOOT_ROM = 0)
+   .ext_bootrom(`DE0_BOOT_ROM),         // 1: the CPU starts from the boot ROM (DE0_BOOT_ROM)
    .ext_halt(keys_eff[2]),                // SW2
    .ena_timer(keys_eff[0]),               // SW0
    .ena_slow(keys_eff[1]),                // SW1

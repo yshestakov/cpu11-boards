@@ -242,4 +242,34 @@ the SoC runs at half of it except `vm2_gwsdram_54`. Board tests: `board_test.sh 
 
 The vm3 build is the tightest (Fmax 108.4 against 108 MHz). Not run: the host suite at 108 MHz (spot checks only), a longer soak, the phase window of the chip clock on another board or temperature.
 
+**The DE0 with `sdram_controller` (2026-12-20, simulated, built and run on the board: `vm2_sdram` passes the link test).** The primary controller for the SDRAM chip of the DE0 (4M x 16, IS42S16400, 8 MB) is `sdram_ctrl` of `github.com/yshestakov/sdram_controller` (core `yshestakov:ip:sdram_controller`, library `sdram_controller` of
+`fusesoc.conf`, branch `fusesoc`): a SystemVerilog controller that keeps the rows of the four banks open, takes a request with a burst of 1, 2, 4 or 8 words and has two clocks, `i_sys_clk` (the user side, the read data are taken with it) and `i_dram_clk` (the controller and the chip).
+It was **ported** to what Quartus II 13.0 and Icarus 12 accept (localparams in the body, packed vectors instead of the array ports, no assignment patterns, enums and unsized literals: the behaviour is the same) and **fixed**: the AUTO REFRESH was issued with rows open and the all-bank precharge came after it (the Micron model reports it),
+now: precharge all, tRP, refresh, tRFC. `o_accept` was added: a request that comes in the clock of a due refresh is not taken, the user holds the request until `o_accept`. Its self-checking test (`fusesoc run --target=sim yshestakov:ip:sdram_controller`: random bursts of 4 and 8 words against the Micron model, with refreshes) passes; the data are right
+when `i_dram_clk` comes 0 to 4 ns after `i_sys_clk` (2 ns in the middle, simulation without pad delays); this is the one parameter that depends on the board.
+`lib/wb_sdram_sdc` (core `yshestakov:wb:wb_sdram_sdc`) is the cache of `wb_sdram_gw` with 16-bit words over this controller: a line is one burst (BL 8: 16 bytes), the same ports and statistics as `wb_sdram`, `ACK_HOLD` for a SoC on half of the clock; the address of a request is on the input a clock before the request (a two clock path for TimeQuest,
+`boards/de0/syn/de0_sdram.sdc`). Its testbench (`--target=sim yshestakov:wb:wb_sdram_sdc`) passes: random accesses, back-to-back accesses, 4 cache units (BL 4 and 8, the SoC on the clock and on half of it), 0 errors.
+Target `vm2_sdram` of `boards/de0` (macro `DE0_SDRAM`): the PLL `de0_pll_sdram` gives the cache and the controller 100 MHz (c0), the chip and the controller clock c1 with the phase `DE0_SDRAM_PHASE` (a string macro in `syn/de0_sdram_phase.v`, found on the board: 0 ps), the SoC 50 MHz (c2 and c3 for the two phases);
+the pins are those of Table 4.15 of the DE0 User Manual (`syn/de0_sdram_pins.tcl`); the panel shows the memory, the clocks, the cache and its counters. Quartus II 13.0sp1: 5008 LEs (33 %), 205 Kbit of memory (40 %), setup slack +2.86 ns (85 C model), hold +0.31 ns; the SDRAM pins are not timed (`de0_sdram.sdc`: the phase of c1 has to be found on the board, as on the Nano 20K).
+**On the board (2026-12-20).** `tools/board_link_test.py --pi-digits 100`: all 9 checks pass (echo of 20000 random bytes, warm and power reset, the PDP-11 calculates 100 digits of PI from the SDRAM); `cpu11_panel.py info`: `memory SDRAM 8 MB, window 64 KB, clock 100 MHz`, `cache 8 KB, 512 lines of 16 bytes, BL 8`; `stats`: 140 misses, longest access 34 clocks = 340 ns.
+Two things were found on the way. (1) The pins of the buses `de0_dram_addr[*]` and `de0_dram_dq[*]` were **not assigned**: edalize escapes the brackets itself, my own escape in `de0_sdram_pins.tcl` ended up as `\\[0\\]` in the `.qsf`, the fitter placed the pins at random on 2.5 V (the pin report of the fitter shows it: always read it after the first build with new pins). The data was then a word of the
+bus repeated 8 times. (2) With the pins right and the debug module (`vm2_sdram_dbg`: the same with the module on channel 4) the memory returned the data one word late for 5000 and 7000 ps; the phase sweep with the link test (builds of 0..9750 ps, each loaded and tested):
+pass: 9750, 0, 250, 500, 750 ps; fail: 9000, 9500, 1000, 2000, 3000, 4000 (garbage), 5000 and 7000 (one word late), 6000, 8000 ps. The window is about 1.5 ns wide, the middle is about 250 ps, but TimeQuest closes the crossing of the cache and the chip clocks only with a shift of 0 (setup +2.9 ns; with 250 ps the path of one direction has a few hundred ps: -4.1 ns), and 0 is inside the window, so `DE0_SDRAM_PHASE` is 0.
+The window was measured on one fit; check the margin again after a change that moves the I/O cells.
+**All seven CPUs on the DE0 SDRAM (2026-12-20).** Targets `<cpu>_sdram_rom` of `boards/de0` (`vm1 vm2 vm3 lsi t11 f11 am4`): the SoC at 50 MHz, the cache and the controller at 100 MHz, `DE0_BOOT_ROM=1` (the boot ROM of [bootrom.md](bootrom.md), the CPU starts from it) and the reader with a read-ahead FIFO (`DE0_READER=1`, `DE0_READER_FIFO_AW=5`);
+the SDRAM is empty after the configuration and **the program is the tape** (`lib/soc/tst/pi_<cpu>.lda`, for the t11 `t11.lda`), loaded by the absolute loader through channel 1 of the link. The window is 64 KB (`DE0_MEM_AW=15`), 2 MB for the vm3 and the f11 (`DE0_MEM_AW=20`). The phase is 0 for all.
+The tape was served to the bridge of the board (started without `--lda`) by a small script that answers the tokens on `/tmp/cpu11/ch1` as `cpu11_mux.py --lda` does (with `--lda FILE` on the bridge it is the same); `tools/board_rom_pi_test.py --pi-digits 30` (warm, power, warm reset: the tape is loaded again, the banner, `0`, the digits of PI compared) and for the t11 `--program t11` (echo of all 256 byte values):
+
+| CPU | LEs (of 15,408) | setup / hold slack (85 C) | 3 loads | misses, write-backs (3 loads + PI) | longest access |
+|-----|-----------------|---------------------------|---------|------------------------------------|----------------|
+| vm1 | 5,456 (35 %) | +3.09 / +0.14 ns | pass, banner 0.3 to 0.5 s | 1476 / 958 | 510 ns |
+| vm2 | 5,528 (36 %) | +2.52 / +0.15 ns | pass, 0.3 to 0.4 s | 1250 / 738 | 590 ns |
+| vm3 | 7,335 (48 %) | +2.68 / +0.12 ns | pass, 0.3 to 0.4 s | 1255 / 741 | 590 ns |
+| lsi | 5,184 (34 %) | +3.06 / +0.13 ns | pass, 0.3 to 0.4 s | 1251 / 739 | 570 ns |
+| t11 | 4,957 (32 %) | +2.73 / +0.14 ns | pass, 0.5 s, echo 256 of 256 | 3148 / 2636 | 440 ns |
+| f11 | 7,317 (47 %) | +2.80 / +0.15 ns | pass, 0.3 to 0.4 s | 1261 / 745 | 490 ns |
+| am4 | 4,930 (32 %) | +2.51 / +0.13 ns | pass, 0.3 to 0.4 s | 1260 / 746 | 530 ns |
+
+Not yet done: a long memory test (the PDP-11 test programs from the SDRAM), the margin over temperature.
+
 **Decisions taken** (against the open questions of section 3): the VLNV is `yshestakov:ip:mem_ctrl`; the repository root is the core root; the licence is left as in the file headers (the core file says so, the field was not set to an SPDX id); the alternatives of section 1 were not evaluated, because the controller works.

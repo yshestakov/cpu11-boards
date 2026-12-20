@@ -59,6 +59,20 @@ filesets:
       - syn/de0_quartus.tcl: {file_type: tclSource}
       - syn/de0.sdc: {file_type: SDC}
 
+  # the SDRAM as the RAM (macro DE0_SDRAM): the PLL with the SDRAM clock, the pins, the cache and the controller (core wb_sdram_sdc, sdram_ctrl of github.com/yshestakov/sdram_controller)
+  sdram:
+    files:
+      - rtl/de0_pll_sdram.v
+      - syn/de0_sdram_pins.tcl: {file_type: tclSource}
+      - syn/de0_sdram.sdc: {file_type: SDC}
+    file_type: verilogSource
+    depend: ["yshestakov:wb:wb_sdram_sdc"]
+
+  # the phase of the SDRAM clock (a string macro, it goes first: Quartus carries the macros to the following files only)
+  sdram_phase:
+    files:
+      - syn/de0_sdram_phase.v: {file_type: verilogSource}
+
   # simulation only: stand-in PLLs and the test bench of the whole top
   pll_model:
     files:
@@ -227,6 +241,75 @@ targets:
       icarus:
         iverilog_options: [-g2005]
 
+  # vm2 with the RAM in the SDRAM chip of the board (docs/board-de0.md): the cache and the controller at 100 MHz, the SoC at 50 MHz, a 64 KB RAM window (MEM_AW 15), 8192
+  # words of test.mem copied into the SDRAM at the start, a cache of 512 lines of 8 words = 8 KB. DE0_LINK_BAUD 458000 as in vm2_mux_50 (50 MHz SoC clock)
+  vm2_sdram:
+    <<: *default
+    description: VM2 SoC at 50 MHz with the RAM in the SDRAM chip (sdram_ctrl at 100 MHz, 8 KB cache), console and panel over the RS-232 link
+    filesets: [sdram_phase, rtl, pll, sdram, constraints]
+    flags: {cpu_vm2: true, image_vm2: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, DE0_CPU_ID=2, DE0_SDRAM=true, DE0_SYS_CLOCK=50000000, DE0_LINK_BAUD=458000, DE0_MEM_AW=15, DE0_IMG_WORDS=8192, DE0_CACHE_AW=9, DE0_BL=8, WB_MEM_BYTE_LANES=true]
+
+  # the same with the debug module on channel 4 of the link: halt the CPU and read the SDRAM through tools/cpu11_dbg.py (to see what the chip returns)
+  vm2_sdram_dbg:
+    <<: *default
+    description: VM2 SoC with the SDRAM (as vm2_sdram) and the debug module on channel 4 of the link
+    filesets: [sdram_phase, rtl, pll, sdram, constraints]
+    flags: {cpu_vm2: true, image_vm2: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, DE0_CPU_ID=2, DE0_SDRAM=true, DE0_DEBUG=1, DE0_SYS_CLOCK=50000000, DE0_LINK_BAUD=458000, DE0_MEM_AW=15, DE0_IMG_WORDS=8192, DE0_CACHE_AW=9, DE0_BL=8, WB_MEM_BYTE_LANES=true]
+
+  # The CPUs started from the boot ROM (docs/bootrom.md) with the RAM in the SDRAM chip: the SDRAM is empty after the power-up, the absolute loader reads an .lda tape from the reader
+  # (channel 1 of the link, cpu11_mux.py run --lda FILE, lib/soc/tst/pi_<cpu>.lda) and starts it; the SoC 50 MHz, the cache and the controller 100 MHz
+
+  vm1_sdram_rom:
+    <<: *default
+    description: VM1 SoC at 50 MHz with the RAM in the SDRAM chip, started from the boot ROM that loads an .lda tape
+    filesets: [sdram_phase, rtl, pll, sdram, constraints, ram_vm1]
+    flags: {cpu_vm1: true, ram_vendor: true, image_none: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm1, DE0_CPU_ID=1, DE0_CPU_REGS=1, DE0_SDRAM=true, DE0_SYS_CLOCK=50000000, DE0_LINK_BAUD=458000, DE0_MEM_AW=15, DE0_CACHE_AW=9, DE0_BL=8, DE0_BOOT_ROM=1, DE0_READER=1, DE0_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
+
+  vm2_sdram_rom:
+    <<: *default
+    description: VM2 SoC at 50 MHz with the RAM in the SDRAM chip, started from the boot ROM that loads an .lda tape
+    filesets: [sdram_phase, rtl, pll, sdram, constraints]
+    flags: {cpu_vm2: true, image_none: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, DE0_CPU_ID=2, DE0_SDRAM=true, DE0_SYS_CLOCK=50000000, DE0_LINK_BAUD=458000, DE0_MEM_AW=15, DE0_CACHE_AW=9, DE0_BL=8, DE0_BOOT_ROM=1, DE0_READER=1, DE0_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
+
+  vm3_sdram_rom:
+    <<: *default
+    description: VM3 SoC at 50 MHz with the RAM in the SDRAM chip, started from the boot ROM that loads an .lda tape
+    filesets: [sdram_phase, rtl, pll, sdram, constraints]
+    flags: {cpu_vm3: true, image_none: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm3, DE0_CPU_ID=3, DE0_GPIO_ADDR=4194252, DE0_GPIO_AMASK=4194300, DE0_GPIO_SEL=1, DE0_SDRAM=true, DE0_SYS_CLOCK=50000000, DE0_LINK_BAUD=458000, DE0_MEM_AW=20, DE0_CACHE_AW=9, DE0_BL=8, DE0_BOOT_ROM=1, DE0_READER=1, DE0_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
+
+  lsi_sdram_rom:
+    <<: *default
+    description: LSI SoC at 50 MHz with the RAM in the SDRAM chip, started from the boot ROM that loads an .lda tape
+    filesets: [sdram_phase, rtl, pll, sdram, constraints, macros_lsi]
+    flags: {cpu_lsi: true, image_none: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_lsi, DE0_CPU_ID=4, DE0_SDRAM=true, DE0_SYS_CLOCK=50000000, DE0_LINK_BAUD=458000, DE0_MEM_AW=15, DE0_CACHE_AW=9, DE0_BL=8, DE0_BOOT_ROM=1, DE0_READER=1, DE0_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
+
+  t11_sdram_rom:
+    <<: *default
+    description: T11 SoC at 50 MHz with the RAM in the SDRAM chip, started from the boot ROM that loads an .lda tape
+    filesets: [sdram_phase, rtl, pll, sdram, constraints]
+    flags: {cpu_t11: true, image_none: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_t11, DE0_CPU_ID=5, DE0_CPU_REGS=2, DE0_ACK_UNMAPPED=1, DE0_START=5, DE0_SDRAM=true, DE0_SYS_CLOCK=50000000, DE0_LINK_BAUD=458000, DE0_MEM_AW=15, DE0_CACHE_AW=9, DE0_BL=8, DE0_BOOT_ROM=1, DE0_READER=1, DE0_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
+
+  f11_sdram_rom:
+    <<: *default
+    description: F11 SoC at 50 MHz with the RAM in the SDRAM chip, started from the boot ROM that loads an .lda tape
+    filesets: [sdram_phase, rtl, pll, sdram, constraints, macros_f11]
+    flags: {cpu_f11: true, image_none: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_f11, DE0_CPU_ID=6, DE0_GPIO_ADDR=4194252, DE0_GPIO_AMASK=4194300, DE0_GPIO_SEL=0, DE0_SDRAM=true, DE0_SYS_CLOCK=50000000, DE0_LINK_BAUD=458000, DE0_MEM_AW=20, DE0_CACHE_AW=9, DE0_BL=8, DE0_BOOT_ROM=1, DE0_READER=1, DE0_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
+
+  am4_sdram_rom:
+    <<: *default
+    description: AM4 SoC at 50 MHz with the RAM in the SDRAM chip, started from the boot ROM that loads an .lda tape
+    filesets: [sdram_phase, rtl, pll, sdram, constraints, macros_am4]
+    flags: {cpu_am4: true, image_none: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_am4, DE0_CPU_ID=7, DE0_SDRAM=true, DE0_SYS_CLOCK=50000000, DE0_LINK_BAUD=458000, DE0_MEM_AW=15, DE0_CACHE_AW=9, DE0_BL=8, DE0_BOOT_ROM=1, DE0_READER=1, DE0_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
+
 parameters:
   DE0_GPIO_ADDR:
     datatype: int
@@ -272,6 +355,14 @@ parameters:
     datatype: int
     description: 1 - virtual GPIO panel on channel 3 of the link, 0 - none
     paramtype: vlogdefine
+  DE0_BOOT_ROM:
+    datatype: int
+    description: 1 - the boot ROM (absolute loader) at 0173000 and the CPU starts from it (wb_soc BOOT_ROM, ext_bootrom; needs DE0_READER=1)
+    paramtype: vlogdefine
+  DE0_READER_FIFO_AW:
+    datatype: int
+    description: wb_soc READER_FIFO_AW, the reader has a read-ahead FIFO of 2**n bytes (0 - none)
+    paramtype: vlogdefine
   DE0_READER:
     datatype: int
     description: 1 - PC11 paper tape reader on channel 1
@@ -283,6 +374,26 @@ parameters:
   DE0_START:
     datatype: int
     description: Start word of the CPU (ext_una)
+    paramtype: vlogdefine
+  DE0_SDRAM:
+    datatype: bool
+    description: the RAM is the SDRAM chip of the board (wb_sdram_sdc, de0_pll_sdram), the macro only has to be defined
+    paramtype: vlogdefine
+  DE0_IMG_WORDS:
+    datatype: int
+    description: words of test.mem copied into the SDRAM at the start (DE0_SDRAM)
+    paramtype: vlogdefine
+  DE0_CACHE_AW:
+    datatype: int
+    description: log2 of the lines of the cache of wb_sdram_sdc (DE0_SDRAM)
+    paramtype: vlogdefine
+  DE0_BL:
+    datatype: int
+    description: words per cache line = burst length of the SDRAM, 2, 4 or 8 (DE0_SDRAM)
+    paramtype: vlogdefine
+  DE0_MEM_GNT:
+    datatype: int
+    description: 1 - the grant of the CPU is withdrawn while the SDRAM has not answered (DE0_SDRAM)
     paramtype: vlogdefine
 
 # vim: set ts=2 sw=2 et:

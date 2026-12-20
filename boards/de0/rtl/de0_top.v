@@ -23,6 +23,12 @@
 //
 // Macros (set by de0.core): DE0_PLL (module name of the PLL from de0_pll.v), DE0_SYS_CLOCK (Hz), DE0_LINK_BAUD,
 // DE0_CPU_ID, DE0_START, DE0_MEM_AW, DE0_GPIO_ADDR / _AMASK / _SEL, DE0_CPU_REGS, DE0_ACK_UNMAPPED, DE0_READER, DE0_PANEL, DE0_DEBUG.
+//
+// DE0_SDRAM: the RAM of the PDP-11 is the SDRAM chip of the board (4M x 16, 8 MB) behind wb_sdram_sdc (the controller sdram_ctrl of github.com/yshestakov/sdram_controller and a
+// write-back cache, docs/mem_ctrl.md): wb_soc with MEM_EXT = 1, the clocks come from de0_pll_sdram (the cache and the controller at 100 MHz, the SoC at 50 MHz, the chip clock
+// DE0_SDRAM_PHASE ps behind the cache clock), the CPU is held (ext_ready) until the SDRAM is initialised and the program image (DE0_IMG_WORDS words of test.mem)
+// is in it. DE0_MEM_AW is the RAM window (words), DE0_CACHE_AW and DE0_BL the cache (lines: 2**DE0_CACHE_AW, words per line = burst length: 2, 4 or 8), DE0_MEM_GNT (default 1) withdraws the
+// grant of the CPU while the SDRAM has not answered (the bus timer of the CPU stands still).
 //______________________________________________________________________________
 //
 `ifndef DE0_READER
@@ -55,6 +61,24 @@
 `ifndef DE0_PANEL
 `define DE0_PANEL 1
 `endif
+`ifndef DE0_MEM_GNT
+`define DE0_MEM_GNT 1
+`endif
+`ifndef DE0_BOOT_ROM
+`define DE0_BOOT_ROM 0              // 1 - the boot ROM (wb_bootrom, the absolute loader) at 0173000, the CPU starts from it; the program is loaded from the reader (docs/bootrom.md)
+`endif
+`ifndef DE0_READER_FIFO_AW
+`define DE0_READER_FIFO_AW 0        // the reader (channel 1): 0 - one byte per round trip to the host, 5 - a read-ahead FIFO of 32 bytes (cpu11_mux.py --lda-blank)
+`endif
+`ifndef DE0_IMG_WORDS
+`define DE0_IMG_WORDS 0
+`endif
+`ifndef DE0_CACHE_AW
+`define DE0_CACHE_AW 9
+`endif
+`ifndef DE0_BL
+`define DE0_BL 8
+`endif
 `ifndef DE0_CPU_ID
 `define DE0_CPU_ID 0                // CPU ID reported by the panel: 1 vm1, 2 vm2, 3 vm3, 4 lsi, 5 t11, 6 f11, 7 am4
 `endif
@@ -75,6 +99,21 @@ module de0
    input          de0_uart_rxd,     // UART receiver
    output         de0_uart_cts,     // UART clear to send
    input          de0_uart_rts      // UART request to send
+`ifdef DE0_SDRAM
+   ,                                // the SDRAM chip (4M x 16)
+   output         de0_dram_clk,
+   output         de0_dram_cke,
+   output         de0_dram_cs_n,
+   output         de0_dram_ras_n,
+   output         de0_dram_cas_n,
+   output         de0_dram_we_n,
+   output         de0_dram_ldqm,
+   output         de0_dram_udqm,
+   output  [11:0] de0_dram_addr,
+   output         de0_dram_ba_0,
+   output         de0_dram_ba_1,
+   inout   [15:0] de0_dram_dq
+`endif
 );
 
 localparam SYSCLK = `DE0_SYS_CLOCK;
@@ -107,6 +146,38 @@ wire        ch1_valid;
 //
 // Clock: the PLL feeds both phases of the system clock
 //
+`ifdef DE0_SDRAM
+localparam WBPS = 2;                // clocks of the controller (the cache) per clock of the SoC
+wire        clk_wb, clk_dram;
+de0_pll_sdram corepll
+(
+   .inclk0(de0_clock_50_2),
+   .c0(clk_wb),
+   .c1(clk_dram),
+   .c2(sys_clk_p),
+   .c3(sys_clk_n),
+   .locked(sys_plock)
+);
+
+wire        mem_cyc, mem_stb, mem_we, mem_ack, mem_ready, sdram_rst;
+wire [21:0] mem_adr;
+wire [15:0] mem_dat_w, mem_dat_r;
+wire  [1:0] mem_sel;
+wire [15:0] lat_max;
+wire [31:0] cnt_slow, cnt_hit, cnt_miss, cnt_evict;
+assign sdram_rst = ~sys_plock;      // not the reset of the CPU: a CPU reset must not wipe the RAM
+
+wb_sdram_sdc #(.ADDR_W(22), .CLK_HZ(SYSCLK * WBPS), .MEMF("test.mem"), .IMG_WORDS(`DE0_IMG_WORDS), .CACHE_AW(`DE0_CACHE_AW), .BL(`DE0_BL), .SLOW_THR(40 * WBPS), .ACK_HOLD(WBPS)) sdram
+(
+   .wb_clk_i(clk_wb), .dram_clk_i(clk_dram), .rst_i(sdram_rst),
+   .adr_i(mem_adr), .dat_i(mem_dat_w), .dat_o(mem_dat_r), .cyc_i(mem_cyc), .stb_i(mem_stb), .we_i(mem_we), .sel_i(mem_sel), .ack_o(mem_ack),
+   .ready_o(mem_ready),
+   .dram_clk_o(de0_dram_clk), .dram_cke_o(de0_dram_cke), .dram_cs_n_o(de0_dram_cs_n), .dram_ras_n_o(de0_dram_ras_n), .dram_cas_n_o(de0_dram_cas_n),
+   .dram_we_n_o(de0_dram_we_n), .dram_ldqm_o(de0_dram_ldqm), .dram_udqm_o(de0_dram_udqm), .dram_addr_o(de0_dram_addr),
+   .dram_ba0_o(de0_dram_ba_0), .dram_ba1_o(de0_dram_ba_1), .dram_dq_io(de0_dram_dq),
+   .lat_max(lat_max), .cnt_slow(cnt_slow), .cnt_hit(cnt_hit), .cnt_miss(cnt_miss), .cnt_evict(cnt_evict)
+);
+`else
 `DE0_PLL corepll
 (
    .inclk0(de0_clock_50_2),
@@ -114,6 +185,7 @@ wire        ch1_valid;
    .c1(sys_clk_n),
    .locked(sys_plock)
 );
+`endif
 
 //______________________________________________________________________________
 //
@@ -148,7 +220,21 @@ wb_soc #(
    .PANEL_CPU_ID(`DE0_CPU_ID),
    .PANEL_BOARD_ID(2),
    .READER(`DE0_READER),
+   .READER_FIFO_AW(`DE0_READER_FIFO_AW),
+   .BOOT_ROM(`DE0_BOOT_ROM),
    .MEM_AW(`DE0_MEM_AW),
+`ifdef DE0_SDRAM
+   .MEM_EXT(1),
+   .MEM_GNT(`DE0_MEM_GNT),
+   .MEM_TYPE(2),                         // the memory record of the panel: SDRAM, the 8 MB (2**13 KB) of the chip; the window is MEM_AW
+   .MEM_KB_LOG2(13),
+   .MEM_10KHZ((SYSCLK * WBPS) / 10000),  // the clock of the latency counters: the controller clock
+   .MEM_CACHE_AW(`DE0_CACHE_AW),         // the cache record: lines, words per line (BL), 2 byte words
+   .MEM_CACHE_BL(`DE0_BL),
+   .MEM_CACHE_WB2(1),
+   .PANEL_STAT_TYPE(1),                  // the cache counters of wb_sdram_sdc, the record of wb_ddr3 (type 1, 36 nibbles; latency in clocks of the controller)
+   .PANEL_STAT_NIBBLES(36),
+`endif
    .GPIO_ADDR(`DE0_GPIO_ADDR),
    .GPIO_AMASK(`DE0_GPIO_AMASK),
    .GPIO_SEL(`DE0_GPIO_SEL),
@@ -167,12 +253,16 @@ wb_soc #(
    .pwr_rst(pwr_rst),
 
    .ext_reset(reset_btn_n),
+`ifdef DE0_SDRAM
+   .ext_ready(mem_ready),
+`else
    .ext_ready(1'b1),
+`endif
    .sup_rst(1'b0),
    .sup_pwr(1'b0),
    .ext_una(`DE0_START),
    .ext_boot(2'b11),
-   .ext_bootrom(1'b0),                  // no boot ROM on this board yet (wb_soc BOOT_ROM = 0)
+   .ext_bootrom(`DE0_BOOT_ROM),         // 1: the CPU starts from the boot ROM (DE0_BOOT_ROM)
    .ext_halt(keys_eff[2]),                // SW2
    .ena_timer(keys_eff[0]),               // SW0
    .ena_slow(keys_eff[1]),                // SW1
@@ -201,7 +291,11 @@ wb_soc #(
 
    .panel_xleds_i({2'b00, keys_eff[12], keys_eff[11]}),   // LED8, LED9 show BUTTON1, BUTTON2
    .panel_keys_i(keys_b),
+`ifdef DE0_SDRAM
+   .panel_stat_i({112'd0, cnt_hit, cnt_miss, cnt_evict, cnt_slow, lat_max}),
+`else
    .panel_stat_i(256'd0),
+`endif
    .panel_keys_o(keys_eff),
 
    .tty_end(tty_end),
@@ -213,6 +307,17 @@ wb_soc #(
    .seg_hex2(seg_hex2),
    .seg_hex3(seg_hex3),
    .leds(leds)
+`ifdef DE0_SDRAM
+   ,
+   .mem_adr_o(mem_adr),
+   .mem_dat_o(mem_dat_w),
+   .mem_dat_i(mem_dat_r),
+   .mem_cyc_o(mem_cyc),
+   .mem_stb_o(mem_stb),
+   .mem_we_o(mem_we),
+   .mem_sel_o(mem_sel),
+   .mem_ack_i(mem_ack)
+`endif
 );
 
 //______________________________________________________________________________

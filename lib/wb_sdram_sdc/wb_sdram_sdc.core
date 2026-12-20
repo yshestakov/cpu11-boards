@@ -1,0 +1,38 @@
+CAPI=2:
+name: yshestakov:wb:wb_sdram_sdc:0.1.0
+description: "Wishbone slave (16-bit) with a write-back cache in front of the sdram_ctrl SDRAM controller and the 4M x 16 SDRAM chip of the Terasic DE0, for the RAM window of wb_soc (MEM_EXT = 1)"
+
+# The controller is the core yshestakov:ip:sdram_controller (library sdram_controller of fusesoc.conf, branch fusesoc of https://github.com/yshestakov/sdram_controller.git),
+# the same cache as wb_sdram_gw (Gowin controller of the Tang Nano 20K) with 16-bit words and the burst of sdram_ctrl as the line. See the header of rtl/wb_sdram_sdc.v.
+#
+#   fusesoc --config fusesoc.conf run --target=sim yshestakov:wb:wb_sdram_sdc    # against the Micron model, a few minutes in Icarus
+
+filesets:
+  rtl:
+    files:
+      - rtl/wb_sdram_sdc.v
+    file_type: verilogSource
+    depend: ["yshestakov:ip:sdram_controller"]
+
+  tb:
+    files:
+      - tb/wb_sdram_sdc_tb.v
+      - tb/wb_sdram_tb.mem: {file_type: user, copyto: wb_sdram_tb.mem}
+    file_type: verilogSource
+    depend: ["yshestakov:ip:mem_ctrl"]
+
+targets:
+  default: &default
+    filesets: [rtl]
+    toplevel: wb_sdram_sdc
+
+  sim:
+    <<: *default
+    description: Testbench against the Micron MT48LC4M16A2 model
+    filesets: [rtl, tb]
+    flags: {sdram_models: true}
+    default_tool: icarus
+    toplevel: wb_sdram_sdc_tb
+    tools:
+      icarus:
+        iverilog_options: [-g2012]

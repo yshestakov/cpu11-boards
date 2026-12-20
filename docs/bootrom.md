@@ -90,8 +90,8 @@ Target `f11_ddr3_rom`: the f11 at 100 MHz, the DDR3 as RAM with the grant (`QA7_
 The tape is `lib/soc/tst/pi_f11.lda`, made from the PI image of the f11 by `mem2lda.py` (10,646 bytes of program from 0 to 024005, zeros included because the DDR3 is not initialised, start 01622, 10,647 bytes of tape).
 
 ```sh
-# program the FPGA, then the bridge serves the tape; --lda-repeat starts it again after every load, --reset warm makes the PDP-11 load it now
-.venv/bin/python tools/cpu11_mux.py run /dev/ttyUSB0 --link-dir /tmp/cpu11 --pidfile /tmp/cpu11.pid --lda lib/soc/tst/pi_f11.lda --lda-repeat --reset warm
+# program the FPGA, then the bridge serves the tape (the reader rewinds it after every reset); the first load needs a reset, board_rom_pi_test.py does it
+.venv/bin/python tools/cpu11_mux.py run /dev/ttyUSB0 --link-dir /tmp/cpu11 --pidfile /tmp/cpu11.pid --lda lib/soc/tst/pi_f11.lda
 .venv/bin/python tools/board_rom_pi_test.py --pidfile /tmp/cpu11.pid --pi-digits 50     # resets, times the load, types 0 and the digits, checks PI
 .venv/bin/python tools/cpu11_panel.py --link-dir /tmp/cpu11 info
 .venv/bin/python tools/cpu11_panel.py --link-dir /tmp/cpu11 stats
@@ -101,13 +101,48 @@ Measured (2026-12-19): 3 resets in a row (warm, power, warm), each loads the who
 
 | Item | Result |
 |------|--------|
-| time from the reset to the banner (the tape loaded) | **9.4 s** for 10,647 bytes, about 0.9 ms per byte: one request token and one answer for every byte, through the Python bridge |
+| time from the reset to the banner (the tape loaded), one byte per round trip | **9.4 s** for 10,647 bytes, about 0.9 ms per byte: one request token and one answer for every byte, through the Python bridge (with the read-ahead FIFO, below: 0.65 s) |
 | `cpu11_panel.py info` | `board qa7, CPU f11, system clock 100 MHz, 8 LEDs, 6 keys` and `memory DDR3 256 MB, window 2 MB` |
 | `cpu11_panel.py stats`, one reset + load + a 50 digit PI run (the difference of the counters) | 5.43 M accesses, **270 misses**, **264 write-backs**, 0 slow; the hit rate is 100.00 % because the PI program loops in 8 KB |
 | longest access since the configuration | 55 clocks = 550 ns (the f11 timer allows 640 ns; with the grant it would not matter) |
 
-Not understood: a load of 10 KB through an 8 KB write-allocate cache should allocate about 640 lines, the counters show 270 misses. The write counts may be per fill and not per line, or the loader's
-writes may hit lines that are already there; not investigated. The load time is the speed of the host side, not of the DDR3 or the loader; a tape source in the FPGA would load in milliseconds (below).
+**The miss counts and the load time, explained** (measured 2026-12-19 with a cold cache right after the configuration, then a warm one, the counters read through the panel):
+
+| Load | Time | Misses | Write-backs | Bytes on the link during the load |
+|------|------|--------|-------------|-----------------------------------|
+| first after the configuration (cold cache) | 9.5 s | **672** | 160 | bridge read 10,762, wrote 10,891 |
+| second (warm cache) | 9.3 s | **258** | 258 | bridge read 10,758, wrote 10,891 |
+
+- **The misses.** The tape is 10,246 bytes = 640 lines of 16 bytes; the cache has 512 lines, direct mapped. Cold: every line is new, 640 misses, plus about 30 of the program that runs afterwards (672); lines 512 to 639 evict the lines 0 to 127
+  that were written first, 128 write-backs, plus about 30 (160). Warm (the reset does not clear the cache, the DDR3 bridge is not reset by the CPU): the cache holds the lines of the previous load, indexes 0 to 127 hold lines 512 to 639, the others
+  hold the same lines 128 to 511, which the new load writes with the same tags, so they hit. Only the lines 0 to 127 and 512 to 639 conflict: 256 misses and 256 write-backs, plus 2 (258). The earlier figure of 270 was this plus a PI run. Nothing is wrong.
+- **The link is not saturated and nothing unwanted is on it.** 21,650 bytes crossed the link in 9.4 s, 2.3 kB/s of the 92 kB/s that 925,000 baud carries: 2.5 %. The panel channel sent 26 bytes in the whole load (LED changes). The cache counters
+  are never sent on their own, only as an answer to a request (the host side polls them once a second while `cpu11_panel.py serve` runs, not otherwise).
+- **The 9.4 s is the round trip of one byte.** The PC11 pulls the tape byte by byte: the FPGA sends a request token, waits for the answer, reads it, sends the next token. The mean is 0.88 ms per byte, which is what a USB-UART
+  of this kind (the CP210x, full speed USB, frames of 1 ms) and the Python bridge add for a token going up and an answer coming down. That it is the latency and not the traffic is inferred from the figures above; the split
+  between the USB frames and the Python code was not measured.
+
+## The read-ahead FIFO of the reader (`wb_pc11r`, `FIFO_AW`)
+
+Added after the measurement above. With `FIFO_AW = 5` (`wb_soc` `READER_FIFO_AW`, `QA7_READER_FIFO_AW`) the reader has a **FIFO of 32 bytes** and asks for batches of **16 tokens** whenever 16 places are free
+(outstanding tokens plus bytes in the FIFO never exceed the FIFO, so nothing is lost and nothing needs flow control). The host protocol is the old one (one answer byte per token, in order; `cpu11_mux.py` already answered several tokens at once)
+with one addition, the token **`02` rewinds the tape**. After every reset (and after the configuration) the reader forgets everything, sends `02`, then waits for **50 ms (`READER_QUIET_US`) without a byte from the host**,
+dropping what arrives meanwhile, and only then asks for the tape. The host answers the tokens that came before the `02` first, in order, so the old answers are over before the silence can begin.
+
+A first version counted the answers that were still expected and dropped that many after a reset. **That deadlocked on the board**: the tokens sent after the configuration were never answered, because the bridge was not running yet,
+so after the next reset the first 32 real answers were thrown away as "old". Tokens that nobody answers are normal (no host connected, a bridge that is restarted); the silence rule has no counts that can go wrong. The testbench has this case
+(`wb_pc11r_fifo_tb.v`, "tokens that nobody answered").
+
+| Load of `pi_f11.lda` (10,647 bytes), `f11_ddr3_rom` | one byte per round trip | read-ahead FIFO of 32 bytes |
+|------|------|------|
+| reset to the banner | 9.4 s | **0.65 s** (0.5 to 0.7 s in 4 loads in a row, warm and power reset) |
+| misses, cold / warm cache | 672 / 258 | 672 / 258 (the same: the link has nothing to do with them) |
+| WNS / WHS of the build | +0.202 / +0.018 ns | +0.087 / +0.012 ns |
+
+About 50 ms of the 0.65 s is the silence; the rest is 32 bytes per round trip of the link (about 17 kB/s). A larger FIFO (`FIFO_AW = 6`, batches of 32) or a shorter silence would shorten it; the channel FIFO of `wb_uart_mux` has 64 bytes and
+drops what does not fit, which limits the tokens that can be sent back to back. A first build of the read-ahead failed timing at 100 MHz (WNS -1.38 ns, a chain of carries from the counters into the batch decision);
+the decision uses the registered counters now. Tests: `wb_pc11r_fifo_tb.v` (throughput, resets with tokens in flight, a stray byte, lost tokens), `sim_bootrom_vm2_fifo` and `sim_bootrom_f11_fifo` (the SoC), the bridge tests
+(`ReadAheadTapeTest`: the rewind token, an optional `--lda-blank` that answers zeros after the end of the tape).
 
 ## Not done
 

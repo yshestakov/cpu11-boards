@@ -158,6 +158,13 @@ with `tools/board_rom_pi_test.py` (4 loads in a row, warm and power resets alter
 | vm3 | `vm3_ddr3_rom`, 50 MHz, 2 MB | `pi_vm3.lda`, 10,647 bytes (PC/PSW pair at 0, start 01622) | +0.710 / +0.015 ns | 0.6 s | PI correct, 4 of 4 loads; panel: DDR3 256 MB, window 2 MB |
 | lsi | `lsi_ddr3_rom`, 50 MHz, 64 KB | `pi_lsi.lda`, 10,647 bytes (PC/PSW pair at 0, start 01622) | +0.906 / +0.016 ns | 0.6 s | PI correct, 4 of 4 loads; boot mode 01 starts it from 0173000 (mode 00 does not) |
 | am4 | `am4_ddr3_rom`, 50 MHz, 64 KB | `pi_am4.lda`, 10,661 bytes (PC/PSW pair at 0, start 01622) | +0.906 / +0.009 ns | 0.6 s | PI correct, 4 of 4 loads; boot mode 01 as the lsi |
+| t11 | `t11_ddr3_rom`, 50 MHz, 64 KB | `t11.lda`, 17,010 bytes: the t11 test program zero filled to 16 KB, **its HALT test skipped**, start 01600 (see below) | +0.906 / +0.020 ns | 0.9 s | both messages and the echo of all 256 byte values, 4 of 4 loads |
+
+**The t11 and its HALT test.** The t11 test program (`deps/cpu11/t11/tst/test.mac`) ends its interrupt test with a HALT test: it asserts the halt pin through `IREQ`, executes `HALT` and expects the CPU to re-enter at address 4
+(a `JMP @#8$` is planted at 4 and 6), because the T-11 enters its halt sequence at the start address selected by the `BSEL` pins plus 4, and the program is written for the start at address 0 (`BSEL` = 101). Started from the boot ROM the
+`BSEL` address is 0173000, the halt sequence enters at 0173004, which is inside the loader, and the loader waits for more tape: the console shows `Interrupt test...` and nothing else. Found by bisecting with patched tapes on the board:
+without the whole interrupt test the program ran (banner and echo), with the test cut off just before the HALT test it ran too. The tape `t11.lda` therefore has **that one test skipped** (`mem2lda.py --to 37777 --patch 3042=207`, `RTS PC` at the
+start of the HALT test); everything else of the program, including all the interrupt tests, runs as written. It is a property of the test program and of the T-11, not of the boot ROM.
 
 ## Not done
 

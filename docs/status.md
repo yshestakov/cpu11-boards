@@ -1,37 +1,55 @@
 # Status and plan
 
-Everything is verified in simulation (Icarus Verilog) or in software, and the QA7 build `vm2_mux` has
-been run on the real board (link, resets, console, the PDP-11 test program). Other boards and CPUs have not.
+**Revision of 2026-12-20.** Everything is verified in simulation (Icarus Verilog) or in software, and the QA7 board has been used for the hardware tests of all seven CPUs. The DE0 and the Tang Nano 20K were worked on
+at other machines; their rows below are quoted from their own documents ([board-de0.md](board-de0.md), [board-nano20k.md](board-nano20k.md), [mem_ctrl.md](mem_ctrl.md)) and were not repeated on the QA7 machine.
+
+## What runs on which board
+
+| Board | What is verified | Details |
+|-------|------------------|---------|
+| `boards/qa7` (QMTech XC7A35T, Vivado 2023.2) | **all seven CPUs** (vm1, vm2, vm3, lsi, am4, t11, f11) on the board: the link and the console (`<cpu>_mux`), with the debug module and GDB (`<cpu>_mux_dbg*`), the bootstrap loader (`vm2_boot`, `vm3_boot`, `am4_boot`, `f11_boot`, `t11_boot`), the clocks explored for every CPU (75 to 125 MHz), **the 256 MB DDR3 as RAM** (`*_ddr3*`, all seven), **the boot ROM** with the absolute loader and the read-ahead reader (`*_ddr3_rom`, all seven) | [board-qa7.md](board-qa7.md) (the clock table of the seven CPUs), [ddr3.md](ddr3.md), [bootrom.md](bootrom.md), [wb-dbg.md](wb-dbg.md), [gdb-port.md](gdb-port.md) |
+| `boards/de0` (Terasic DE0, Cyclone III, Quartus II 13.0sp1) | per [board-de0.md](board-de0.md) (2026-12-19): all seven CPUs, each without and with `wb_dbg`, compiled, timed and tested on the board (link test, debug soak, GDB). Per [mem_ctrl.md](mem_ctrl.md) (2026-12-20): the 8 MB SDRAM as RAM through `wb_sdram_sdc` with a write-back cache, all seven CPUs started from the boot ROM with the PI tape (`<cpu>_sdram_rom`, the results are in that document) | quoted, not repeated here |
+| `boards/nano20k` (Sipeed Tang Nano 20K, Gowin GW2AR-18C) | per [board-nano20k.md](board-nano20k.md) (2026-12-19): the vm2 at 60.75 MHz, the other six CPUs pass the link test at their best clocks, all seven also with `wb_dbg`; per [mem_ctrl.md](mem_ctrl.md): the embedded SDRAM works through the OpenCores `mem_ctrl` (`wb_sdram`) and a PDP-11 runs from it (a path with the Gowin IP, `wb_sdram_gw`, is in the repository too) | quoted, not repeated here |
 
 ## Blocks
 
 | Block | State | Notes |
 |-------|-------|-------|
 | `wb_rst` | ported, extended | identical to `wbc_rst` with the supervisor inputs low; request inputs `sup_rst_i`, `sup_pwr_i` added |
-| `wb_uart` | ported | identical to `wbc_uart`, ports unchanged |
-| `wb_vic` | ported | identical to `wbc_vic` |
+| `wb_uart`, `wb_vic` | ported | identical to `wbc_uart`, `wbc_vic` |
 | `wb_uart_vc` | written | console channel with a byte-stream side, 115200 baud pacing |
-| `wb_uart_mux` | written (stage 1) | 3 channels, escape framing, reset commands |
-| `wb_intercon` | written | one master, N slaves, base and mask decoding |
-| `wb_mem` | written | generic inferred RAM, from `wbc_mem_generic` |
-| `wb_gpio` | written | the two display registers of the old SoCs |
-| `cpu_adapt_vm2` | written | runs the PDP-11 test program, console output identical to the old `wbc_vm2` |
-| `cpu_adapt_vm1` | written | with the CPU register block through the slave port; console output identical to the old `wbc_vm1` SoC |
-| `cpu_adapt_lsi` | written | LSI-11 with the original microcode ROM; console output identical to the old `wbc_lsi` SoC, bootstrap loader works (start through vector 24, boot mode 11) |
-| `cpu_adapt_vm3` | written | 22-bit address with the MMU in the CPU, 32 KB RAM (`MEM_AW = 14`), display registers at 177714; console output identical to the old `wbc_vm3` SoC; bootstrap loader works (32 KB layout, loader at 077744) |
-| `cpu_adapt_am4` | written | like the lsi (16-bit address, boot mode); console output identical to the old `wbc_am4` SoC (55 lines); bootstrap loader works (vector 24) |
-| `cpu_adapt_f11` | written | 22-bit address, unaddressed fast read (`wbi_una_o`) answered by the VIC, 32 KB RAM, display registers at 177714; console output identical to the old `wbc_f11` SoC; bootstrap loader works (32 KB layout) |
-| `cpu_adapt_t11` | written | wraps `t11_wb`: vector levels to the coded priority pins, internal-vector timer (100), IREQ/IVEC test registers through the slave port, no bus timeout (`ACK_UNMAPPED`); console output identical to the old `wbc_t11` SoC (54 lines); bootstrap loader works in simulation (see the restart quirk in [bootloader.md](bootloader.md)) |
-| `wb_pc11r` | written | PC11 reader at 177550 on channel 1, polled (no interrupt), request/answer protocol |
-| bootstrap loader images | generated for 7 CPUs, run on **all seven CPUs** in simulation | `lib/soc/tst/boot_<cpu>.mem`, see [bootloader.md](bootloader.md) |
+| `wb_uart_mux` | written | up to 5 channels on the QA7 (console, reader, supervisor or echo, panel, debug), escape framing, reset commands |
+| `wb_intercon`, `wb_mem`, `wb_gpio` | written | decoder with base and mask (now 6 slaves), inferred RAM, the two display registers of the old SoCs |
+| `cpu_adapt_vm1`, `_vm2`, `_vm3`, `_lsi`, `_am4`, `_f11`, `_t11` | written, **all seven run in `wb_soc` and on the QA7** | console output identical to the old `wbc_<cpu>` SoCs; each adapter also exports the constants that make its CPU start from 0173000 (`rom_start_o`, `rom_boot_o`) |
+| `wb_soc` | written, **all seven CPUs** | `MUX`, `PANEL`, `DEBUG`, `READER` (+ `READER_FIFO_AW`), `MEM_EXT` (the RAM outside: DDR3, SDRAM) with `MEM_GNT`, `BOOT_ROM`, the panel memory record and statistics |
+| `wb_pc11r` | written | PC11 reader at 177550 on channel 1; the request/answer protocol; **read-ahead FIFO** (`FIFO_AW`, 32 bytes, batches of 16 tokens, rewind token, 50 ms silence after a reset): a 10 KB tape loads in 0.65 s instead of 9.4 s |
+| `wb_bootrom` | written, **on the QA7 for all seven CPUs** | read-only slave at 0173000 with `sw/absldr.s`, an absolute (.lda) loader that does not modify itself; [bootrom.md](bootrom.md) |
+| `wb_panel`, `tools/cpu11_panel.py` | written, **on the QA7** | virtual LEDs and keys on a channel; INFO with the board, CPU, clock, **the memory record** (type and size of the RAM, the window) and **the statistics record** (the cache counters of the DDR3 or SDRAM bridge); web server and WebUI; [panel.md](panel.md) |
+| `wb_dbg` | written, **tested on the QA7 on all seven CPUs** | registers and memory of a parked CPU, step, `BPT`, four comparators, `RUN`, `HALT`, data watchpoints over channel 4; [wb-dbg.md](wb-dbg.md) |
+| GDB for the PDP-11 (`gdb-port/`, `tools/cpu11_gdb.py`) | works, **local only**: the sources are a branch of a separate worktree, the patches are in `gdb-port/patches/` | a session on a board, also with a program compiled by GCC; [gdb-port.md](gdb-port.md), [gdb-host.md](gdb-host.md) |
+| `wb_ddr3`, `wb_hostmem` | written, simulated with the real MIG model in xsim, **on the QA7** | write-back cache of 16-byte lines in front of the Xilinx MIG 7-series DDR3; the bring-up tester; milestones M0 to M4 done, all seven CPUs run from the DDR3; [ddr3.md](ddr3.md) |
+| `wb_sdram`, `wb_sdram_gw` (+ `gowin_sdrc`), `wb_sdram_sdc` | written (other machines) | SDRAM bridges with a write-back cache: the OpenCores `mem_ctrl` path, the Gowin IP of the Tang Nano 20K, the `sdram_ctrl` of the DE0; [mem_ctrl.md](mem_ctrl.md) |
 | `wb_timer` | **skeleton** | the old SoCs have no separate timer, the tick comes from `wb_rst` |
-| `wb_soc` | written, vm2 only | `MUX = 0` serial console, `MUX = 1` console over the link (simulated: banner, typed `0`, warm reset over the link) |
-| `wb_panel`, `tools/cpu11_panel.py` | written, simulated, wired into `wb_soc` (`PANEL`) and `qa7_top` (`QA7_PANEL`); QA7 targets build with it; **tested on the board** with `vm2_mux` (INFO, LEDs, virtual keys, SW1/SW2 reset, web server); other CPUs not run with the panel | virtual LEDs and keys on a channel of the link, see [panel.md](panel.md) |
-| `tools/cpu11_mux.py` | written | host side, tested against a model and the Verilog bench |
-| `boards/de0` | written, **never compiled** (no Quartus): `vm2_mux` (100 MHz) and `vm2_mux_50`; `--setup` writes the Quartus project, the whole top passes a simulation with a stand-in PLL (`sim_vm2`); see [board-de0.md](board-de0.md) |
-| `boards/qa7` | `vm2_mux`, `vm3_mux` and `am4_mux` built and **tested on the board**; `f11_mux`, `f11_boot`, `t11_mux`, `t11_boot` built and **tested on the board** (the t11 does not restart reliably after a reset, see [bootloader.md](bootloader.md)); `vm2_boot`, `vm3_boot` and `am4_boot` (bootstrap loader + reader) **tested on the board**, `vm2_mux_100` (100 MHz, 31 ps of slack) **tested on the board** (link test, 1 MB echo, 100 digits of PI) | `vm2_mux`: timing met at 95 MHz (the core board SW2 reset button confirmed by a press, the daughter board SW1 not tried); link, resets, console and PI program checked on hardware, see [board-qa7.md](board-qa7.md) |
+| `tools/cpu11_mux.py` | written | host side of the link: PTYs per channel, the tape service for the reader (`--lda`, `--lda-repeat`, `--lda-blank`, the rewind token), resets |
+| test tools | written | `board_link_test.py`, `board_boot_test.py`, `board_dbg_test.py`, `board_echo_soak.py`, `board_rom_pi_test.py`, `ddr3_test.py` |
 
-## T-11 console stall (found with the 200 us timer tick, fixed in `t11_wb`)
+## What the QA7 runs, in short
+
+- **Clocks.** The best clock of each CPU without and with the debug module (vm1 125, vm2 100, vm3 85, lsi 85, am4 90, t11 75, f11 115 MHz without it) is in the table of [board-qa7.md](board-qa7.md), with the slack of the routed designs. The margins of the plain targets were rebuilt on 2026-12-19 after the panel change and moved by up to 0.2 ns (the vm2 at 100 MHz has +0.003 ns).
+- **DDR3 as RAM.** Every CPU runs from the 256 MB DDR3 (`<cpu>_ddr3`): at 50 MHz (`ui_clk / 2`, no clock crossing), the f11 at 100 MHz (`ui_clk`); with the grant also the vm1 and vm2 at 100 MHz (`vm1_ddr3_100`, `vm2_ddr3_100`). With `MEM_GNT` the bus timer of the CPU stands still while the RAM answers, so a slow access cannot cause a bus error (the vm2 memory test at 100 MHz fails without it and passes with it). The cache counters are readable on the panel.
+- **Boot ROM.** `<cpu>_ddr3_rom`: the DDR3 is empty after the power-up, the CPU starts from the ROM, the absolute loader reads a tape from the host through the reader channel (the PI program, for the t11 its test program with its HALT test skipped, see below) in 0.5 to 0.9 s. Run on the board, four loads in a row per CPU, warm and power resets alternating.
+- **Debugging.** `wb_dbg` plus the RSP server and the PDP-11 port of GDB.
+
+## History: the T-11
+
+The T-11 is the CPU with the most surprises; its notes are collected here.
+
+- **Restart.** The model did not restart reliably after a reset caught it in the middle of a bus cycle: fixed in `t11_wb` (a supervised cold restart); `t11_boot` loads the `BR .` tape in 52 of 52 resets, `t11_mux` passes the link test 20 of 20 (details in [bootloader.md](bootloader.md)).
+- **Console stall.** Two causes, both in the vector strobe of `t11_wb`: see the section below.
+- **No bus timeout.** The T-11 waits for READY forever; `wb_soc` acknowledges unmapped addresses (`ACK_UNMAPPED`).
+- **Started from the boot ROM.** `BSEL` = 110 starts it at 0173000. The halt sequence of the T-11 re-enters at the `BSEL` address plus 4, which is inside the ROM, so the HALT test at the end of the t11 test program (it plants a `JMP` at address 4) cannot run in this mode. The tape `t11.lda` has that test skipped; everything else runs ([bootrom.md](bootrom.md)).
+
+## History: the T-11 console stall (found with the 200 us timer tick, fixed in `t11_wb`)
 
 With a timer tick of 200 us the T-11 test program stopped printing after 28 characters (the board did the same about once
 in a thousand characters with the normal 20 ms tick). Cause: the T-11 runs the interrupt acknowledge cycle (SEL = 10) for
@@ -81,21 +99,26 @@ configuration, the start address and boot mode, and shares one USB-UART between 
 reader (LDA) channel, its own console and a block device emulation.
 
 Done towards it: start options as ports (`start_i`, `boot_i`), the reset request inputs of `wb_rst`, the
-multiplexer with the reset commands, the console channel, the host script.
+multiplexer with the reset commands, the console channel, the host script, **the absolute loader in a ROM and the reader channel with read-ahead**.
 
 Open, in rough order:
 
-1. A DEC absolute loader (or a small one of our own) for `.lda` files; the reader interrupt; the supervisor channel logic.
-2. T-11 restart: fixed in `t11_wb` (supervised cold restart), verified in simulation and on the board (`t11_boot`, `BR .` tape: 52 of 52 resets passed, 7 of 12 failed before the fix); `t11_mux` link test (`--program t11 --attempts 1`) passed 3 runs of 3, every reset restarted at the first attempt.
-3. More boards (Gowin, Altera); other CPUs on the QA7.
-4. Bus registers for the reset requests and for the start options, run-time configurable reset timing.
-5. Block device emulation: a packet channel with a length and a CRC, a storage backend in the host script (floppy, RL02).
-6. Flow control per channel if the drop policy turns out to be a problem in use.
+1. **A tape source that needs no host** behind the reader: a tape ROM built into the bitstream, or the SPI flash; a key to choose "run the ROM loader" or "start at 0 and keep the memory" for warm resets ([bootrom.md](bootrom.md)). The loader of the ROM is host independent already, the tape is not.
+2. **Bus registers** for the reset requests and for the start options, run-time configurable reset timing.
+3. **Block device emulation** (floppy, RL02): a packet channel with a length and a CRC, a storage backend in the host script, and an I/O co-processor behind the window of `wb_bootrom` (the module was kept open for it).
+4. **DDR3:** a clock crossing for SoC clocks that are not `ui_clk` or `ui_clk / 2` (the vm3, lsi, am4 and t11 run at 50 MHz instead of their best 75 to 90 MHz); a window of 4 MB; a check of the speed grade limit for 400 MHz DDR3; a small cache (2 KB) for the 16-bit CPUs now that the loader can fill the DDR3, so that the DDR3 is exercised by the programs and not only by the test sweeps ([ddr3.md](ddr3.md), "Open points").
+5. **More boards.**
+6. **GDB:** the PDP-11 port was local only when [gdb-port.md](gdb-port.md) was written (2026-12-17); source level debugging needs DWARF from GCC for the PDP-11 ([gdb-port.md](gdb-port.md), "What does not work"). The RT-11 notes ([rt11-plan.md](rt11-plan.md)) are a plan, nothing is implemented.
+7. **Flow control per channel** if the drop policy of the multiplexer turns out to be a problem in use (the read-ahead reader keeps its tokens below the 64 bytes of a channel FIFO by design).
 
 ## Known limits
 
-- The link uses 108 clocks per bit at 100 MHz and 921600 baud, 0.5 % off; the other side must tolerate it (USB-UART chips do).
+- The link uses 108 clocks per bit at 100 MHz and 921600 baud, 0.5 % off; the other side must tolerate it (USB-UART chips do). The QA7 targets choose their clock so that the divisor is close to 925000 baud.
 - Channel bytes that do not fit into a FIFO are dropped (counted), not delayed.
 - `wb_uart_vc` has no break or parity reception.
 - `wb_gpio` writes reg1 only for odd byte addresses, a quirk of the old SoC kept on purpose.
-- The test images in `lib/soc/tst/` are copied from cpu11 (`xen/tst/`), prebuilt with the PDP-11 toolchain of its docker image; only the vm2 image is here.
+- The test images in `lib/soc/tst/` are copied from cpu11 (`xen/tst/`), prebuilt with the PDP-11 toolchain of its docker image; the images exist for all seven CPUs, the tapes (`pi_<cpu>.lda`, `t11.lda`) are made from them by `lib/wb_bootrom/sw/mem2lda.py`.
+- A load of a 10 KB tape takes about 0.65 s with the read-ahead reader (9.4 s without): 32 bytes per round trip of the USB-UART, plus 50 ms of silence after every reset.
+- The DDR3 windows are 64 KB (16-bit CPUs) and 2 MB (vm3, f11); the cache is write-back with 16-byte lines, 8 or 32 KB. The vm2 at 100 MHz closes timing by 14 ps with the strategy of its target.
+- A reset does not clear the DDR3 cache; with the 8 KB cache of the `*_ddr3_rom` targets the first load after the configuration has about 640 misses, a reload about 256 (the lines that conflict).
+- The PDP-11 port of GDB is a set of patches on upstream `binutils-gdb` ([gdb-port.md](gdb-port.md)), not a repository of its own.

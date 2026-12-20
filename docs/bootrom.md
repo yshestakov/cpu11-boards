@@ -144,6 +144,17 @@ drops what does not fit, which limits the tokens that can be sent back to back. 
 the decision uses the registered counters now. Tests: `wb_pc11r_fifo_tb.v` (throughput, resets with tokens in flight, a stray byte, lost tokens), `sim_bootrom_vm2_fifo` and `sim_bootrom_f11_fifo` (the SoC), the bridge tests
 (`ReadAheadTapeTest`: the rewind token, an optional `--lda-blank` that answers zeros after the end of the tape).
 
+## The CPUs on the QA7 started from the boot ROM
+
+One target per CPU, `<cpu>_ddr3_rom`: the clock and the window of the DDR3 target of that CPU (`<cpu>_ddr3`), no preload, an 8 KB cache, the grant, the boot ROM, the reader with the
+read-ahead FIFO. The tape is the test program of the CPU made from its image by `mem2lda.py` (`lib/soc/tst/pi_<cpu>.lda`; the t11 has no PI program, `t11.lda` is its test program). Every row was run on the board
+with `tools/board_rom_pi_test.py` (4 loads in a row, warm and power resets alternating, the bridge started with `--lda TAPE`; the program must run right after every load) and `cpu11_panel.py info` / `stats`.
+
+| CPU | Target, clock, window | Tape | WNS / WHS | Load (reset to the banner) | Result |
+|-----|-----------------------|------|-----------|----------------------------|--------|
+| f11 | `f11_ddr3_rom`, 100 MHz, 2 MB | `pi_f11.lda`, 10,647 bytes | +0.087 / +0.012 ns | 0.5 to 0.7 s | PI correct, 4 of 4 loads |
+| vm1 | `vm1_ddr3_rom`, 100 MHz, 64 KB | `pi_vm1.lda`, 11,235 bytes (the image starts with JMP @#01622) | +0.618 / +0.033 ns | 0.5 to 0.7 s | PI correct, 4 of 4 loads; panel: DDR3 256 MB, window 64 KB |
+
 ## Not done
 
 - The other QA7 CPUs as `*_rom` targets (only the f11 was run on the board), and a DDR3 target with a 2 KB cache and the loader for the 16-bit CPUs (see [ddr3.md](ddr3.md)).

@@ -154,6 +154,7 @@ with `tools/board_rom_pi_test.py` (4 loads in a row, warm and power resets alter
 |-----|-----------------------|------|-----------|----------------------------|--------|
 | f11 | `f11_ddr3_rom`, 100 MHz, 2 MB | `pi_f11.lda`, 10,647 bytes | +0.087 / +0.012 ns | 0.5 to 0.7 s | PI correct, 4 of 4 loads |
 | vm1 | `vm1_ddr3_rom`, 100 MHz, 64 KB | `pi_vm1.lda`, 11,235 bytes (the image starts with JMP @#01622) | +0.618 / +0.033 ns | 0.5 to 0.7 s | PI correct, 4 of 4 loads; panel: DDR3 256 MB, window 64 KB |
+| vm2 | `vm2_ddr3_rom`, 100 MHz, 64 KB (strategy NetDelay_low) | `pi_vm2.lda`, 10,647 bytes (PC/PSW pair at 0, start 01622) | +0.014 / +0.018 ns | 0.6 s | PI correct, 4 of 4 loads; longest access 510 ns = the 51 clock timer of the vm2, no error (the grant) |
 
 ## Not done
 

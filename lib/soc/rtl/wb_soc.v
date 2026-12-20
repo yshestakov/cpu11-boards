@@ -51,6 +51,8 @@ module wb_soc #(
    parameter [21:0] END_ADDR0 = 22'o000172,    // addresses that raise tty_end (the test program stop flag)
    parameter [21:0] END_ADDR1 = 22'o000172,
    parameter READER       = 0,           // 1 (needs MUX = 1) - PC11 paper tape reader at 17777550 on channel 1
+   parameter READER_QUIET_US = 50000,    // READER_FIFO_AW > 0: after a reset the reader waits this long without a byte from the host before it asks for the tape (the old answers are flushed)
+   parameter READER_FIFO_AW = 0,         // READER: 0 - one byte per round trip to the host; else a read-ahead FIFO of 2**READER_FIFO_AW bytes (wb_pc11r), the host must understand the rewind token
    parameter MUX          = 0,           // 1 - console and channels over wb_uart_mux
    parameter LINK_BAUD    = 921600,      // MUX = 1: serial link baud rate
    parameter MUX_FIFO_AW  = 6,           // MUX = 1: FIFO size per channel, 2**MUX_FIFO_AW bytes
@@ -562,7 +564,8 @@ begin : g_mux
       //
       // channel 1 is the paper tape reader: request tokens go to the host, tape bytes come back
       //
-      wb_pc11r rdr
+      wb_pc11r #(.FIFO_AW(READER_FIFO_AW), .BATCH((READER_FIFO_AW > 0) ? (1 << (READER_FIFO_AW - 1)) : 1),
+                 .QUIET_CLKS((SYSCLK / 1000000) * READER_QUIET_US)) rdr
       (
          .wb_clk_i(wb_clk),
          .wb_rst_i(sys_init),

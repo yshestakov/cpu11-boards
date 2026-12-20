@@ -433,6 +433,30 @@ targets:
       icarus:
         iverilog_options: [-g2005]
 
+  # the same with the read-ahead FIFO in the reader: the tape arrives in batches of tokens, a reset rewinds the tape
+  sim_bootrom_vm2_fifo:
+    description: Simulate the vm2 SoC starting from the boot ROM, the reader with the read-ahead FIFO
+    default_tool: icarus
+    filesets: [rtl, tb_boot, bootrom_tape]
+    flags: {cpu_vm2: true}
+    toplevel: wb_soc_boot_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, WB_SOC_BOOTROM=true, WB_SOC_READER_FIFO=true, TAPE_N=64]
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  # the same with the read-ahead FIFO in the reader: the tape arrives in batches of tokens, a reset rewinds the tape
+  sim_bootrom_f11_fifo:
+    description: Simulate the f11 SoC starting from the boot ROM, the reader with the read-ahead FIFO
+    default_tool: icarus
+    filesets: [rtl, tb_boot, bootrom_tape]
+    flags: {cpu_f11: true}
+    toplevel: wb_soc_boot_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_f11, WB_SOC_MEM32=true, WB_SOC_GPIO14=true, 'F11_FILE_MICROM_000="000.rom"', 'F11_FILE_MICROM_001="001.rom"', 'F11_FILE_MICROM_002="002.rom"', WB_SOC_BOOTROM=true, WB_SOC_READER_FIFO=true, TAPE_N=64]
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
   # The bootstrap loader reads a tape from the PC11 reader (channel 1 of the link) and starts the program on it
   sim_boot_vm2:
     description: Simulate the vm2 SoC booting a program through the bootstrap loader and the reader channel
@@ -854,6 +878,10 @@ parameters:
   WB_SOC_VM1:
     datatype: bool
     description: Test bench only - the vm1 settings of wb_soc (CPU register block, stop addresses)
+    paramtype: vlogdefine
+  WB_SOC_READER_FIFO:
+    datatype: bool
+    description: Test bench only - the reader has a read-ahead FIFO (READER_FIFO_AW = 5), batches of tokens, a rewind token, every token answered
     paramtype: vlogdefine
   WB_SOC_BOOTROM:
     datatype: bool

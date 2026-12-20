@@ -18,6 +18,12 @@
 `define WB_SOC_START 0               // the start word / BSEL of the CPU (t11: 5 = start at 0)
 `endif
 
+`ifdef WB_SOC_READER_FIFO
+`define READER_FIFO_P 5              // the reader has a read-ahead FIFO of 32 bytes: it asks for batches of tokens, the byte 02 is the rewind token, every token gets an answer
+`else
+`define READER_FIFO_P 0
+`endif
+
 `ifdef WB_SOC_BOOTROM
 `define BOOTROM_P 1                  // the CPU starts from 0173000, the boot ROM (wb_bootrom) has the absolute loader; the tape is a .lda (lib/wb_bootrom/sw)
 `else
@@ -87,10 +93,20 @@ reg [7:0]  con [0:255];
 integer    con_n = 0, tokens = 0, tokens_sent = 0, other_n = 0, ferrs = 0, resyncs = 0, h_ch = 0, i;
 reg        h_esc = 0, stop = 0;
 
+integer rewinds = 0, tape_pos = 0;
+
 task got_byte(input [7:0] b);
 begin
    if (h_ch == 0) begin con[con_n] = b; con_n = con_n + 1; if (b == 8'h40) stop = 1; end
-   else if (h_ch == 1) tokens = tokens + 1;
+   else if (h_ch == 1)
+   begin
+`ifdef WB_SOC_READER_FIFO
+      if (b == 8'h02) begin rewinds = rewinds + 1; tape_pos = 0; end        // the rewind token: no answer
+      else tokens = tokens + 1;
+`else
+      tokens = tokens + 1;
+`endif
+   end
    else other_n = other_n + 1;
 end
 endtask
@@ -119,6 +135,19 @@ reg [7:0] tape [0:TAPE_N-1];
 integer   host_ch = 0;
 initial $readmemh("boot_test.tape.hex", tape);
 
+`ifdef WB_SOC_READER_FIFO
+// with the read-ahead the host answers every token in order, with a zero after the end of the tape (cpu11_mux.py --lda-blank)
+always @(posedge clk)
+   if (tokens > tokens_sent && !host_rst)
+   begin
+      tokens_sent = tokens_sent + 1;
+      if (host_ch != 1) begin host_byte(ESC); host_byte(8'h81); host_ch = 1; end
+      i = tape_pos;
+      tape_pos = tape_pos + 1;
+      if (i < TAPE_N && tape[i] == ESC) host_byte(ESC);
+      host_byte((i < TAPE_N) ? tape[i] : 8'h00);
+   end
+`else
 always @(posedge clk)
    if (tokens > tokens_sent && tokens_sent < TAPE_N && !host_rst)
    begin
@@ -128,6 +157,7 @@ always @(posedge clk)
       if (tape[i] == ESC) host_byte(ESC);
       host_byte(tape[i]);
    end
+`endif
 
 //
 // Checks
@@ -151,8 +181,13 @@ begin
    ok = (con_n == 9) && con[0] == "L" && con[1] == "O" && con[2] == "A" && con[3] == "D" && con[4] == "E" && con[5] == "D"
         && con[6] == 8'o15 && con[7] == 8'o12 && con[8] == "@";
    expect(ok, "the loaded program printed LOADED CR LF @ on the console");
+`ifdef WB_SOC_READER_FIFO
+   expect(tokens >= TAPE_N, "the reader asked for at least the tape (read-ahead: more)");
+   expect(rewinds >= pass, "the reader sent a rewind token after the configuration and after every reset");
+`else
    expect(tokens == TAPE_N, "one request token for every tape byte (the loader asked for exactly the tape)");
    expect(tokens_sent == TAPE_N, "all tape bytes were sent");
+`endif
 end
 endtask
 
@@ -165,7 +200,11 @@ begin
    // The loader must be usable again: the restore stub of the tape put it back. Reset the PDP-11
    // over the link (ESC FE), rewind the tape, and expect the same again.
    //
+`ifndef WB_SOC_READER_FIFO
    stop = 0; con_n = 0; tokens = 0; tokens_sent = 0;
+`else
+   stop = 0; con_n = 0;                  // the tokens and the answers go on counting: some are in flight
+`endif
    host_byte(ESC); host_byte(8'hFE);
    wait (stop);
    repeat (2000) @(posedge clk);
@@ -210,6 +249,8 @@ wb_soc #(
    .BAUD_RATE(921600),
    .MUX(1),
    .READER(1),
+   .READER_FIFO_AW(`READER_FIFO_P),
+   .READER_QUIET_US(100),                // the host of this test bench answers a token in 11 us: 100 us of silence mean that the old answers are over
    .BOOT_ROM(`BOOTROM_P),
    .LINK_BAUD(LINK_BAUD)
 ) dut

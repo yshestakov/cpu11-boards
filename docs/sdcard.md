@@ -1,0 +1,77 @@
+# SD card on the DE0 with the ZipCPU SDIO controller (plan)
+
+Status: **plan, nothing built or run yet.** Written on 2026-12-25 after reading the sources of
+[ZipCPU/sdspi](https://github.com/ZipCPU/sdspi) (checked out at a7403ac). The card is a 16 MB SD card in the DE0 socket.
+
+## What the board gives
+
+From the Terasic DE0 manual (not yet checked against a board file, this repository has no SD pins): the socket is wired to `SD_CLK`,
+`SD_CMD`, `SD_DAT0`, `SD_DAT3` and `SD_WP_N`. `DAT1` and `DAT2` are not connected and there is no card-detect pin. So the
+only native mode is **1-bit SD** (3.3 V, up to 25 MHz). 4-bit SDIO is impossible on this board; the controller is
+configured with `NUMIO = 1`. `DAT3` is not used in SD mode (the card pulls it up): leave it an input.
+
+## The controller
+
+`ZipCPU/sdspi` holds two controllers. The SPI one is `rtl/spi/`; the SD/SDIO/eMMC one is `rtl/sdio/` (the name "sdspi" is only the
+repository). Licence **GPL-3.0**: check that this is acceptable for cpu11-boards before the code goes into the repository (or keep it as a
+separate library, like `sdram_controller`).
+
+| File | Role |
+|---|---|
+| `sdio/sdio.v` | the host controller (everything but the pins) |
+| `sdio/sdwb.v` | its Wishbone slave: 32-bit data, `i_wb_addr[3:0]` (16 registers), FIFO RAM of `2**LGFIFO` bytes |
+| `sdio/sdfrontend.v` | the pin side (IO buffers, SD clock, sampling); three variants chosen by `OPT_SERDES` / `OPT_DDR` |
+| `sdio/sdio_top.v` | wrapper of both, with the AXI-Lite and Wishbone variants selectable; the one to instantiate first |
+| `bench/verilog/mdl_sdio.v`, `tb_wb.v` | an SD card model and a Wishbone testbench |
+| `sw/emmcdrv.c`, `diskio.c` | the C driver (command sequences: the reference for the PDP-11 driver) |
+
+Settings for the DE0:
+
+- `NUMIO = 1`, `OPT_EMMC = 0`, `OPT_SERDES = 0`, `OPT_DDR = 0`, `OPT_DMA = 0`, `OPT_1P8V = 0`, `OPT_CARD_DETECT = 0` (tie `i_card_detect` high).
+  `OPT_DDR = 1` wants DDR IO cells and is not needed: with both options 0 the SD clock is the system clock / 4 at most.
+- Clock the controller from the 50 MHz clock of the SoC: SD clock 12.5 MHz at most, no clock crossing. The 100 MHz clock (the cache) would give
+  25 MHz but needs a crossing; not worth it for a 16 MB card.
+- `LGFIFO = 10` or 11 (1 or 2 KB, one or two M9K blocks): enough for a 512-byte block. The data moves by the CPU through the FIFO registers (`FIFOA`, `FIFOB`),
+  no DMA master is needed.
+- `i_hsclk` is not used without SERDES; tie it to the clock.
+- `o_int` can feed a vector of `wb_vic` later; the first driver polls.
+
+Registers (word index in `sdwb.v`): 0 `CMD`, 1 `ARG`, 2 `FIFOA`, 3 `FIFOB`, 4 `PHY` (clock divider, width, ...), 8 `TRIM`, 9 `RXTRIM`
+(TRIM is for the SERDES front end only).
+
+## Integration into cpu11-boards
+
+1. **Core.** The upstream `sdspi.core` is CAPI=1 and lists only the SPI files, so it is of no use. Write a CAPI=2 core `yshestakov:ip:sdio`
+   in the fork of the repository on a `fusesoc` branch (as for `sdram_controller`), with the `rtl/sdio` files (without the AXI and DMA
+   leaves if they are not needed: check the `generate` blocks) and register the fork in `fusesoc.conf`.
+2. **`lib/wb_sdio`** (own core): the bridge between the 16-bit `wb_soc` slave bus and the 32-bit Wishbone of `sdwb`, plus the instance of `sdio` with the
+   parameters above, with the pins as ports. The bridge is the real work. PDP-11 words are 16 bits and `CMD`/`ARG` are 32 bits, so every register
+   takes two words: low half at +0, high half at +2. A write of the high half starts the 32-bit write with the low half latched earlier; a read of the
+   low half starts the 32-bit read and latches the high half for the next read. The FIFO registers transfer a whole 32-bit word per access, so one
+   512-byte block is 128 such accesses (256 PDP-11 word accesses).
+   `sdwb` has `o_wb_stall` and an ack: check that it never withdraws the ack in the middle of a pair.
+3. **Address.** A 64-byte window (16 registers x 4 bytes) in the I/O page, free: for example 17777400..17777477 (the used ones are 17777550 reader, 17777560
+   UART, 17777700..17777777 the CPU registers and the GPIO). Add a parameter `SDIO` to `wb_soc` (or a slave port like `mem_*` and place the bridge in the board
+   top, which keeps `wb_soc` free of a GPL dependency).
+4. **Board.** `de0_top.v` with a macro `DE0_SDIO`: ports `de0_sd_clk`, `de0_sd_cmd` (inout), `de0_sd_dat0` (inout), `de0_sd_dat3` (input); pin
+   locations from the Terasic `.qsf` into `syn/` as a separate Tcl file included only with the macro (as `de0_sdram_pins.tcl`); weak pull-up on `CMD` and `DAT0` if
+   the card needs it. New targets `<cpu>_sdram_sd` next to `<cpu>_sdram_rom`.
+5. **Simulation first.** The bench of the repository (`bench/verilog`, a card model `mdl_sdio`) with the Wishbone bridge in front, run with Icarus
+   (the repository has Verilator and Icarus flags). Check Quartus 13 on `sdio.v`: 25 kLoC with `generate`, `{{{` folds and a few constructs
+   that Quartus 13 may reject (the same kind of work as for the Gowin IP: `--setup`, then `quartus_map`).
+6. **PDP-11 test** (`lib/soc/tst/sdtest.s`, loaded by the boot ROM tape as the soak): CMD0, CMD8, ACMD41, CMD2/3/7, CMD17 of block 0, print the
+   first bytes and the 0x55AA signature on the console. The command sequence follows `sw/emmcdrv.c`. Later: a write/read-back test of a block, then a
+   small block-device driver (RK05 or MSCP style) so that RT-11 or a test program can use it.
+
+## Points to settle on the board
+
+- A 16 MB card is an old SD 1.x (SDSC, byte addressed, `CMD8` answers illegal command) or even an MMC. The controller issues commands, the driver has to do the
+  initialisation for such cards. MMC needs `CMD1` and is a different path; look at the card first.
+- The sample point on `CMD` and `DAT0` (`DEF_SAMPLE_SHIFT`, `PHY` register) must be found on the board at the first run; with 12.5 MHz it is not critical.
+- The pins of the SD socket on the DE0 are 3.3 V, the card is powered by the board: nothing to switch.
+- The card is not hot-plug safe in this design (no card-detect): insert it before the power-up or reset the controller from the driver.
+
+## Effort
+
+Core and bridge (items 1 and 2): small, simulation included. Item 5 (Quartus 13 on the foreign RTL) is the risk. The first
+run on the board with a console dump of block 0 is a day's work after that, the driver for RT-11 more.

@@ -31,6 +31,21 @@ TARGETS = [
     ('vm2', False, [18, 22.5, 27, 30, 31.5, 36, 40.5, 45, 49.5, 54]),
 ]
 
+# the PSRAM bring-up targets (no CPU, nano9k_psram_test.v): clocks in MHz; CK of the memory is clk + 90 degrees (PSDA 0100), the datasheet allows up to 83 MHz with the
+# latency of 3 clocks that wb_psram sets
+PSRAM_TESTS = [31.5]
+PSDA = '"0100"'
+
+# the CPUs with the RAM in the PSRAM (wb_psram, define NANO9K_PSRAM): (target, cpu, image flag, MEM_AW, IMG_WORDS, description, MHz)
+PSRAM_SOC = [
+    ('vm2_psram_mem_22_5', 'vm2', 'image_vm2_memtest', 15, 8192, 'the memory test (a pattern over 8 KB .. 56 KB)', 22.5),
+    ('vm2_psram_22_5',     'vm2', 'image_vm2',         15, 8192, 'the test program (PI)', 22.5),
+    ('vm2_psram_mem_27',   'vm2', 'image_vm2_memtest', 15, 8192, 'the memory test (a pattern over 8 KB .. 56 KB)', 27),
+    ('vm2_psram_27',       'vm2', 'image_vm2',         15, 8192, 'the test program (PI)', 27),
+    ('vm2_psram_mem_31_5', 'vm2', 'image_vm2_memtest', 15, 8192, 'the memory test (a pattern over 8 KB .. 56 KB)', 31.5),
+    ('vm2_psram_31_5',     'vm2', 'image_vm2',         15, 8192, 'the test program (PI)', 31.5),
+]
+
 
 def name(f):
     return ('%g' % f).replace('.', '_')
@@ -46,7 +61,7 @@ def odiv(f):
 def generate():
     """-> (files {path: text}, {region: (filesets text, targets text)})"""
     files = {}
-    regions = {'ladder': ['', '']}
+    regions = {'ladder': ['', ''], 'psram': ['', ''], 'psram_soc': ['', '']}
     for cpu, dbg, freqs in TARGETS:
         cid, flags, extra = CPU[cpu]
         extra = dict(extra)
@@ -74,6 +89,35 @@ def generate():
             region[1] += ("  %s_%s:\n    <<: *default\n    description: %s SoC at %g MHz%s, console and panel over the USB UART\n"
                           "    filesets: [defs_%s_%s, rtl, constraints]\n    flags: {%s}\n\n" %
                           (tag, n, cpu.upper(), f, " with the debug module on channel 4" if dbg else "", dn, n, flags))
+    for f in PSRAM_TESTS:
+        i, fb = RATIO[f]
+        clk = int(round(f * 1e6))
+        div = clk // 921600
+        lb = clk // div
+        n = name(f)
+        lines = ["// Macros of the target psram_test_%s: 27 MHz * %d / %d = %g MHz, VCO %g MHz, CK of the PSRAM 90 degrees after the clock, link divisor %d" % (n, fb, i, f, f * odiv(f), div),
+                 "`define NANO9K_SYS_CLOCK %d" % clk, "`define NANO9K_LINK_BAUD %d" % lb,
+                 "`define NANO9K_PLL_IDIV %d" % (i - 1), "`define NANO9K_PLL_FBDIV %d" % (fb - 1), "`define NANO9K_PLL_ODIV %d" % odiv(f), "`define NANO9K_PLL_PSDA %s" % PSDA]
+        files['syn/nano9k_psram_test_%s.v' % n] = '\n'.join(lines) + '\n'
+        regions['psram'][0] += "  defs_psram_test_%s:\n    files:\n      - syn/nano9k_psram_test_%s.v: {file_type: verilogSource}\n\n" % (n, n)
+        regions['psram'][1] += ("  psram_test_%s:\n    <<: *default\n    description: PSRAM bring-up at %g MHz, host memory test over the USB UART (tools/ddr3_test.py --id PS --clock %g --mem-bytes 0x400000)\n"
+                                "    filesets: [defs_psram_test_%s, rtl_psram, constraints]\n    toplevel: nano9k_psram\n\n" % (n, f, f, n))
+    for tname, cpu, img, maw, words, what, f in PSRAM_SOC:
+        cid, flags, extra = CPU[cpu]
+        i, fb = RATIO[f]
+        clk = int(round(f * 1e6))
+        div = clk // 921600
+        lb = clk // div
+        lines = ["// Macros of the target %s: the %s at %g MHz (27 MHz * %d / %d, VCO %g MHz) with the RAM in the embedded PSRAM behind wb_psram (lib/wb_psram), CK 90 degrees after the clock," % (tname, cpu, f, fb, i, f * odiv(f)),
+                 "// link divisor %d. RAM window 2**%d words, %d words of the image are copied into the PSRAM: %s." % (div, maw, words, what),
+                 "`define NANO9K_PSRAM 1", "`define NANO9K_SYS_CLOCK %d" % clk, "`define NANO9K_LINK_BAUD %d" % lb, "`define NANO9K_CPU_ID %d" % cid,
+                 "`define NANO9K_PLL_IDIV %d" % (i - 1), "`define NANO9K_PLL_FBDIV %d" % (fb - 1), "`define NANO9K_PLL_ODIV %d" % odiv(f), "`define NANO9K_PLL_PSDA %s" % PSDA,
+                 "`define NANO9K_MEM_AW %d" % maw, "`define NANO9K_IMG_WORDS %d" % words]
+        lines += ["`define NANO9K_%s %s" % (k, v) for k, v in extra.items()]
+        files['syn/nano9k_%s.v' % tname] = '\n'.join(lines) + '\n'
+        regions['psram_soc'][0] += "  defs_%s:\n    files:\n      - syn/nano9k_%s.v: {file_type: verilogSource}\n\n" % (tname, tname)
+        regions['psram_soc'][1] += ("  %s:\n    <<: *default\n    description: %s SoC at %g MHz with the RAM in the embedded PSRAM, %s\n"
+                                    "    filesets: [defs_%s, rtl, psram_soc, constraints]\n    flags: {%s: true, %s: true}\n\n" % (tname, cpu.upper(), f, what, tname, 'cpu_' + cpu, img))
     return files, regions
 
 

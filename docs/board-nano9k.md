@@ -7,7 +7,8 @@ It is the flow of [board-nano20k.md](board-nano20k.md) with another device; read
 **Status (2026-12-25): only the vm2 plain (`vm2_mux_<MHz>`; the panel board ID is 4, `nano9k`), the RAM is the BSRAM (16 KB).** Built with the Gowin IDE 1.9.8 (`gw_sh`), loaded into the SRAM with
 `openFPGALoader`. **`vm2_mux_22_5` and `vm2_mux_31_5` (a timing report below the clock, see the ladder) pass `tools/board_link_test.py --chunk 32` 9/9** (PI program on the PDP-11, echo of 20000 random bytes, warm and power reset).
 The panel has 2 keys (S1 reset, S2) and 6 LEDs, as the board has (`PANEL_SOC_LEDS(6)`, `PANEL_KEYS(2)`); there are no virtual timer, slow clock and halt keys.
-The other six CPUs, the debug module `wb_dbg`, the buttons and the LEDs on the board were **not tried**. **The PSRAM is not used**: there is no controller for it yet.
+**The PSRAM as the RAM (2026-12-25):** targets `vm2_psram_<MHz>` (PI program) and `vm2_psram_mem_<MHz>` (memory test `MWVOK`), 22.5, 27 and 31.5 MHz, with `wb_psram` (a controller written from the datasheet, see [psram.md](psram.md)) and a 2 KB write-back cache. **Run on the board: `vm2_psram_22_5` and `vm2_psram_27` pass the link test 9/9, `vm2_psram_mem_22_5` and `vm2_psram_mem_27` print `MWVOK`; the panel reports `memory PSRAM 4 MB, window 64 KB`** (memory type 4). The panel shows 10 LEDs: the 6 of the board and 4 virtual memory LEDs (as the SDRAM targets of the 20K; `nano9k.json` names only the 6). The 31.5 MHz targets were built but the timing report is below the clock (Fmax 23..24 MHz, also with other place and route options) and they were **not run**; 22.5 MHz has 3 MHz of margin, 27 MHz only 0.2 MHz (the fitter is noisy).
+The other six CPUs, the debug module `wb_dbg`, the buttons and the LEDs on the board were **not tried**.
 
 ## What differs from the Nano 20K
 
@@ -20,11 +21,11 @@ The other six CPUs, the debug module `wb_dbg`, the buttons and the LEDs on the b
 | UART (USB) | BL616, pins 69 / 70, `/dev/ttyUSB2` | BL702, **pin 17 FPGA_TX, pin 18 FPGA_RX**, `/dev/ttyUSB1` |
 | buttons | pins 88 / 87, MODE pins, read 1 pressed | **pins 3 / 4 (S1 / S2), 1.8 V bank, 10 K pull-up: read 0 pressed** (`NANO9K_BTN_HIGH 0`) |
 | LEDs | pins 15..20, 3.3 V | **pins 10, 11, 13, 14, 15, 16 (LED1..6), bank 3 at 1.8 V (`LVCMOS18`)**, active low |
-| memory | embedded SDRAM | embedded PSRAM (not used yet) |
+| memory | embedded SDRAM | embedded PSRAM (HyperRAM, own controller `wb_psram`, docs/psram.md) |
 | Fmax of the vm2 | about 55 to 68 MHz | **about 28 to 33 MHz** |
 
 The pins come from the schematic `Tang_Nano_9k_3672_Schematic.pdf` (sheet `GW1NR 9K`); the documents are in `~/work/sipeed`: DS117 (data sheet), UG803 (pinout),
-UG284, IPUG525 (PSRAM interface IP, for the next step). The polarity of the buttons was read back from the board (both read 1 with nothing pressed); S1 pressed was not tried.
+UG284, IPUG525 (PSRAM interface IP; not usable here, see [psram.md](psram.md)). The polarity of the buttons was read back from the board (both read 1 with nothing pressed); S1 pressed was not tried.
 
 ## USB ports on the host (Ubuntu, one board)
 
@@ -70,4 +71,4 @@ over the UART) is how the pins, the polarity of the buttons and the PLL settings
 
 - the other CPUs (vm1 vm3 lsi t11 f11 am4): copy their entries from `boards/nano20k/gen_targets.py`; vm3 and f11 with the 32 KB RAM, the MMU RAMs and `wb_dbg` compete for 26 BSRAM
 - `wb_dbg` targets, the buttons S1 / S2 and the LEDs on the board
-- the PSRAM as the RAM (IPUG525), after a decision on the controller; not designed
+- the PSRAM: other CPUs, the 31.5 MHz targets do not meet timing: the failing paths are all inside the vm2 (`cpu_0`: reset, `mc_drdy`, `br_iocmd`, `wb_iak`), none in `wb_psram`; the PSRAM logic only makes the placement worse (Fmax 23..24 MHz against 28..33 MHz of the plain vm2). Speed of the PI program from the PSRAM against the BSRAM: not compared

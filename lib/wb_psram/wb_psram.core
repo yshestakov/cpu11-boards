@@ -1,0 +1,54 @@
+CAPI=2:
+name: yshestakov:wb:wb_psram:0.1.0
+description: Wishbone slave (16-bit) with a write-back cache in front of one x8 HyperRAM die (Winbond W955D8MBYA, the embedded PSRAM of the Gowin GW1NR-9), for the RAM window of wb_soc (MEM_EXT = 1); controller written from the datasheet
+
+# Same ports and statistics as wb_sdram_gw / wb_sdram, plus the pins of the memory in the fabric form of psram_hb (the board wrapper makes the DDR signals).
+# The controller needs no vendor IP. The testbench uses behavioural models of the Gowin ODDR / IDDR (tb/gowin_io_models.v) and of the memory (tb/hyperram_x8.v,
+# written from the datasheet) together with the pin wrapper rtl/psram_io_gw.v (Gowin ODDR / IDDR, the virtual pins of the embedded PSRAM), about a minute in Icarus:
+#
+#   fusesoc --config fusesoc.conf run --target=sim yshestakov:wb:wb_psram
+
+filesets:
+  rtl:
+    files:
+      - rtl/psram_hb.v
+      - rtl/wb_psram.v
+    file_type: verilogSource
+
+  io_gowin:
+    files:
+      - rtl/psram_io_gw.v
+    file_type: verilogSource
+
+  tb:
+    files:
+      - tb/gowin_io_models.v
+      - tb/hyperram_x8.v
+      - tb/wb_psram_tb.v
+      - tb/wb_psram_tb.mem: {file_type: user, copyto: wb_psram_tb.mem}
+    file_type: verilogSource
+
+targets:
+  default: &default
+    filesets: [rtl, io_gowin]
+    toplevel: wb_psram
+
+  lint:
+    <<: *default
+    filesets: [rtl]
+    default_tool: icarus
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  sim:
+    <<: *default
+    description: Testbench against a model of the W955D8MBYA
+    filesets: [rtl, io_gowin, tb]
+    default_tool: icarus
+    toplevel: wb_psram_tb
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+# vim: ts=2 sw=2 et

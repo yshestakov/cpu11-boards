@@ -1,0 +1,13 @@
+// Macros of the target vm2_psram_22_5: the vm2 at 22.5 MHz (27 MHz * 5 / 6, VCO 1080 MHz) with the RAM in the embedded PSRAM behind wb_psram (lib/wb_psram), CK 90 degrees after the clock,
+// link divisor 24. RAM window 2**15 words, 8192 words of the image are copied into the PSRAM: the test program (PI).
+`define NANO9K_PSRAM 1
+`define NANO9K_SYS_CLOCK 22500000
+`define NANO9K_LINK_BAUD 937500
+`define NANO9K_CPU_ID 2
+`define NANO9K_PLL_IDIV 5
+`define NANO9K_PLL_FBDIV 4
+`define NANO9K_PLL_ODIV 48
+`define NANO9K_PLL_PSDA "0100"
+`define NANO9K_MEM_AW 15
+`define NANO9K_IMG_WORDS 8192
+`define NANO9K_BTN_HIGH 0

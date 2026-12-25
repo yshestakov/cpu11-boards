@@ -8,7 +8,7 @@ description: Sipeed Tang Nano 9K (Gowin GW1NR-9C) with the wb_soc PDP-11 SoC, th
 #
 # On samar run it through boards/nano9k/gw_fusesoc.sh (gw_sh needs an LD_PRELOAD workaround, see the skill gowin-env).
 # The macros of a target are in syn/nano9k_<target>.v (edalize's Gowin tool refuses vlogdefine parameters); gen_targets.py writes them.
-# The RAM of the PDP-11 is the BSRAM (26 blocks of 18 Kbit); the embedded PSRAM is not used yet.
+# The RAM of the PDP-11 is the BSRAM (26 blocks of 18 Kbit) in the vm2_mux_<MHz> targets; the embedded PSRAM is brought up by the psram_test_<MHz> targets (wb_psram).
 
 filesets:
   rtl:
@@ -19,6 +19,55 @@ filesets:
     depend:
       - yshestakov:boards:nano9k_defs
       - yshestakov:wb:wb_soc
+
+  # the PSRAM bring-up (no CPU): wb_psram + psram_io_gw + wb_hostmem + the link, see docs/board-nano9k.md
+  rtl_psram:
+    files:
+      - rtl/nano9k_psram_test.v
+      - rtl/nano9k_pll.v
+    file_type: verilogSource
+    depend:
+      - yshestakov:wb:wb_psram
+      - yshestakov:wb:wb_hostmem
+      - yshestakov:wb:wb_uart_mux
+
+  # psram filesets begin
+  defs_psram_test_31_5:
+    files:
+      - syn/nano9k_psram_test_31_5.v: {file_type: verilogSource}
+
+  # psram filesets end
+
+  # the CPU with the RAM in the PSRAM (macro NANO9K_PSRAM): wb_psram and the pin wrapper
+  psram_soc:
+    depend: ["yshestakov:wb:wb_psram"]
+
+  # psram_soc filesets begin
+  defs_vm2_psram_mem_22_5:
+    files:
+      - syn/nano9k_vm2_psram_mem_22_5.v: {file_type: verilogSource}
+
+  defs_vm2_psram_22_5:
+    files:
+      - syn/nano9k_vm2_psram_22_5.v: {file_type: verilogSource}
+
+  defs_vm2_psram_mem_27:
+    files:
+      - syn/nano9k_vm2_psram_mem_27.v: {file_type: verilogSource}
+
+  defs_vm2_psram_27:
+    files:
+      - syn/nano9k_vm2_psram_27.v: {file_type: verilogSource}
+
+  defs_vm2_psram_mem_31_5:
+    files:
+      - syn/nano9k_vm2_psram_mem_31_5.v: {file_type: verilogSource}
+
+  defs_vm2_psram_31_5:
+    files:
+      - syn/nano9k_vm2_psram_31_5.v: {file_type: verilogSource}
+
+  # psram_soc filesets end
 
   # ladder filesets begin
   defs_vm2_18:
@@ -73,6 +122,55 @@ targets:
     filesets: [rtl, constraints]
     default_tool: icarus     # only so that FuseSoC writes the EDAM file and the sources, see gw_project.py
     toplevel: nano9k
+
+  # psram targets begin
+  psram_test_31_5:
+    <<: *default
+    description: PSRAM bring-up at 31.5 MHz, host memory test over the USB UART (tools/ddr3_test.py --id PS --clock 31.5 --mem-bytes 0x400000)
+    filesets: [defs_psram_test_31_5, rtl_psram, constraints]
+    toplevel: nano9k_psram
+
+  # psram targets end
+
+  # the vm2 with the RAM in the PSRAM: the program is copied from test.mem into the PSRAM at the start, the CPU waits for it
+  # psram_soc targets begin
+  vm2_psram_mem_22_5:
+    <<: *default
+    description: VM2 SoC at 22.5 MHz with the RAM in the embedded PSRAM, the memory test (a pattern over 8 KB .. 56 KB)
+    filesets: [defs_vm2_psram_mem_22_5, rtl, psram_soc, constraints]
+    flags: {cpu_vm2: true, image_vm2_memtest: true}
+
+  vm2_psram_22_5:
+    <<: *default
+    description: VM2 SoC at 22.5 MHz with the RAM in the embedded PSRAM, the test program (PI)
+    filesets: [defs_vm2_psram_22_5, rtl, psram_soc, constraints]
+    flags: {cpu_vm2: true, image_vm2: true}
+
+  vm2_psram_mem_27:
+    <<: *default
+    description: VM2 SoC at 27 MHz with the RAM in the embedded PSRAM, the memory test (a pattern over 8 KB .. 56 KB)
+    filesets: [defs_vm2_psram_mem_27, rtl, psram_soc, constraints]
+    flags: {cpu_vm2: true, image_vm2_memtest: true}
+
+  vm2_psram_27:
+    <<: *default
+    description: VM2 SoC at 27 MHz with the RAM in the embedded PSRAM, the test program (PI)
+    filesets: [defs_vm2_psram_27, rtl, psram_soc, constraints]
+    flags: {cpu_vm2: true, image_vm2: true}
+
+  vm2_psram_mem_31_5:
+    <<: *default
+    description: VM2 SoC at 31.5 MHz with the RAM in the embedded PSRAM, the memory test (a pattern over 8 KB .. 56 KB)
+    filesets: [defs_vm2_psram_mem_31_5, rtl, psram_soc, constraints]
+    flags: {cpu_vm2: true, image_vm2_memtest: true}
+
+  vm2_psram_31_5:
+    <<: *default
+    description: VM2 SoC at 31.5 MHz with the RAM in the embedded PSRAM, the test program (PI)
+    filesets: [defs_vm2_psram_31_5, rtl, psram_soc, constraints]
+    flags: {cpu_vm2: true, image_vm2: true}
+
+  # psram_soc targets end
 
   # ladder targets begin
   vm2_mux_18:

@@ -369,3 +369,22 @@ CID `1B53 4D30 3030 3030 100D AC9F FD00 A635`, RCA 0002, OCR 80FF8000 (an SDSC c
 (it contains `?BOOT-U-` and `I/O error`), so the card holds a PDP-11 disk image rather than a FAT file system and `sdls` has nothing to list on it.
 
 What this does **not** show: reads of other blocks, the faster SD clock (`sdtest` stays at the default divider), writes, 4-bit mode, and the card-detect pin.
+
+### Read speed (`sdrawspeed`, 2026-12-26)
+
+`lib/soc/tst/sdrawspeed.s` (tape `sdrawspeed.lda`) reads the first 256 KB of the card, 512 sectors one by one (CMD17), at each divider of the SD clock and prints the counters of `wb_timer`
+(`KHZ` = 86A0: the counters run at the 100 MHz of the SoC). It needs no file system, so it works on this card (`sdspeed.lda` looks for a JPEG on a FAT card and would not find it). The result:
+
+| divider | CLK (hex) | time | KB/s | ms/sector | bus cycles/sector |
+|---|---|---|---|---|---|
+| 2 | 04B8F25E | 792 ms | 323 | 1.55 | 29561 |
+| 3 | 04E2AA87 | 820 ms | 312 | 1.60 | 30583 |
+| 4 | 056F2D6B | 912 ms | 281 | 1.78 | 34021 |
+| 6 | 066E8B1B | 1079 ms | 237 | 2.11 | 40270 |
+| 8 | 076B330C | 1245 ms | 206 | 2.43 | 46453 |
+| 12 | 0977C04E | 1588 ms | 161 | 3.10 | 59289 |
+| 16 | 0B922728 | 1941 ms | 132 | 3.79 | 72464 |
+
+The time per sector is about 1.2 ms plus 0.16 ms per divider step; the second part is the transfer (twice as fast per step as on the DE0, which has half the clock). The fixed 1.2 ms is
+probably the access time of this card for one single-block read (the CPU polls at full speed while it waits); it is not measured separately. The DE0 card had almost none of it (0.61 ms per sector at
+divider 2), so on the QA7 the speed is limited by the card's latency, not by the SD clock; multi-block reads (CMD18) would remove most of it.

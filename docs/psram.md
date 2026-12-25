@@ -175,7 +175,21 @@ t11 `89565 C1ECC EDB37 AEDBC D2A62 3A7E2` (hex). Bus cycles: the lsi, am4, f11 a
   CPUs'. Their order for a sequential read: vm2 (3.6 MB/s), lsi, am4, vm3, f11, vm1, t11 (1.95 MB/s, the slowest, 4.9 times the register-move cost of the vm2).
 - **The t11 makes two bus cycles for every write** (0x1441D bus cycles in W and 0x1459D in V against 0xE41D and 0xE59D in R and H: 24576 more): it reads the word before it writes it. No other CPU does.
 - **Write hits cost more than read hits on the lsi, am4, f11, t11 and vm1** (by 2 to 12 clocks per word); the vm2 and vm3 make a write hit cheaper than a read hit.
-- The PI program and the memory test of the other CPUs from the PSRAM were not run, only this benchmark; the link test (`board_link_test.py`) was not run on these four.
+- The PI program and the link test are in the next section; the memory test (`MWVOK`) was not run on these four.
+
+### PI program and link test on the lsi, am4, f11 and t11
+
+Targets `<cpu>_psram_<MHz>` (the PI program of the CPU; the t11 its test program; f11 with the 2 MB RAM window of the 20K, the others 64 KB), `boards/nano9k/board_test.sh link` (`board_link_test.py --chunk 32`, the t11 with `--program t11`): echo of 20000 random bytes, warm and power reset
+over the link, the banner, the PI digits (the t11: its echo test):
+
+| target | Fmax in the report | link test |
+|---|---|---|
+| `lsi_psram_22_5` / `_31_5` | 36.3 / 37.3 MHz | 9/9 (22.5: the first run failed on every check, even the echo of the multiplexer, with a link that had synchronised; the repeat passed) |
+| `am4_psram_22_5` / `_31_5` | 33.4 / 32.8 MHz | 9/9, 9/9 |
+| `f11_psram_22_5` / `_31_5` | 37.2 / 36.9 MHz | 9/9, 9/9 |
+| `t11_psram_22_5` / `_31_5` | 31.7 / 29.0 MHz | 9/9, 9/9 (the 31.5 MHz build is below the clock in the report and runs) |
+
+Runs on the board for the PI program: **vm1, vm2, lsi, am4, f11, t11**; the vm3 ran only the benchmark.
 
 ### FPGA resources (GW1NR-9C: 8640 LUT4, 6480 registers, 4320 CLS, 26 BSRAM, 2 PLL)
 

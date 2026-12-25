@@ -255,3 +255,16 @@ With `PAIR 0`, `RD_OFF 7` the phases 112.5 (`0101`), 135 (`0110`) and 157.5 degr
 So the settings for 40.5 MHz are **`PAIR 0`, `RD_OFF 7`, `PSDA "0110"`** (`PSRAM_HIGH` in `gen_targets.py`; the 22.5 .. 36 MHz targets keep `PAIR 1`, 90 degrees). `psram_test_40_5` (with the ID0 gate) calibrates, its suite is **ALL OK** (spot checks, 1M words
 sequential 9.3 / 9.5 MB/s, strides, top of the memory, 0 errors), **`vm1_psram_40_5` passes the link test 9/9**; `vm1_psram_31_5` and `vm1_psram_36`, rebuilt with the new macros, still pass it (no regression).
 The 36 MHz limit given above was only the limit of what was tried; the clock above 40.5 MHz was not tried (the Fmax of the vm1 builds is 40..43.5 MHz). Other CPUs at 40.5 MHz were not run (their Fmax is 25..37 MHz).
+
+### lsi, am4 and f11 at 36 and 40.5 MHz
+
+Targets `<cpu>_psram_36` and `_40_5` (PI program, the 2 MB window of the f11 as before; 40.5 MHz with the capture of the section above: `PAIR 0`, CK 135 degrees, 36 MHz as the lower clocks). Link test (`board_link_test.py --chunk 32`):
+
+| target | Fmax in the report | clock | link test |
+|---|---|---|---|
+| `lsi_psram_36` / `_40_5` | 36.1 / 37.0 MHz | 36 / 40.5 MHz | 9/9, 9/9 |
+| `am4_psram_36` / `_40_5` | 36.0 / 32.7 MHz | 36 / 40.5 MHz | 9/9 (the first run failed on every check including the multiplexer echo, as `lsi_psram_22_5` once did; the repeat passed), 9/9 |
+| `f11_psram_36` / `_40_5` | 37.2 / 38.5 MHz | 36 / 40.5 MHz | 9/9, 9/9 |
+
+All three run **above the Fmax of their timing report** at 40.5 MHz (lsi 37.0, am4 32.7, f11 38.5), as the vm2, vm3 and t11 do at 31.5 MHz: the report is not a margin. The limit of these CPUs on the 9K was **not found**, the highest clock tried is 40.5 MHz; the PSRAM
+capture was swept only at 40.5 MHz, so a higher clock needs a new sweep (`PSRAM_HIGH` in `gen_targets.py`). The benchmark and the memory test were not repeated at these clocks.

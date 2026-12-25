@@ -104,6 +104,12 @@ PSRAM_SOC = [
     ('am4_psram_dbg_31_5', 'am4', 'image_dbg_demo_vm3', 15, 8192, 'the debug module wb_dbg on channel 4 and its demo program (fit check)', 31.5),
     ('f11_psram_dbg_31_5', 'f11', 'image_dbg_demo_vm3', 15, 8192, 'the debug module wb_dbg on channel 4 and its demo program (fit check)', 31.5),
     ('t11_psram_dbg_31_5', 't11', 'image_dbg_demo_t11', 15, 8192, 'the debug module wb_dbg on channel 4 and its demo program (fit check)', 31.5),
+    ('lsi_psram_36', 'lsi', 'image_lsi', 15, 8192, 'the test program (PI)', 36),
+    ('lsi_psram_40_5', 'lsi', 'image_lsi', 15, 8192, 'the test program (PI)', 40.5),
+    ('am4_psram_36', 'am4', 'image_am4', 15, 8192, 'the test program (PI)', 36),
+    ('am4_psram_40_5', 'am4', 'image_am4', 15, 8192, 'the test program (PI)', 40.5),
+    ('f11_psram_36', 'f11', 'image_f11', 20, 8192, 'the test program (PI), a 2 MB RAM window', 36),
+    ('f11_psram_40_5', 'f11', 'image_f11', 20, 8192, 'the test program (PI), a 2 MB RAM window', 40.5),
     ('vm1_psram_mem_31_5', 'vm1', 'image_vm1_memtest', 15, 8192, 'the memory test (a pattern over 8 KB .. 56 KB)', 31.5),
 ]
 

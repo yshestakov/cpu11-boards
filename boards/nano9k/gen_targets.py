@@ -71,6 +71,14 @@ PSRAM_SOC = [
     ('f11_psram_bench_31_5', 'f11', 'image_vm2_psrambench', 15, 8192, 'the speed of the RAM measured with wb_timer (tst/vm1_psrambench.s)', 31.5),
     ('t11_psram_bench_22_5', 't11', 'image_vm1_psrambench', 15, 8192, 'the speed of the RAM measured with wb_timer (tst/vm1_psrambench.s)', 22.5),
     ('t11_psram_bench_31_5', 't11', 'image_vm1_psrambench', 15, 8192, 'the speed of the RAM measured with wb_timer (tst/vm1_psrambench.s)', 31.5),
+    ('lsi_psram_22_5', 'lsi', 'image_lsi', 15, 8192, 'the test program (PI)', 22.5),
+    ('lsi_psram_31_5', 'lsi', 'image_lsi', 15, 8192, 'the test program (PI)', 31.5),
+    ('am4_psram_22_5', 'am4', 'image_am4', 15, 8192, 'the test program (PI)', 22.5),
+    ('am4_psram_31_5', 'am4', 'image_am4', 15, 8192, 'the test program (PI)', 31.5),
+    ('f11_psram_22_5', 'f11', 'image_f11', 20, 8192, 'the test program (PI), a 2 MB RAM window', 22.5),
+    ('f11_psram_31_5', 'f11', 'image_f11', 20, 8192, 'the test program (PI), a 2 MB RAM window', 31.5),
+    ('t11_psram_22_5', 't11', 'image_t11', 15, 8192, 'the test program', 22.5),
+    ('t11_psram_31_5', 't11', 'image_t11', 15, 8192, 'the test program', 31.5),
     ('vm1_psram_mem_31_5', 'vm1', 'image_vm1_memtest', 15, 8192, 'the memory test (a pattern over 8 KB .. 56 KB)', 31.5),
 ]
 

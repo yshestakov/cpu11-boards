@@ -387,7 +387,7 @@ What this does **not** show: reads of other blocks, the faster SD clock (`sdtest
 
 The time per sector is about 1.2 ms plus 0.16 ms per divider step; the second part is the transfer (twice as fast per step as on the DE0, which has half the clock). The fixed 1.2 ms is
 probably the access time of this card for one single-block read (the CPU polls at full speed while it waits); it is not measured separately. The DE0 card had almost none of it (0.61 ms per sector at
-divider 2), so on the QA7 the speed is limited by the card's latency, not by the SD clock; multi-block reads (CMD18) would remove most of it.
+divider 2), so on the QA7 the speed is limited by the card's latency, not by the SD clock; multi-block reads (CMD18) remove most of it, see "Multi-block read" below.
 
 ### 4-bit SD mode (`vm2_ddr3_sd4`, `sd4speed`, 2026-12-26)
 
@@ -410,6 +410,35 @@ the first 256 KB, one sector at a time (CMD17), at each divider of the SD clock,
 | 16 | 1948 | 131 | 1065 | 240 | 3.80 | 2.08 |
 
 The transfer itself is 3.8 times faster (0.16 ms per divider step with one line, 0.042 with four); the 1.2 ms per block that does not depend on the line count is the access time of this card for a single-block
-read (see the speed section above), so 4 bits gain about 4 % at divider 2 and 1.8 times at divider 16. The speed is limited by that latency; multi-block reads (CMD18) would be the next step.
+read (see the speed section above), so 4 bits gain about 4 % at divider 2 and 1.8 times at divider 16. The speed is limited by that latency; multi-block reads (CMD18) remove it, see "Multi-block read" below.
 What this does **not** show: writes on four lines on the real card (only the model), the pull-ups of DAT1 .. DAT3 on the board beyond the weak FPGA pull-ups (the reads were error free at all dividers), and
 the SD clock on the pins.
+
+### Multi-block read (CMD18, `sdmulti`, 2026-12-26)
+
+`readmulti` in `lib/soc/tst/sdlib.s` reads `mcnt` sectors with one CMD18 and a CMD12, the way `emmcdrv.c` of the controller does it:
+
+1. The PHY register needs the clock-shutdown bit (SDIOCK_SHUTDN, bit 15, `shdn` in `sdlib.s`), so that the card clock stops between the blocks while the CPU copies a block out and asks for the next.
+2. CMD18 (`CMD | R1 | MEM`, plus 18) puts block 0 into FIFOA. When the controller is idle again the **next block is requested** by a command word with MEM and the FIFO bit (bit 12, 010000) and no CMD bit: block 1 goes into FIFOB, block 2 into FIFOA, and so on (a data request is refused while a block is still arriving).
+3. The block that has arrived is copied out of its FIFO while the next one comes in. Before the last block is copied the **CMD12** (`CMD | R1B | ERR`, plus 12) goes out.
+4. The FIFO read pointer is shared by the two FIFOs and every command resets it to 0, so each block is read from word 0.
+
+`sdmulti.lda` (QA7, `vm2_ddr3_sd4`, the 2 GB card) first reads the first 32 sectors one by one (CMD17) and with one `readmulti` and compares them word by word, then reads 3 sectors from 5 and 1 sector from 7:
+**0 different words in every sector, in 1-bit and in 4-bit mode.** Then it reads 256 KB in `readmulti` calls of 32 sectors at each divider of the SD clock (`wb_timer`, 100 MHz), against the single-sector reads (CMD17) above:
+
+| divider | 1 bit: ms | KB/s | faster than CMD17 | 4 bits: ms | KB/s | faster than CMD17 |
+|---|---|---|---|---|---|---|
+| 2 | 139 | 1845 | 5.7x | 138 | 1853 | 5.5x |
+| 3 | 170 | 1502 | 4.9x | 139 | 1846 | 5.6x |
+| 4 | 256 | 1001 | 3.6x | 139 | 1836 | 5.7x |
+| 6 | 425 | 602 | 2.6x | 174 | 1474 | 4.9x |
+| 8 | 595 | 430 | 2.1x | 217 | 1179 | 4.1x |
+| 12 | 935 | 274 | 1.7x | 305 | 840 | 3.2x |
+| 16 | 1274 | 201 | 1.5x | 392 | 653 | 2.7x |
+
+The 1.2 ms per block of the single reads was the card's latency for each CMD17; one CMD18 pays it once. With four lines the divider 2 .. 4 rows stay at 139 ms (1.85 MB/s): the limit is then the PDP-11, which copies a block out
+through the 16-bit bridge in about 0.27 ms, not the card. Not tried: multi-block writes (CMD25), the DMA of the controller, chunks other than 32 sectors, the DE0.
+
+**Traps met while testing** (all in the test programs, none in the controller): `readsec` and `cmd` return the status in `r4:r5`, so a pointer kept in `r4` is destroyed after the first read; `put16` clobbers `r3`; a sector is 01000 (512) bytes, not 0750;
+and a testbench that reads FIFOB right after reading FIFOA without a command in between reads it from word 128 (the shared pointer), which looks like missing data.
+

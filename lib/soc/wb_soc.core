@@ -18,6 +18,7 @@ filesets:
       - yshestakov:wb:wb_rst
       - yshestakov:wb:wb_mem
       - yshestakov:wb:wb_gpio
+      - yshestakov:wb:wb_timer
       - yshestakov:wb:wb_pc11r
       - yshestakov:wb:wb_bootrom
       - yshestakov:wb:wb_panel

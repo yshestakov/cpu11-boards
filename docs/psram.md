@@ -67,7 +67,10 @@ With the vm2 (`boards/nano9k` targets `vm2_psram_<MHz>` and `vm2_psram_mem_<MHz>
 | `vm2_psram_22_5` | 22.5 MHz | 26.2 MHz | `board_link_test.py --chunk 32` 9/9 |
 | `vm2_psram_27` | 27 MHz | 27.2 MHz | link test 9/9 |
 | `vm2_psram_mem_22_5`, `vm2_psram_mem_27` | 22.5, 27 MHz | 29.3, 28.3 MHz | the memory test prints `MWVOK` (27 MHz: 6 runs of 6 after 5 warm and one power reset; 22.5 MHz one run) |
-| `vm2_psram_31_5`, `vm2_psram_mem_31_5` | 31.5 MHz | 24.1 / 23.1 MHz | built, below the clock, **not run** |
+| `vm2_psram_31_5`, `vm2_psram_mem_31_5` | 31.5 MHz | 28.6 / 23.1 MHz | **the timing report is below the clock, but both run**: link test 9/9, `MWVOK` 9 of 9 (8 warm resets and a power reset). The report is pessimistic for this build; not a margin to rely on |
+| `vm1_psram_22_5`, `vm1_psram_27`, `vm1_psram_31_5`, `vm1_psram_36` | 22.5 .. 36 MHz | 42.2, 43.1, 42.5, 39.7 MHz | link test 9/9 (31.5: the first try died on the bridge, the second passed) |
+| `vm1_psram_mem_22_5`, `vm1_psram_mem_31_5` | 22.5, 31.5 MHz | 41.6, 41.0 MHz | `MWVOK` (one run each) |
+| `vm1_psram_40_5` | 40.5 MHz | 43.2 MHz | **fails**: the echo works, but after a warm reset the CPU prints nothing; the PSRAM at 40.5 MHz was not investigated (CK phase, `RD_OFF` are fixed for ~30 MHz; the bring-up target was measured only at 31.5) |
 
 The panel (`cpu11_panel.py info`): `memory PSRAM 4 MB, window 64 KB, clock 27 MHz`, `cache 2 KB, 128 lines of 16 bytes, BL 8` (memory type 4 of the memory record, [panel.md](panel.md)).
 

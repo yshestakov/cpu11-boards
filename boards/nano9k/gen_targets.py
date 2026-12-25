@@ -22,6 +22,7 @@ RATIO = {18: (3, 2), 30: (9, 10), 22.5: (6, 5), 27: (1, 1), 31.5: (6, 7), 36: (3
 
 # per CPU: panel CPU ID, flags of the plain target, extra macros of the top
 CPU = {
+    'vm1': (1, 'cpu_vm1: true, image_vm1: true', {'BTN_HIGH': 0, 'CPU_REGS': 1}),
     'vm2': (2, 'cpu_vm2: true, image_vm2: true', {'BTN_HIGH': 0}),
 }
 DBGIMG = {'vm2': 'image_dbg_demo_vm2'}
@@ -44,6 +45,13 @@ PSRAM_SOC = [
     ('vm2_psram_27',       'vm2', 'image_vm2',         15, 8192, 'the test program (PI)', 27),
     ('vm2_psram_mem_31_5', 'vm2', 'image_vm2_memtest', 15, 8192, 'the memory test (a pattern over 8 KB .. 56 KB)', 31.5),
     ('vm2_psram_31_5',     'vm2', 'image_vm2',         15, 8192, 'the test program (PI)', 31.5),
+    ('vm1_psram_22_5',     'vm1', 'image_vm1',         15, 8192, 'the test program (PI)', 22.5),
+    ('vm1_psram_27',       'vm1', 'image_vm1',         15, 8192, 'the test program (PI)', 27),
+    ('vm1_psram_mem_22_5', 'vm1', 'image_vm1_memtest', 15, 8192, 'the memory test (a pattern over 8 KB .. 56 KB)', 22.5),
+    ('vm1_psram_31_5',     'vm1', 'image_vm1',         15, 8192, 'the test program (PI)', 31.5),
+    ('vm1_psram_36',       'vm1', 'image_vm1',         15, 8192, 'the test program (PI)', 36),
+    ('vm1_psram_40_5',     'vm1', 'image_vm1',         15, 8192, 'the test program (PI)', 40.5),
+    ('vm1_psram_mem_31_5', 'vm1', 'image_vm1_memtest', 15, 8192, 'the memory test (a pattern over 8 KB .. 56 KB)', 31.5),
 ]
 
 

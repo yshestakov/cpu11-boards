@@ -118,7 +118,7 @@ wire  [3:0] sd_wsel  = {hi_sel, lo_sel};
 wire        sdclk_unused;
 wire [31:0] dbg_unused;
 wire        dma_cyc_unused, dma_stb_unused, dma_we_unused, sdm_valid_unused, sdm_last_unused, sds_ready_unused;
-wire [47:0] dma_addr_unused;
+wire [44:0] dma_addr_unused;
 wire [63:0] dma_data_unused;
 wire  [7:0] dma_sel_unused;
 wire [31:0] sdm_data_unused;

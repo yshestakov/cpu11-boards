@@ -74,11 +74,13 @@ task wait_idle(output [31:0] st);
 integer k;
 begin
    st = SDIO_BUSY;
-   for (k = 0; k < 200000 && (st & SDIO_BUSY) != 0; k = k + 1) rd32(R_CMD, st);
+   for (k = 0; k < 4000 && (st & SDIO_BUSY) != 0; k = k + 1) begin repeat (100) @(posedge clk); rd32(R_CMD, st); end
    if ((st & SDIO_BUSY) != 0) begin $display("FAIL: timeout, CMD = %h", st); errors = errors + 1; end
 end
 endtask
 
+// The ERR bit (15) in a command word also clears a latched error: the controller refuses commands while one is pending (the R3 reply of ACMD41 has no CRC and
+// always latches one), so every command carries it, as in sw/emmcdrv.c.
 // send a command, wait, return the card's reply (ARG) and the command word
 task command(input [31:0] c, input [31:0] arg, output [31:0] st, output [31:0] rsp);
 begin
@@ -120,8 +122,8 @@ initial begin
    if (st & SDIO_ERR || rsp[11:0] !== 12'h1AA) begin $display("FAIL: CMD8"); errors = errors + 1; end
    rsp = 0;
    for (tries = 0; tries < 20 && !rsp[31]; tries = tries + 1) begin       // ACMD41 until the card is ready
-      command((CMD | R1) + 55, 0, st, rsp);
-      command((CMD | R1) + 41, 32'h00FF_8000, st, rsp);
+      command((CMD | R1 | SDIO_ERR) + 55, 0, st, rsp);
+      command((CMD | R1 | SDIO_ERR) + 41, 32'h00FF_8000, st, rsp);
    end
    $display("ACMD41: cmd %h OCR %h after %0d tries", st, rsp, tries);
    if (!rsp[31]) begin $display("FAIL: the card did not become ready"); errors = errors + 1; end
@@ -132,7 +134,7 @@ initial begin
    command((CMD | R1 | SDIO_ERR) + 3, 0, st, rsp);                       // CMD3
    rca = {16'h0, rsp[31:16]};
    $display("CMD3: RCA = %h", rca);
-   command((CMD | R1B) + 7, rca << 16, st, rsp);                          // CMD7
+   command((CMD | R1B | SDIO_ERR) + 7, rca << 16, st, rsp);                          // CMD7
    if (st & SDIO_ERR) begin $display("FAIL: CMD7 %h", st); errors = errors + 1; end
 
    // write a block

@@ -8,6 +8,7 @@
 / setphy   r0 = the divider of the SD clock (the clock is about the system clock / (2 * r0), at least 2), push-pull CMD and DAT, blocks of 512 bytes
 / set4     ACMD6 and the width field of the PHY register: the bus is 4 bits wide (wb_sdio with NUMIO = 4, the QA7 target vm2_ddr3_sd4); stops with "FAIL" on an error
 / sdinit   CMD0, CMD8, ACMD41 .. CMD7: the card is selected; prints the CID, the RCA and the OCR; stops with "FAIL" on an error
+/ readmulti  mcnt sectors from lbal:lbah to r0 with CMD18 (two FIFOs alternate, the clock must stop between the blocks: shdn = 0100000 before setphy), CMD12 at the end; C is set on an error
 / readsec  the sector lbal:lbah (a 32 bit number) into the 512 bytes at r0, in the order of the card (byte 0 is the low byte of the first word); C is set on an error
 / cmd, dbg, fail, puts, crlf, put16, put8, putc, putdec
 
@@ -38,6 +39,7 @@ sdvec:  mov     $4, r1
 setphy: mov     r0, curn
         bis     $030000, r0             / push-pull CMD and DAT
         bis     wdt, r0                 / the bus width: 0 - 1 bit, 02000 - 4 bits (set4)
+        bis     shdn, r0                / the clock stops between the blocks: 0100000 for readmulti, else 0
         mov     r0, *$PHYR
         mov     $04400, *$PHYR+2        / 512 byte blocks (0x0900)
         rts     pc
@@ -175,6 +177,91 @@ readsec:mov     r0, dst
         clc
         rts     pc
 4:      sec
+        rts     pc
+
+/ wbusy: waits while the controller is busy; r4:r5 = the status of CMD (low, high), ERR is set in r4 after a timeout; clobbers r0, r3
+wbusy:  mov     $040, r3
+0:      clr     r0
+1:      mov     *$CMDR, r4              / low half first
+        mov     *$CMDR+2, r5
+        bit     $BUSYL, r4
+        bne     2f
+        bit     $BUSYH, r5
+        beq     3f
+2:      dec     r0
+        bne     1b
+        dec     r3
+        bne     0b
+        inc     tmo
+        bis     $ERR, r4
+3:      rts     pc
+
+/ readmulti: r0 = the destination, lbal:lbah = the first sector, mcnt = the number of sectors (1 or more) as one CMD18 read: block s is in FIFOA (s even) or FIFOB (s odd); the next block is requested
+/ (a command without CMD, MEM and the FIFO of the block after) before the one that has arrived is copied out, the CMD12 goes out before the last block is copied. The clock must stop between the blocks:
+/ the PHY register needs shdn (SDIOCK_SHUTDN, bit 15) when it is written by setphy. C is set on an error.
+readmulti:
+        mov     r0, dst
+        mov     lbal, r1
+        mov     lbah, r2
+        bit     $040000, ocrh           / a block addressed card
+        bne     2f
+        mov     $011, r3
+1:      asl     r1
+        rol     r2
+        dec     r3
+        bne     1b
+2:      mov     r1, *$ARGR
+        mov     r2, *$ARGR+2
+        mov     $0122, stage
+        mov     $ERR+CMDB+R1+MEMB+022, r0       / CMD18
+        mov     r0, *$CMDR
+        clr     *$CMDR+2
+        clr     ms
+mloop:  jsr     pc, wbusy               / the block ms has arrived
+        bit     $ERR, r4
+        bne     merr
+        bit     $0100, r5               / RXERR
+        bne     merr
+        mov     ms, r0
+        inc     r0
+        cmp     r0, mcnt
+        bhis    mlast
+        mov     $MEMB, r0               / the next block into the other FIFO: FIFOB after an even block
+        bit     $1, ms
+        bne     3f
+        bis     $010000, r0
+3:      mov     r0, *$CMDR
+        clr     *$CMDR+2
+        br      mcopy
+mlast:  clr     *$ARGR                  / CMD12
+        clr     *$ARGR+2
+        mov     $ERR+CMDB+R1B+014, r0
+        mov     r0, *$CMDR
+        clr     *$CMDR+2
+mcopy:  mov     $FIFOA, r1              / the FIFO of this block
+        bit     $1, ms
+        beq     4f
+        mov     $FIFOA+4, r1
+4:      mov     dst, r3
+        mov     $0200, r5
+5:      mov     (r1), r4                / low half first (the register of the FIFO, read twice: low, high)
+        mov     2(r1), r0
+        swab    r0
+        swab    r4
+        mov     r0, (r3)+
+        mov     r4, (r3)+
+        dec     r5
+        bne     5b
+        mov     r3, dst
+        inc     ms
+        cmp     ms, mcnt
+        blo     mloop
+        jsr     pc, wbusy               / the CMD12 is done
+        bit     $ERR, r4
+        bne     merr
+        clc
+        rts     pc
+merr:   sec
         rts     pc
 
 / cmd: r0 = command word, r1:r2 = argument (low, high); returns r4:r5 = status of CMD (low, high), r1:r2 = the reply (ARG). Clobbers r0, r3.
@@ -360,6 +447,9 @@ rca:    .word   0
 tmo:    .word   0
 curn:   .word   0
 wdt:    .word   0
+shdn:   .word   0
+ms:     .word   0
+mcnt:   .word   0
 lbal:   .word   0
 lbah:   .word   0
 dst:    .word   0

@@ -23,6 +23,9 @@
 // SW1 of the CORE board is PROG_B: it erases the FPGA configuration, do not use it.
 //______________________________________________________________________________
 //
+`ifndef QA7_TIMER
+`define QA7_TIMER 0                 // 1 - the counters wb_timer (clock and bus cycles) at 17777500
+`endif
 `ifndef QA7_READER
 `define QA7_READER 0
 `endif
@@ -113,9 +116,15 @@ module qa7_top
 (
    input          qa7_clock_50,     // clock input 50 MHz
                                     //
+`ifndef QA7_SDIO                    // with the microSD slot: K5 (SW2) is the SD_CMD pin, the button is not available (the daughter board has the same reset in SW1)
    input          qa7_reset_n,      // push reset button, core board SW2
+`endif
    input    [4:0] qa7_button,       // push button [4:0], daughter board
+`ifdef QA7_SDIO                     // E6 (the LED 0 of the core board) is the SD_CLK pin
+   output   [5:1] qa7_led,          // led outputs: [5:1] - daughter board
+`else
    output   [5:0] qa7_led,          // led outputs: 0 - core board, [5:1] - daughter board
+`endif
    output   [7:0] qa7_hex,          // seven segment digit mask
    output   [2:0] qa7_hsel,         // seven segment digit select
                                     //
@@ -123,6 +132,14 @@ module qa7_top
    input          qa7_uart_rxd,     // UART receiver
                                     //
    inout   [1:0]  qa7_gpio1         // GPIO Connection 1
+`ifdef QA7_SDIO
+   ,                                // the microSD slot of the daughter board (1-bit SD mode, docs/sdcard.md, docs/board-qa7.md)
+   output         qa7_sd_clk,
+   inout          qa7_sd_cmd,
+   inout          qa7_sd_dat0,
+   input          qa7_sd_dat2,      // DAT2 and DAT3 are only inputs, nothing drives them (DAT3 low at CMD0 would select the SPI mode); DAT1 is not wired
+   input          qa7_sd_dat3
+`endif
 `ifdef QA7_DDR3
    ,
    inout  [15:0]  ddr3_dq,
@@ -163,6 +180,9 @@ wire  [7:0] tty_dat;             //
 wire        uart_rts;            //
 // Keys of the panel, 1 = pressed: 0..4 SW1..SW5 of the daughter board, 5 SW2 of the core board. The effective
 // keys (physical OR the virtual presses of the host) are the reset buttons: SW1 and SW2, active low for wb_rst.
+`ifdef QA7_SDIO
+wire        qa7_reset_n = 1'b1;   // no SW2 (see the ports)
+`endif
 wire  [5:0] panel_keys_i = ~{qa7_reset_n, qa7_button};
 wire  [5:0] panel_keys_o;
 `ifdef QA7_NO_SW2
@@ -234,6 +254,13 @@ assign mem_ready = 1'b1;
 // The link divisor is SYSCLK / QA7_LINK_BAUD rounded down; QA7_LINK_BAUD is chosen so that
 // it is (almost) exact: 95 MHz / 922000 = 103.04, floor 103, the real rate is 922330 baud, 0.08 % from 921600.
 //
+`ifdef QA7_SDIO
+wire [21:0] x_adr;
+wire [15:0] x_dat_w, x_dat_r;
+wire        x_cyc, x_stb, x_we, x_ack;
+wire  [1:0] x_sel;
+`endif
+
 wb_soc #(
    .OSCCLK(SYSCLK),
    .SYSCLK(SYSCLK),
@@ -251,6 +278,10 @@ wb_soc #(
    .MEM_EXT(`QA7_MEM_EXT),
    .MEM_GNT(`QA7_MEM_GNT),
    .BOOT_ROM(`QA7_BOOT_ROM),
+   .TIMER(`QA7_TIMER),
+`ifdef QA7_SDIO
+   .XSLV(1),
+`endif
    .MEM_TYPE(`QA7_MEM_TYPE),
    .MEM_KB_LOG2(`QA7_MEM_KB_LOG2),
    .MEM_10KHZ(`QA7_MEM_10KHZ),
@@ -324,9 +355,31 @@ wb_soc #(
    .seg_hex3(seg_hex3),
    .leds(leds),
 
+`ifdef QA7_SDIO
+   .mem_adr_o(mem_adr), .mem_dat_o(mem_dat_w), .mem_dat_i(mem_dat_r), .mem_cyc_o(mem_cyc),
+   .mem_stb_o(mem_stb), .mem_we_o(mem_we), .mem_sel_o(mem_sel), .mem_ack_i(mem_ack),
+
+   .x_adr_o(x_adr), .x_dat_o(x_dat_w), .x_dat_i(x_dat_r), .x_cyc_o(x_cyc), .x_stb_o(x_stb),
+   .x_we_o(x_we), .x_sel_o(x_sel), .x_ack_i(x_ack)
+`else
    .mem_adr_o(mem_adr), .mem_dat_o(mem_dat_w), .mem_dat_i(mem_dat_r), .mem_cyc_o(mem_cyc),
    .mem_stb_o(mem_stb), .mem_we_o(mem_we), .mem_sel_o(mem_sel), .mem_ack_i(mem_ack)
+`endif
 );
+
+`ifdef QA7_SDIO
+//______________________________________________________________________________
+//
+// The SD card: 16 registers of 4 bytes at 17777400 (the default of wb_soc XSLV)
+//
+wb_sdio #(.ADDR_W(22), .LGFIFO(10)) sdcard
+(
+   .wb_clk_i(sys_clk_p), .wb_rst_i(sys_rst),
+   .wb_adr_i(x_adr), .wb_dat_i(x_dat_w), .wb_dat_o(x_dat_r),
+   .wb_cyc_i(x_cyc), .wb_stb_i(x_stb), .wb_we_i(x_we), .wb_sel_i(x_sel), .wb_ack_o(x_ack),
+   .sd_clk_o(qa7_sd_clk), .sd_cmd_io(qa7_sd_cmd), .sd_dat0_io(qa7_sd_dat0), .irq_o()
+);
+`endif
 
 //______________________________________________________________________________
 //
@@ -352,7 +405,11 @@ begin
                hsel <= hsel - 3'b001;
 end
 
+`ifdef QA7_SDIO
+assign qa7_led = leds[5:1];
+`else
 assign qa7_led = leds[5:0];
+`endif
 
 // PMOD pins: the microsecond and millisecond strobes, for a scope
 assign qa7_gpio1[0] = ena_us;

@@ -8,12 +8,9 @@ set_property IOSTANDARD LVCMOS33 [get_ports qa7_clock_50]
 
 # SW1 is PROG_B
 # SW2 - bank35_K5
-set_property PACKAGE_PIN K5 [get_ports qa7_reset_n]
-set_property IOSTANDARD LVCMOS33 [get_ports qa7_reset_n]
+# (K5 = qa7_reset_n and E6 = qa7_led[0] are in qa7_core_io.xdc: the pins are SD_CMD and SD_CLK of the microSD slot, see qa7_sd.xdc)
 
 # led[0] is on the core board
-set_property PACKAGE_PIN E6 [get_ports {qa7_led[0]}]
-set_property IOSTANDARD LVCMOS33 [get_ports {qa7_led[0]}]
 
 # led[1-5] are on the dauther board
 set_property PACKAGE_PIN R6 [get_ports {qa7_led[1]}]
@@ -74,15 +71,7 @@ set_property PACKAGE_PIN N9 [get_ports {qa7_hex[5]}]
 set_property PACKAGE_PIN K12 [get_ports {qa7_hex[6]}]
 set_property PACKAGE_PIN P9 [get_ports {qa7_hex[7]}]
 
-# MicroSD
-#set_property IOSTANDARD LVCMOS33 [get_ports qa7_sd_clk]
-#set_property IOSTANDARD LVCMOS33 [get_ports qa7_sd_cs_n]
-#set_property IOSTANDARD LVCMOS33 [get_ports qa7_sd_miso]
-#set_property IOSTANDARD LVCMOS33 [get_ports qa7_sd_mosi]
-#set_property PACKAGE_PIN E6 [get_ports qa7_sd_clk]
-#set_property PACKAGE_PIN J5 [get_ports qa7_sd_cs_n]
-#set_property PACKAGE_PIN K5 [get_ports qa7_sd_mosi] // SD_datain
-#set_property PACKAGE_PIN B5 [get_ports qa7_sd_miso] // SD_dataout
+# MicroSD: the pins are in qa7_sd.xdc (macro QA7_SDIO)
 
 # PMOD 9x2 connector
 # 1 - 3.3V, 2 - GND, 3 - 3.3V+4k7 - M1, 4 - 3.3V+4k7 - M2

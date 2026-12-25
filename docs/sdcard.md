@@ -5,8 +5,8 @@ Status: **plan, nothing built or run yet.** Written on 2026-12-25 after reading 
 
 ## What the board gives
 
-From the Terasic DE0 manual (not yet checked against a board file, this repository has no SD pins): the socket is wired to `SD_CLK`,
-`SD_CMD`, `SD_DAT0`, `SD_DAT3` and `SD_WP_N`. `DAT1` and `DAT2` are not connected and there is no card-detect pin. So the
+From the DE0 User Manual v1.1, section 4.10 and Table 4.14 (the same pins are in `xen/de0/syn/de0.qsf`; `boards/de0/syn/de0_sd_pins.tcl`): the socket is wired to
+`SD_CLK` (PIN_Y21), `SD_CMD` (PIN_Y22), `SD_DAT0` (PIN_AA22), `SD_DAT3` (PIN_W21) and `SD_WP_N` (PIN_W20, active low). The manual says "SPI and 1-bit SD mode" and its own demonstration limits the card to 2 GB. `DAT1` and `DAT2` are not connected and there is no card-detect pin. So the
 only native mode is **1-bit SD** (3.3 V, up to 25 MHz). 4-bit SDIO is impossible on this board; the controller is
 configured with `NUMIO = 1`. `DAT3` is not used in SD mode (the card pulls it up): leave it an input.
 
@@ -54,7 +54,7 @@ Registers (word index in `sdwb.v`): 0 `CMD`, 1 `ARG`, 2 `FIFOA`, 3 `FIFOB`, 4 `P
    UART, 17777700..17777777 the CPU registers and the GPIO). Add a parameter `SDIO` to `wb_soc` (or a slave port like `mem_*` and place the bridge in the board
    top, which keeps `wb_soc` free of a GPL dependency).
 4. **Board.** `de0_top.v` with a macro `DE0_SDIO`: ports `de0_sd_clk`, `de0_sd_cmd` (inout), `de0_sd_dat0` (inout), `de0_sd_dat3` (input); pin
-   locations from the Terasic `.qsf` into `syn/` as a separate Tcl file included only with the macro (as `de0_sdram_pins.tcl`); weak pull-up on `CMD` and `DAT0` if
+   locations in `syn/de0_sd_pins.tcl` (done, included only with the macro, as `de0_sdram_pins.tcl`); weak pull-up on `CMD` and `DAT0` if
    the card needs it. New targets `<cpu>_sdram_sd` next to `<cpu>_sdram_rom`.
 5. **Simulation first.** The bench of the repository (`bench/verilog`, a card model `mdl_sdio`) with the Wishbone bridge in front, run with Icarus
    (the repository has Verilator and Icarus flags). Check Quartus 13 on `sdio.v`: 25 kLoC with `generate`, `{{{` folds and a few constructs

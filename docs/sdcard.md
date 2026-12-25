@@ -222,3 +222,20 @@ Beyond the divider 4 the time per sector grows by 0.35 .. 0.37 ms for each step 
 **The line clock** (`tickt.s`, a test of it): vector 0100 with the key SW0 on (`LED0` shows it), the program has to lower the priority of the CPU (an `RTI` with PSW 0, the loader leaves 7). It is 50 Hz and was counted
 without loss while the CPU was busy with the bridge (a 32 bit read of `wb_sdio` in every step of a loop). A word of caution of this assembler (the second one): `/` starts a comment, there is no division in an expression (`$NSEC/0200` is
 `$NSEC`), and a 32-bit constant does not fit a 16-bit immediate: the first version of the speed test read one sector instead of 512 and printed `T 0000`.
+
+### Speed with the hardware counter (`wb_timer`, `sdspeed.s`, 2026-12-25, run on the DE0)
+
+`wb_timer` (17777500, 16 bytes; `DE0_TIMER`, the parameter `TIMER` of `wb_soc`) counts the clocks (20 ns at 50 MHz) and the bus cycles of the CPU as two 32 bit counters; reading the low word latches the high word, a write to
+`CLK_L` clears both, `KHZ` (010) reads 50000 (C350). `sdspeed.lda` reads the first 256 KB of `/DCIM/100_PANA/P1000001.JPG` at each divider (the bitstream `vm2_sdram_sd_fast` with the timer; 7,858 LEs, setup slack +2.79 ns):
+
+| divider | CLK (hex) | time | KB/s | ms/sector | bus cycles/sector |
+|---|---|---|---|---|---|
+| 2 | 00EE22D7 | 312.1 ms | 820 | 0.61 | 6402 |
+| 3 | 01335517 | 402.8 ms | 636 | 0.79 | 8259 |
+| 4 | 01C2A348 | 590.7 ms | 433 | 1.15 | 12106 |
+| 6 | 02D6C808 | 952.6 ms | 269 | 1.86 | 19517 |
+| 8 | 03F048C1 | 1321.6 ms | 194 | 2.58 | 27072 |
+| 12 | 061E28D3 | 2052.8 ms | 125 | 4.01 | 42045 |
+| 16 | 084C295A | 2784.2 ms | 92 | 5.44 | 57021 |
+
+The line-clock numbers (15, 20, 29, ... 139 ticks) agree to within a tick. The bus cycles per sector grow with the divider because the CPU polls the controller while the card transfers.

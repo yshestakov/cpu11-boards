@@ -67,6 +67,34 @@ filesets:
     files:
       - syn/nano9k_vm2_psram_31_5.v: {file_type: verilogSource}
 
+  defs_vm1_psram_22_5:
+    files:
+      - syn/nano9k_vm1_psram_22_5.v: {file_type: verilogSource}
+
+  defs_vm1_psram_27:
+    files:
+      - syn/nano9k_vm1_psram_27.v: {file_type: verilogSource}
+
+  defs_vm1_psram_mem_22_5:
+    files:
+      - syn/nano9k_vm1_psram_mem_22_5.v: {file_type: verilogSource}
+
+  defs_vm1_psram_31_5:
+    files:
+      - syn/nano9k_vm1_psram_31_5.v: {file_type: verilogSource}
+
+  defs_vm1_psram_36:
+    files:
+      - syn/nano9k_vm1_psram_36.v: {file_type: verilogSource}
+
+  defs_vm1_psram_40_5:
+    files:
+      - syn/nano9k_vm1_psram_40_5.v: {file_type: verilogSource}
+
+  defs_vm1_psram_mem_31_5:
+    files:
+      - syn/nano9k_vm1_psram_mem_31_5.v: {file_type: verilogSource}
+
   # psram_soc filesets end
 
   # ladder filesets begin
@@ -169,6 +197,48 @@ targets:
     description: VM2 SoC at 31.5 MHz with the RAM in the embedded PSRAM, the test program (PI)
     filesets: [defs_vm2_psram_31_5, rtl, psram_soc, constraints]
     flags: {cpu_vm2: true, image_vm2: true}
+
+  vm1_psram_22_5:
+    <<: *default
+    description: VM1 SoC at 22.5 MHz with the RAM in the embedded PSRAM, the test program (PI)
+    filesets: [defs_vm1_psram_22_5, rtl, psram_soc, constraints]
+    flags: {cpu_vm1: true, image_vm1: true}
+
+  vm1_psram_27:
+    <<: *default
+    description: VM1 SoC at 27 MHz with the RAM in the embedded PSRAM, the test program (PI)
+    filesets: [defs_vm1_psram_27, rtl, psram_soc, constraints]
+    flags: {cpu_vm1: true, image_vm1: true}
+
+  vm1_psram_mem_22_5:
+    <<: *default
+    description: VM1 SoC at 22.5 MHz with the RAM in the embedded PSRAM, the memory test (a pattern over 8 KB .. 56 KB)
+    filesets: [defs_vm1_psram_mem_22_5, rtl, psram_soc, constraints]
+    flags: {cpu_vm1: true, image_vm1_memtest: true}
+
+  vm1_psram_31_5:
+    <<: *default
+    description: VM1 SoC at 31.5 MHz with the RAM in the embedded PSRAM, the test program (PI)
+    filesets: [defs_vm1_psram_31_5, rtl, psram_soc, constraints]
+    flags: {cpu_vm1: true, image_vm1: true}
+
+  vm1_psram_36:
+    <<: *default
+    description: VM1 SoC at 36 MHz with the RAM in the embedded PSRAM, the test program (PI)
+    filesets: [defs_vm1_psram_36, rtl, psram_soc, constraints]
+    flags: {cpu_vm1: true, image_vm1: true}
+
+  vm1_psram_40_5:
+    <<: *default
+    description: VM1 SoC at 40.5 MHz with the RAM in the embedded PSRAM, the test program (PI)
+    filesets: [defs_vm1_psram_40_5, rtl, psram_soc, constraints]
+    flags: {cpu_vm1: true, image_vm1: true}
+
+  vm1_psram_mem_31_5:
+    <<: *default
+    description: VM1 SoC at 31.5 MHz with the RAM in the embedded PSRAM, the memory test (a pattern over 8 KB .. 56 KB)
+    filesets: [defs_vm1_psram_mem_31_5, rtl, psram_soc, constraints]
+    flags: {cpu_vm1: true, image_vm1_memtest: true}
 
   # psram_soc targets end
 

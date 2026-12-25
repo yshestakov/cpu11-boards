@@ -16,7 +16,7 @@
 //   LED0..LED5 show the first 6 status LEDs of the SoC (the panel reports these 6).
 //
 // Macros (the defs file of the target): NANO9K_SYS_CLOCK (Hz), NANO9K_LINK_BAUD, NANO9K_CPU_ID, NANO9K_PLL_*, and the
-// optional NANO9K_START, NANO9K_DEBUG, NANO9K_MEM_AW, NANO9K_GPIO_ADDR / _AMASK / _SEL, NANO9K_CPU_REGS, NANO9K_ACK_UNMAPPED, NANO9K_BTN_HIGH (1: a pressed button reads 1).
+// optional NANO9K_START, NANO9K_DEBUG, NANO9K_MEM_AW, NANO9K_GPIO_ADDR / _AMASK / _SEL, NANO9K_CPU_REGS, NANO9K_ACK_UNMAPPED, NANO9K_TIMER (1: wb_timer), NANO9K_BTN_HIGH (1: a pressed button reads 1).
 //
 // NANO9K_PSRAM: the RAM of the PDP-11 is the embedded PSRAM (one die of 4 MB, W955D8MBYA) behind wb_psram (the controller written from the datasheet, a write-back
 // cache of 2**NANO9K_CACHE_AW lines of 16 bytes, lib/wb_psram) and psram_io_gw (the DDR pins): wb_soc with MEM_EXT = 1, one clock for the SoC and the memory, the
@@ -202,6 +202,9 @@ wb_soc #(
    .GPIO_SEL(`NANO9K_GPIO_SEL),
    .CPU_REGS(`NANO9K_CPU_REGS),
    .ACK_UNMAPPED(`NANO9K_ACK_UNMAPPED),
+`ifdef NANO9K_TIMER
+   .TIMER(1),                               // wb_timer at 17777500: clock and bus cycle counters
+`endif
    .LINK_BAUD(`NANO9K_LINK_BAUD)
 ) soc
 (

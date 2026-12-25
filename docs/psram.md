@@ -75,3 +75,34 @@ With the vm2 (`boards/nano9k` targets `vm2_psram_<MHz>` and `vm2_psram_mem_<MHz>
 The panel (`cpu11_panel.py info`): `memory PSRAM 4 MB, window 64 KB, clock 27 MHz`, `cache 2 KB, 128 lines of 16 bytes, BL 8` (memory type 4 of the memory record, [panel.md](panel.md)).
 
 The longest access, a miss behind a dirty line, is 65 clocks; the bus timers of the CPUs (vm2: 51 clocks) are covered by `MEM_GNT` (the grant of the CPU is withdrawn while the memory has not answered, the timer stands still).
+
+## Speed of the RAM measured with `wb_timer` (vm1, 2026-12-25)
+
+`lib/soc/tst/vm1_psrambench.s` (built by `lib/soc/tst/build_bench.sh` with `pdp11-aout-as` / `-ld` of the `binutils-pdp11-cross` package and `mkmem.py`; image flag `image_vm1_psrambench`)
+runs on the vm1 and reads the counters of `wb_timer` (`NANO9K_TIMER`, 17777500: clock cycles and bus cycles of the CPU, one atomic read each) before and after each loop; the targets are
+`vm1_psram_bench_22_5`, `_31_5` and `_36`. It prints `<test> <clock cycles> <bus cycles>` in hex. 24576 words (48 KB, `020000 .. 0157776`) in each test, cache 2 KB (128 lines of 16 bytes):
+
+| test | what | clock cycles | bus cycles | clk / bus cycle | clk / data word |
+|---|---|---|---|---|---|
+| N | register moves only (loop and instruction fetch) | 362802 | 39961 | 9.08 | - |
+| H | read, in a 512 byte loop, all hits | 557971 | 58777 | 9.49 | 22.7 |
+| R | read sequentially, a miss every 8 words | 640349 | 58393 | 10.97 | 26.1 |
+| V | write, in the same 512 byte loop, all hits | 851996 | 58777 | 14.50 | 34.7 |
+| W | write sequentially (a line is read, the previous dirty one written back) | 965227 | 58393 | 16.53 | 39.3 |
+| S | read one word of every line (3072 reads, each a miss) | 204422 | 13465 | 15.18 | - |
+
+The counts of the cycles are the same at 22.5, 31.5 and 36 MHz (checked with the first version of the program, without V, whose other numbers are the same): all the delays are in clocks of the SoC (the PSRAM runs on it), the time is `clocks / KHZ`
+(`K 7B0C` = 31500 kHz). The bus cycles agree with the instructions (the instruction fetches plus 24576 data words), so the counters are right.
+
+What it says (31.5 MHz, one clock is 31.7 ns):
+
+- **The CPU is the limit, not the PSRAM.** The vm1 needs about 9 clocks per bus cycle even with nothing but register moves (N); a read from a cache hit costs 22.7 clocks per word including the fetch of the instruction,
+  that is 2.8 MB/s of data.
+- **A read miss costs 26.8 clocks per line of 16 bytes** (R minus H, 3072 lines; 0.85 us). If the CPU did nothing else, a line is filled at `16 B / 26.8 clk` = **18.8 MB/s** (0.6 byte per clock), 7 % below the
+  peak of the interface at the clock (16-bit per clock would be 2 B/clk) because of the 3 clocks of CA, 6 of latency and the end of the burst. Sequential read with the cache: 2.4 MB/s seen by the vm1 (6 % under the hit speed).
+- **A write costs 12 clocks more than a read even in the cache** (V minus H: the write cycle of the CPU and of the bus), and a write miss 36.9 clocks more than a write hit (W minus V: the read of the line, the
+  write-back of the previous one waited for by the next miss). 1.6 MB/s sequentially.
+- A read of single words, one miss each (S), takes 66.5 clocks per word with the instructions, 2.1 us.
+
+The earlier host measurement (`tools/ddr3_test.py`, 7.2 MB/s) was limited by the serial link, not the memory. The test does not separate the CPU from the cache; a bus master faster than the vm1 would show more of
+the 18.8 MB/s line fill rate.

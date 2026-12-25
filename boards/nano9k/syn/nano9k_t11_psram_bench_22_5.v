@@ -1,0 +1,17 @@
+// Macros of the target t11_psram_bench_22_5: the t11 at 22.5 MHz (27 MHz * 5 / 6, VCO 1080 MHz) with the RAM in the embedded PSRAM behind wb_psram (lib/wb_psram), CK 90 degrees after the clock,
+// link divisor 24. RAM window 2**15 words, 8192 words of the image are copied into the PSRAM: the speed of the RAM measured with wb_timer (tst/vm1_psrambench.s).
+`define NANO9K_PSRAM 1
+`define NANO9K_SYS_CLOCK 22500000
+`define NANO9K_LINK_BAUD 937500
+`define NANO9K_CPU_ID 5
+`define NANO9K_PLL_IDIV 5
+`define NANO9K_PLL_FBDIV 4
+`define NANO9K_PLL_ODIV 48
+`define NANO9K_PLL_PSDA "0100"
+`define NANO9K_MEM_AW 15
+`define NANO9K_IMG_WORDS 8192
+`define NANO9K_BTN_HIGH 0
+`define NANO9K_CPU_REGS 2
+`define NANO9K_ACK_UNMAPPED 1
+`define NANO9K_START 5
+`define NANO9K_TIMER 1

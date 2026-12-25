@@ -329,3 +329,62 @@ Expected:
 
 If the link does not synchronise: check that nothing else holds the port, and look at the two baud rates
 (the script uses 921600 by default, which is within 0.06 % of the FPGA).
+
+## microSD slot
+
+The daughter board provides a MicroSD slot to extend MicroSD or TF card. In
+this experiment, we used 8GB Micro SDHC card provided by Kingston. The Micro
+SDHC card meets the specification of SD V2.0.
+Below table shows the hardware pinout of MicroSD slot (all pins have `IOSTANDARD LVCMOS33`):
+
+
+| Pin | sdio signal | SPI signal |
+|-----|-------------|------------|
+| J4  | SD_DAT2     |            |
+| J5  | SD_DAT3     | SD_cs      |
+| K5  | SD_CMD      | SD_datain  | 
+| E6  | SD_CLK      | SD_clk     |
+| B5  | SD_DAT0     | SD_dataout |
+| B6  | SD_DAT1     |            |
+| A7  | SD_CD       |            |
+
+
+**The pins are shared with the core board.** K5 is also SW2 of the core board (`qa7_reset_n`, 4.7 kΩ pull-up) and E6 is also its LED 0, so a build with the slot (`QA7_SDIO`) has
+neither of them (SW1 of the daughter board still resets). The 4.7 kΩ pull-up on K5 is the pull-up of CMD: **do not press SW2 while the card is in use**. The XDC of the two core-board pins is in
+`syn/qa7_core_io.xdc`, the pins of the slot in `syn/qa7_sd.xdc`. The QMTech example `Test07_MicroSD_Test` (SPI mode) uses the same four pins (J5, K5, E6, B5).
+
+### Run on the board (1-bit SD mode)
+
+The controller is the ZipCPU SDIO core behind `lib/wb_sdio`, the same as on the DE0 ([sdcard.md](sdcard.md)): 16 registers of 4 bytes at 17777400, only CLK, CMD, DAT0 are used (DAT3 and DAT2
+are inputs, DAT1 and the card-detect pin are not connected in the design). The target `vm2_ddr3_sd` is `vm2_ddr3_rom` (100 MHz, the DDR3 as the RAM, boot ROM) with the slot and the counters
+`wb_timer` (17777500); Vivado 2023.2: 8720 LUTs (42 %), WNS +0.043 ns, WHS +0.052 ns.
+
+```sh
+fusesoc --config fusesoc.conf run --build-root <dir> --target=vm2_ddr3_sd yshestakov:boards:qa7     # then the programming script, as above
+tools/cpu11_mux.py run /dev/serial/by-id/usb-Silicon_Labs_CP2102_... --baud 925000 --link-dir <dir> --pidfile <dir>/pid --lda lib/soc/tst/sdtest.lda --lda-blank
+```
+
+Result of `sdtest` (2026-12-26, the 2 GB microSD card of the board, no other change to the programs): the card initialised on the first attempt (CMD0, CMD8, ACMD41, CMD2, CMD3, CMD7),
+CID `1B53 4D30 3030 3030 100D AC9F FD00 A635`, RCA 0002, OCR 80FF8000 (an SDSC card, byte addressed), block 0 was read and printed (`OK`). Block 0 of this card is not an MBR: it is a PDP-11 boot block
+(it contains `?BOOT-U-` and `I/O error`), so the card holds a PDP-11 disk image rather than a FAT file system and `sdls` has nothing to list on it.
+
+What this does **not** show: reads of other blocks, the faster SD clock (`sdtest` stays at the default divider), writes, 4-bit mode, and the card-detect pin.
+
+### Read speed (`sdrawspeed`, 2026-12-26)
+
+`lib/soc/tst/sdrawspeed.s` (tape `sdrawspeed.lda`) reads the first 256 KB of the card, 512 sectors one by one (CMD17), at each divider of the SD clock and prints the counters of `wb_timer`
+(`KHZ` = 86A0: the counters run at the 100 MHz of the SoC). It needs no file system, so it works on this card (`sdspeed.lda` looks for a JPEG on a FAT card and would not find it). The result:
+
+| divider | CLK (hex) | time | KB/s | ms/sector | bus cycles/sector |
+|---|---|---|---|---|---|
+| 2 | 04B8F25E | 792 ms | 323 | 1.55 | 29561 |
+| 3 | 04E2AA87 | 820 ms | 312 | 1.60 | 30583 |
+| 4 | 056F2D6B | 912 ms | 281 | 1.78 | 34021 |
+| 6 | 066E8B1B | 1079 ms | 237 | 2.11 | 40270 |
+| 8 | 076B330C | 1245 ms | 206 | 2.43 | 46453 |
+| 12 | 0977C04E | 1588 ms | 161 | 3.10 | 59289 |
+| 16 | 0B922728 | 1941 ms | 132 | 3.79 | 72464 |
+
+The time per sector is about 1.2 ms plus 0.16 ms per divider step; the second part is the transfer (twice as fast per step as on the DE0, which has half the clock). The fixed 1.2 ms is
+probably the access time of this card for one single-block read (the CPU polls at full speed while it waits); it is not measured separately. The DE0 card had almost none of it (0.61 ms per sector at
+divider 2), so on the QA7 the speed is limited by the card's latency, not by the SD clock; multi-block reads (CMD18) would remove most of it.

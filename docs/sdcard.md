@@ -76,13 +76,13 @@ Registers (word index in `sdwb.v`): 0 `CMD`, 1 `ARG`, 2 `FIFOA`, 3 `FIFOB`, 4 `P
 Core and bridge (items 1 and 2): small, simulation included. Item 5 (Quartus 13 on the foreign RTL) is the risk. The first
 run on the board with a console dump of block 0 is a day's work after that, the driver for RT-11 more.
 
-## Test program (written 2026-12-25, not run on the board yet)
+## Test program (2026-12-25, run on the DE0)
 
 `lib/soc/tst/sdtest.s`, tape `sdtest.lda` (1329 bytes, start 01000), loaded by the boot ROM like `memsoak.lda`. It is read-only: CMD0, CMD8, CMD55 + ACMD41 until ready, CMD2 (CID), CMD3
 (RCA), CMD7, CMD17 of block 0, then prints on the console the CID, the RCA and the OCR, the first 32 bytes of the block (as 16-bit words, first byte = high byte), the last word
 (a boot signature 0x55AA shows as `55AA`) and `OK`, or `FAIL <stage> <status>` where the stage is the command (`0 8 A 2 3 7 R`) and the status the high and low half of the CMD register.
 The controller keeps its default clock (100 kHz at 100 MHz), CMD and DAT are push-pull (the PHY register is written first). The same sequence with the same PHY bits is what
-`lib/wb_sdio/tb/wb_sdio_tb.v` runs against the card model (4655 accesses, passes), but the PDP-11 code itself has not been run anywhere yet.
+`lib/wb_sdio/tb/wb_sdio_tb.v` runs against the card model (4655 accesses, passes), and the program itself ran on the board (below).
 
 ```sh
 pdp11-aout-as -o sdtest.o lib/soc/tst/sdtest.s && pdp11-aout-ld -Ttext 0 -o sdtest.out sdtest.o
@@ -92,3 +92,11 @@ python3 lib/wb_bootrom/sw/mem2lda.py sdtest.mem lib/soc/tst/sdtest.lda --start 0
 
 Run it with `vm2_sdram_sd` loaded on the DE0 and the tape served on channel 1 (`tools/cpu11_mux.py --lda` or the tape server used for the soak), console on channel 0.
 If the card is an MMC, ACMD41 never gets ready (stage `A`): MMC uses CMD1.
+
+**Run on the board, 2026-12-25** (`vm2_sdram_sd` programmed with `quartus_pgm`, the tape served by `cpu11_mux.py --lda lib/soc/tst/sdtest.lda` on the PL2303 adapter, which is `/dev/ttyUSB3` now: the
+numbers of the USB serial devices change, look at `/dev/serial/by-id`). The 16 MB card initialised at the first attempt: CID `0150 4153 3031 3642 437D 08CA 1600 55DB`, RCA `CA16`, OCR `80FF8000` (ready, not high
+capacity: an SDSC card), CMD7 and CMD17 answered with the status `0001` (no error), the last word of block 0 is `55AA`, the program printed `OK`. The first words of the block are `0000 04D6 04D6 04D6 ...`:
+not compared with a host read of the card yet.
+
+The first run printed `FAIL` with a status of `FFFF FFFF`: the program's own wait for CMD17 (65536 polls) was shorter than the read of 512 bytes at the default clock (the divider 0xFC at 50 MHz
+is about 50 kHz, a block takes about 80 ms), so the wait is 32 times longer now. The clock of the SD card is the next thing to speed up (the PHY register).

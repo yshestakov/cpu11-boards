@@ -124,6 +124,7 @@ start:  mov     $01000, sp
         clr     r1
         mov     rca, r2
         jsr     pc, cmd
+        jsr     pc, dbg
         bit     $ERR, r4
         beq     8f
         jmp     fail
@@ -133,6 +134,7 @@ start:  mov     $01000, sp
         clr     r1
         clr     r2
         jsr     pc, cmd
+        jsr     pc, dbg
         bit     $ERR, r4
         beq     9f
         jmp     fail
@@ -171,7 +173,9 @@ cmd:    mov     r1, *$ARGR
         mov     r2, *$ARGR+2
         mov     r0, *$CMDR
         clr     *$CMDR+2
-        clr     r0                      / 65536 polls
+        clr     tmo
+        mov     $040, r3                / 32 * 65536 polls
+0:      clr     r0
 1:      mov     *$CMDR, r4              / low half first
         mov     *$CMDR+2, r5
         bit     $BUSYL, r4
@@ -180,25 +184,45 @@ cmd:    mov     r1, *$ARGR
         beq     3f
 2:      dec     r0
         bne     1b
-        mov     $-1, r4                 / a timeout: ERR set
-        mov     $-1, r5
+        dec     r3
+        bne     0b
+        inc     tmo                     / a timeout: the last status is kept, ERR is set in r4 for the callers
+        bis     $ERR, r4
 3:      mov     *$ARGR, r1
         mov     *$ARGR+2, r2
         rts     pc
 
-/ fail: "FAIL", the stage, the status of the command (high half, low half), then it stops
-fail:   mov     r4, ocrl
-        mov     r5, ocrh
-        mov     $failmsg, r0
-        jsr     pc, puts
+/ dbg: the stage, the status of the last command (high, low half) and its reply (high, low half), and T after a timeout
+dbg:    mov     r0, -(sp)
+        mov     r3, -(sp)
+        mov     $015, r3
+        jsr     pc, putc
+        mov     $012, r3
+        jsr     pc, putc
         mov     stage, r3
         jsr     pc, putc
         mov     $040, r3
         jsr     pc, putc
-        mov     ocrh, r0
+        mov     r5, r0
         jsr     pc, put16
-        mov     ocrl, r0
+        mov     r4, r0
         jsr     pc, put16
+        mov     r2, r0
+        jsr     pc, put16
+        mov     r1, r0
+        jsr     pc, put16
+        tst     tmo
+        beq     1f
+        mov     $0124, r3               / T
+        jsr     pc, putc
+1:      mov     (sp)+, r3
+        mov     (sp)+, r0
+        rts     pc
+
+/ fail: "FAIL", then dbg, then it stops
+fail:   mov     $failmsg, r0
+        jsr     pc, puts
+        jsr     pc, dbg
         jsr     pc, crlf
 halt2:  br      halt2
 
@@ -253,6 +277,7 @@ tries:  .word   0
 ocrl:   .word   0
 ocrh:   .word   0
 rca:    .word   0
+tmo:    .word   0
 banner: .byte   015, 012
         .asciz  "SD card, block 0"
 cidmsg: .byte   015, 012

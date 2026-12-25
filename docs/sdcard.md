@@ -245,3 +245,9 @@ The line-clock numbers (15, 20, 29, ... 139 ticks) agree to within a tick. The b
 The controller supports it (`sdio_top` `NUMIO = 4`); `wb_sdio` takes the parameter `NUMIO` (default 1) and the port `sd_dat_io[NUMIO-1:0]` (the DE0 socket has only DAT0, so it stays at 1). The card is switched with
 ACMD6 (argument 2) and the width field of the PHY register (bits 11:10 = 01): `set4` in `lib/soc/tst/sdlib.s`. Measured on the QA7 (all four lines wired), see [board-qa7.md](board-qa7.md): the same data, the transfer 3.8 times faster, the
 access time per block unchanged.
+
+### Multi-block read (2026-12-26, QA7)
+
+`readmulti` in `lib/soc/tst/sdlib.s` (CMD18, then a data-only command for each next block into the other FIFO, CMD12 before the last block is copied out; the PHY register needs the clock-shutdown bit, `shdn`). The data is the same as with
+CMD17 and 1.5 to 5.7 times faster on the QA7 card: see [board-qa7.md](board-qa7.md). The testbench of `wb_sdio` does the same sequence against the card model (two blocks on four lines: PASS).
+

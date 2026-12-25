@@ -203,6 +203,30 @@ initial begin
       end
    end
 
+   // multi-block read (CMD18) of the blocks 0 and 1 on four lines, in the order of readmulti in lib/soc/tst/sdlib.s: the clock shutdown bit of the PHY register; CMD18; when block 0 has arrived the next
+   // block is requested into FIFOB (a command without CMD, with MEM and the FIFO bit) and block 0 is read out of FIFOA; when block 1 has arrived CMD12 goes out and block 1 is read out of FIFOB.
+   // The FIFO read pointer is shared by the two FIFOs: every one of these commands resets it, so the reads start at the word 0.
+   wr32(R_PHY, SECTOR_512B | 32'h3000 | 32'h0400 | 32'h8000 | CK_12MHZ);
+   repeat (200) @(posedge clk);
+   command((CMD | R1 | SDIO_ERR | MEM) + 18, 32'h0000_0000, st, rsp);                  // CMD18, block 0 arrives in FIFOA
+   $display("CMD18: cmd %h reply %h", st, rsp);
+   if (st & (SDIO_ERR | 32'h0040_0000)) begin $display("FAIL: CMD18"); errors = errors + 1; end
+   wr32(R_CMD, MEM | 32'h1000);                                                          // the next block into FIFOB
+   for (i = 0; i < 128; i = i + 1) begin
+      rd32(R_FIFOA, v);
+      if (v !== buf0[i]) begin if (errors < 10) $display("FAIL: CMD18 block 0 word %0d = %h, expected %h", i, v, buf0[i]); errors = errors + 1; end
+   end
+   wait_idle(st);                                                                        // block 1 has arrived
+   wr32(R_ARG, 0);
+   wr32(R_CMD, (CMD | R1B | SDIO_ERR) + 12);                                            // CMD12 before the last block is read out
+   for (i = 0; i < 128; i = i + 1) begin
+      rd32(R_FIFOB, v);
+      if (v !== buf1[i]) begin if (errors < 10) $display("FAIL: CMD18 block 1 word %0d = %h, expected %h", i, v, buf1[i]); errors = errors + 1; end
+   end
+   wait_idle(st);
+   $display("CMD12: cmd %h", st);
+   if (st & SDIO_ERR) begin $display("FAIL: CMD12"); errors = errors + 1; end
+
    $display("%0d bridge accesses, %0d errors", accesses, errors);
    if (errors == 0) $display("PASS"); else $display("FAIL");
    $finish;

@@ -1,0 +1,168 @@
+# SD card on the DE0 with the ZipCPU SDIO controller (plan)
+
+Status: **plan, nothing built or run yet.** Written on 2026-12-25 after reading the sources of
+[ZipCPU/sdspi](https://github.com/ZipCPU/sdspi) (checked out at a7403ac). The card is a 16 MB SD card in the DE0 socket.
+
+## What the board gives
+
+From the DE0 User Manual v1.1, section 4.10 and Table 4.14 (the same pins are in `xen/de0/syn/de0.qsf`; `boards/de0/syn/de0_sd_pins.tcl`): the socket is wired to
+`SD_CLK` (PIN_Y21), `SD_CMD` (PIN_Y22), `SD_DAT0` (PIN_AA22), `SD_DAT3` (PIN_W21) and `SD_WP_N` (PIN_W20, active low). The manual says "SPI and 1-bit SD mode" and its own demonstration limits the card to 2 GB. `DAT1` and `DAT2` are not connected and there is no card-detect pin. So the
+only native mode is **1-bit SD** (3.3 V, up to 25 MHz). 4-bit SDIO is impossible on this board; the controller is
+configured with `NUMIO = 1`. `DAT3` is not used in SD mode (the card pulls it up): leave it an input.
+
+## The controller
+
+`ZipCPU/sdspi` holds two controllers. The SPI one is `rtl/spi/`; the SD/SDIO/eMMC one is `rtl/sdio/` (the name "sdspi" is only the
+repository). Licence **GPL-3.0**: check that this is acceptable for cpu11-boards before the code goes into the repository (or keep it as a
+separate library, like `sdram_controller`).
+
+| File | Role |
+|---|---|
+| `sdio/sdio.v` | the host controller (everything but the pins) |
+| `sdio/sdwb.v` | its Wishbone slave: 32-bit data, `i_wb_addr[3:0]` (16 registers), FIFO RAM of `2**LGFIFO` bytes |
+| `sdio/sdfrontend.v` | the pin side (IO buffers, SD clock, sampling); three variants chosen by `OPT_SERDES` / `OPT_DDR` |
+| `sdio/sdio_top.v` | wrapper of both, with the AXI-Lite and Wishbone variants selectable; the one to instantiate first |
+| `bench/verilog/mdl_sdio.v`, `tb_wb.v` | an SD card model and a Wishbone testbench |
+| `sw/emmcdrv.c`, `diskio.c` | the C driver (command sequences: the reference for the PDP-11 driver) |
+
+Settings for the DE0:
+
+- `NUMIO = 1`, `OPT_EMMC = 0`, `OPT_SERDES = 0`, `OPT_DDR = 0`, `OPT_DMA = 0`, `OPT_1P8V = 0`, `OPT_CARD_DETECT = 0` (tie `i_card_detect` high).
+  `OPT_DDR = 1` wants DDR IO cells and is not needed: with both options 0 the SD clock is the system clock / 4 at most.
+- Clock the controller from the 50 MHz clock of the SoC: SD clock 12.5 MHz at most, no clock crossing. The 100 MHz clock (the cache) would give
+  25 MHz but needs a crossing; not worth it for a 16 MB card.
+- `LGFIFO = 10` or 11 (1 or 2 KB, one or two M9K blocks): enough for a 512-byte block. The data moves by the CPU through the FIFO registers (`FIFOA`, `FIFOB`),
+  no DMA master is needed.
+- `i_hsclk` is not used without SERDES; tie it to the clock.
+- `o_int` can feed a vector of `wb_vic` later; the first driver polls.
+
+Registers (word index in `sdwb.v`): 0 `CMD`, 1 `ARG`, 2 `FIFOA`, 3 `FIFOB`, 4 `PHY` (clock divider, width, ...), 8 `TRIM`, 9 `RXTRIM`
+(TRIM is for the SERDES front end only).
+
+## Integration into cpu11-boards
+
+1. **Core.** The upstream `sdspi.core` is CAPI=1 and lists only the SPI files, so it is of no use. Write a CAPI=2 core `yshestakov:ip:sdio`
+   in the fork of the repository on a `fusesoc` branch (as for `sdram_controller`), with the `rtl/sdio` files (without the AXI and DMA
+   leaves if they are not needed: check the `generate` blocks) and register the fork in `fusesoc.conf`.
+2. **`lib/wb_sdio`** (own core): the bridge between the 16-bit `wb_soc` slave bus and the 32-bit Wishbone of `sdwb`, plus the instance of `sdio` with the
+   parameters above, with the pins as ports. The bridge is the real work. PDP-11 words are 16 bits and `CMD`/`ARG` are 32 bits, so every register
+   takes two words: low half at +0, high half at +2. A write of the high half starts the 32-bit write with the low half latched earlier; a read of the
+   low half starts the 32-bit read and latches the high half for the next read. The FIFO registers transfer a whole 32-bit word per access, so one
+   512-byte block is 128 such accesses (256 PDP-11 word accesses).
+   `sdwb` has `o_wb_stall` and an ack: check that it never withdraws the ack in the middle of a pair.
+3. **Address.** A 64-byte window (16 registers x 4 bytes) in the I/O page, free: for example 17777400..17777477 (the used ones are 17777550 reader, 17777560
+   UART, 17777700..17777777 the CPU registers and the GPIO). Add a parameter `SDIO` to `wb_soc` (or a slave port like `mem_*` and place the bridge in the board
+   top, which keeps `wb_soc` free of a GPL dependency).
+4. **Board.** `de0_top.v` with a macro `DE0_SDIO`: ports `de0_sd_clk`, `de0_sd_cmd` (inout), `de0_sd_dat0` (inout), `de0_sd_dat3` (input); pin
+   locations in `syn/de0_sd_pins.tcl` (done, included only with the macro, as `de0_sdram_pins.tcl`); weak pull-up on `CMD` and `DAT0` if
+   the card needs it. New targets `<cpu>_sdram_sd` next to `<cpu>_sdram_rom`.
+5. **Simulation first.** The bench of the repository (`bench/verilog`, a card model `mdl_sdio`) with the Wishbone bridge in front, run with Icarus
+   (the repository has Verilator and Icarus flags). Check Quartus 13 on `sdio.v`: 25 kLoC with `generate`, `{{{` folds and a few constructs
+   that Quartus 13 may reject (the same kind of work as for the Gowin IP: `--setup`, then `quartus_map`).
+6. **PDP-11 test** (`lib/soc/tst/sdtest.s`, loaded by the boot ROM tape as the soak): CMD0, CMD8, ACMD41, CMD2/3/7, CMD17 of block 0, print the
+   first bytes and the 0x55AA signature on the console. The command sequence follows `sw/emmcdrv.c`. Later: a write/read-back test of a block, then a
+   small block-device driver (RK05 or MSCP style) so that RT-11 or a test program can use it.
+
+## Points to settle on the board
+
+- A 16 MB card is an old SD 1.x (SDSC, byte addressed, `CMD8` answers illegal command) or even an MMC. The controller issues commands, the driver has to do the
+  initialisation for such cards. MMC needs `CMD1` and is a different path; look at the card first.
+- The sample point on `CMD` and `DAT0` (`DEF_SAMPLE_SHIFT`, `PHY` register) must be found on the board at the first run; with 12.5 MHz it is not critical.
+- The pins of the SD socket on the DE0 are 3.3 V, the card is powered by the board: nothing to switch.
+- The card is not hot-plug safe in this design (no card-detect): insert it before the power-up or reset the controller from the driver.
+
+## Effort
+
+Core and bridge (items 1 and 2): small, simulation included. Item 5 (Quartus 13 on the foreign RTL) is the risk. The first
+run on the board with a console dump of block 0 is a day's work after that, the driver for RT-11 more.
+
+## Test program (2026-12-25, run on the DE0)
+
+`lib/soc/tst/sdtest.s`, tape `sdtest.lda` (1329 bytes, start 01000), loaded by the boot ROM like `memsoak.lda`. It is read-only: CMD0, CMD8, CMD55 + ACMD41 until ready, CMD2 (CID), CMD3
+(RCA), CMD7, CMD17 of block 0, then prints on the console the CID, the RCA and the OCR, the first 32 bytes of the block (as 16-bit words, first byte = high byte), the last word
+(a boot signature 0x55AA shows as `55AA`) and `OK`, or `FAIL <stage> <status>` where the stage is the command (`0 8 A 2 3 7 R`) and the status the high and low half of the CMD register.
+The controller keeps its default clock (100 kHz at 100 MHz), CMD and DAT are push-pull (the PHY register is written first). The same sequence with the same PHY bits is what
+`lib/wb_sdio/tb/wb_sdio_tb.v` runs against the card model (4655 accesses, passes), and the program itself ran on the board (below).
+
+```sh
+lib/soc/tst/build_sd.sh            # sdtest.lda and sdls.lda (pdp11-aout-as -I, ld, mkmem.py, mem2lda.py); TMPDIR for the scratch directory
+```
+
+The routines are in `lib/soc/tst/sdlib.s` (included by `sdtest.s` and `sdls.s`): `sdinit`, `readsec` (a sector number in `lbal:lbah` to 512 bytes in the byte order of the card), `setphy`, `cmd`, the console output.
+This assembler (`pdp11-aout-as`) reads a number without a leading zero as **decimal** (`13(r4)` is 13, not 11): write the octal numbers with the zero.
+
+Run it with `vm2_sdram_sd` loaded on the DE0 and the tape served on channel 1 (`tools/cpu11_mux.py --lda` or the tape server used for the soak), console on channel 0.
+If the card is an MMC, ACMD41 never gets ready (stage `A`): MMC uses CMD1.
+
+**Run on the board, 2026-12-25** (`vm2_sdram_sd` programmed with `quartus_pgm`, the tape served by `cpu11_mux.py --lda lib/soc/tst/sdtest.lda` on the PL2303 adapter, which is `/dev/ttyUSB3` now: the
+numbers of the USB serial devices change, look at `/dev/serial/by-id`). The 16 MB card initialised at the first attempt: CID `0150 4153 3031 3642 437D 08CA 1600 55DB`, RCA `CA16`, OCR `80FF8000` (ready, not high
+capacity: an SDSC card), CMD7 and CMD17 answered with the status `0001` (no error), the last word of block 0 is `55AA`, the program printed `OK`. Block 0 is a valid MBR: zeros up to the partition table at offset 0x1BE, one entry (boot flag 0, start CHS 0/1/26, type 0x01 = FAT12, start LBA 57, 29063 sectors = 14.2 MB), signature `55AA`
+(the dump is in the form the program prints it: 8 words of 2 bytes per line, the first byte of a word is the high byte). It has not been compared with a host read of the card, but it is far too
+structured to be a transfer fault. An earlier version of the program printed the first words as `0000 04D6 04D6 ...`: that was a bug of the program (`put16` clobbers r3, which was the pointer of the dump, so it
+printed the vector table at 040), not the card.
+
+The first run printed `FAIL` with a status of `FFFF FFFF`: the program's own wait for CMD17 (65536 polls) was shorter than the read of 512 bytes at the default clock (the divider 0xFC at 50 MHz
+is about 50 kHz, a block takes about 80 ms), so the wait is 32 times longer now. The clock of the SD card is the next thing to speed up (the PHY register).
+
+## The SD clock and the root directory of the FAT12 volume (`sdls.s`, 2026-12-25, run on the DE0)
+
+`lib/soc/tst/sdls.s`, tape `sdls.lda` (start 01000), same hardware and tape service as above.
+
+**The clock.** The divider is the low byte of the PHY register. With `OPT_DDR = OPT_SERDES = 0` the SD clock is about the system clock / (2 * n) (n = 2 is the maximum, the clock / 4 = 12.5 MHz at 50 MHz; the
+default 0xFC is about 100 kHz). The program reads block 0 at the default divider as the reference, then at n = 2, 3, 4, 6, 8, 12, 16 and compares the 512 bytes: **all seven read the same bytes as the
+reference** (n = 2, 12.5 MHz, included). It keeps the fastest passing divider plus one step as a margin (`USE 0003`: 8.3 MHz). A new divider takes effect at the next edge of the SD clock, so the PHY register
+reads back the old value for a while after a write (the first test of the bridge saw that). One card, one board, room temperature, one read per divider: not a stress test.
+
+**The volume.** Block 0 is an MBR, the partition starts at LBA 57 (`PART 0000 0039`) and is FAT12 with 32 sectors per cluster, 2 FATs of 3 sectors, 512 root entries; the root directory is at LBA 0x40 (57 + 1 reserved
++ 2 * 3 = 64, 32 sectors). The program prints the entries that are in use with their 8.3 names (long file name entries are skipped), the size in decimal or `<DIR>`, `<VOL>` for the volume label:
+
+```
+SD card, FAT12 root
+CID 0150 4153 3031 3642 437D 08CA 1600 55DB
+RCA CA16  OCR 80FF 8000
+CK 0002 0000 .. CK 0010 0000        (the divider and the number of words that differ from the reference)
+USE 0003
+PART 0000 0039 SPC 0020 FATS 0002 0003 ROOT 0000 0040 0200
+DCIM         <DIR>
+MISC         <DIR>
+PRIVATE1     <DIR>
+FSEVEN~1     <DIR>
+ECP_SH~1     <DIR>
+SYSTEM~1     <DIR>
+FILES 0006
+```
+
+Six directories and no file in the root (a camera card that was also on a Mac and a Windows PC: `FSEVEN~1` is `.fseventsd`, `SYSTEM~1` is `System Volume Information`). The `ECP_SH~1` and `PRIVATE1` names are the short names
+of long names that the program does not decode. 
+### Following the FAT chain (subdirectories and files, 2026-12-25)
+
+After the root the program lists every directory it found (one table of 16 names with their first clusters: the directories of the subdirectories are appended, so the tree is walked), cluster after cluster along the
+FAT12 chain: cluster n is at `data + (n - 2) * spc` (`data` = root + 32 root sectors), its FAT entry is the 12-bit field at the byte `n + n / 2` of the FAT (the upper 12 bits of the 16-bit word for an odd n),
+0xFF8 .. 0xFFF end the chain; two sectors of the FAT are read for each lookup, so an entry that crosses the end of a sector is no problem. For every file the program also follows the chain, counts the clusters
+and compares them with what the size needs (`(size + 511) / 512` sectors, in clusters of `spc` sectors): `ok` or `BAD`.
+
+```
+DCIM       :0002
+.            <DIR>
+..           <DIR>
+100_PANA     <DIR>
+...
+ECP_SH~1   :02D2
+KEY-6    DAT 946  1 cl ok
+KEY-11   DAT 112  1 cl ok
+...
+100_PANA   :0004
+P1000001 JPG 1722774  106 cl ok
+P1000002 JPG 2087047  128 cl ok
+P1000004 JPG 2064997  127 cl ok
+P1000005 JPG 2198924  135 cl ok
+P1000006 JPG 1782635  109 cl ok
+P1000007 JPG 1781065  109 cl ok
+END
+```
+
+The photos have chains of 106 to 135 clusters of 16 KB, all consistent with the sizes; the FAT of 3 sectors is crossed many times (the entries of the clusters up to about 900 are at the byte offsets up to 1350). The
+file `P1000003` is not there (deleted or never written). Not done: reading the content of a file, long file names, FAT16/FAT32, writing.
+
+**A trap of this assembler** (found on the way): a conditional branch reaches only 127 words and `pdp11-aout-as` does **not** report a branch that is too far, it wraps the offset (a `br` to the end of a routine that had grown
+became a jump back into another routine and the program restarted at random). `lib/soc/tst/brcheck.py <linked a.out>` lists the branches that leave their routine or are near the limit (the largest here is 99 words; the three "cross-function" hits in `putdec`/`crlf` are the table `pow10` read as code); keep the routines short.

@@ -74,6 +74,9 @@ module wb_soc #(
    parameter MEM_CACHE_BL = 0,           //   words of the memory per line (burst length), 0 - not reported
    parameter MEM_CACHE_WB2 = 0,          //   log2 of the bytes of a word of the memory
    parameter MEM_KB_LOG2  = 0,           // PANEL: log2 of the size of the RAM in KB (DDR3 256 MB: 18); 0 - the window, 2**(MEM_AW + 1) bytes
+   parameter XSLV         = 0,           // 1 - one more slave at XSLV_BASE/XSLV_MASK on the x_* port (a peripheral of the board, e.g. the SD card), 0 - none
+   parameter [21:0] XSLV_BASE = 22'o17777400,   //   (byte address, default: 64 bytes at 17777400)
+   parameter [21:0] XSLV_MASK = 22'o17777700,
    parameter PANEL_STAT_TYPE    = 0,     // PANEL: type of the statistics record (wb_panel STAT_TYPE; 1 - the counters of wb_ddr3), 0 - none
    parameter PANEL_STAT_NIBBLES = 0,     // PANEL: its size in nibbles (36 for the type 1)
    parameter BOOT_ROM     = 0,           // 1 - the boot ROM wb_bootrom (the absolute loader) at BOOT_ROM_BASE; with ext_bootrom = 1 the CPU starts from 0173000
@@ -145,6 +148,16 @@ module wb_soc #(
    output   [7:0] seg_hex3,            // seven segment digit 3
    output   [7:0] leds,                // output LEDs
 
+   // XSLV = 1: the Wishbone slave port of the board (classic cycle, the slave holds nothing: stb stays high until x_ack_i), in the clock of the SoC
+   output  [21:0] x_adr_o,
+   output  [15:0] x_dat_o,
+   input   [15:0] x_dat_i,
+   output         x_cyc_o,
+   output         x_stb_o,
+   output         x_we_o,
+   output   [1:0] x_sel_o,
+   input          x_ack_i,
+
    // MEM_EXT = 1: the Wishbone master port of the RAM window (MEM_AW), in the clock of the SoC; zero and unused otherwise
    output  [21:0] mem_adr_o,
    output  [15:0] mem_dat_o,
@@ -156,7 +169,7 @@ module wb_soc #(
    input          mem_ack_i
 );
 localparam ADDR_W = 22;
-localparam N_SLV  = 6;
+localparam N_SLV  = 7;
 
 //______________________________________________________________________________
 //
@@ -336,10 +349,14 @@ localparam [ADDR_W-1:0] CREG_MASK = (CPU_REGS == 2) ? 22'o17777770 : CPU_REGS ? 
 localparam [ADDR_W-1:0] BOOT_BASE = BOOT_ROM ? BOOT_ROM_BASE : 22'o17777777;
 localparam [ADDR_W-1:0] BOOT_MASK = BOOT_ROM ? ({ADDR_W{1'b1}} << (BOOT_ROM_AW + 1)) : 22'o00000000;
 
+// the slave of the board (x_* port)
+localparam [ADDR_W-1:0] X_BASE = XSLV ? XSLV_BASE : 22'o17777777;
+localparam [ADDR_W-1:0] X_MASK = XSLV ? XSLV_MASK : 22'o00000000;
+
 wb_intercon #(
    .N_SLAVES(N_SLV), .ADDR_W(ADDR_W), .DEFAULT_ACK(ACK_UNMAPPED),
-   .SLV_BASE({BOOT_BASE, RDR_BASE, CREG_BASE, GPIO_BASE, UART_BASE, MEM_BASE}),
-   .SLV_MASK({BOOT_MASK, RDR_MASK, CREG_MASK, GPIO_MASK, UART_MASK, MEM_MASK})
+   .SLV_BASE({X_BASE, BOOT_BASE, RDR_BASE, CREG_BASE, GPIO_BASE, UART_BASE, MEM_BASE}),
+   .SLV_MASK({X_MASK, BOOT_MASK, RDR_MASK, CREG_MASK, GPIO_MASK, UART_MASK, MEM_MASK})
 ) intercon (
    .m_adr_i(wb_adr), .m_dat_i(wb_out), .m_dat_o(wb_mux), .m_cyc_i(wb_cyc),
    .m_stb_i(wb_stb), .m_we_i(wb_we), .m_sel_i(wb_sel), .m_ack_o(wb_ack),
@@ -619,6 +636,26 @@ else
 begin : g_nobootrom
    assign s_dat[95:80] = 16'h0000;
    assign s_ack[5]     = 1'b0;
+end
+endgenerate
+
+assign x_adr_o = s_adr;
+assign x_dat_o = s_out;
+assign x_cyc_o = s_cyc;
+assign x_we_o  = s_we;
+assign x_sel_o = s_sel;
+generate
+if (XSLV)
+begin : g_xslv
+   assign x_stb_o       = s_stb[6];
+   assign s_dat[111:96] = x_dat_i;
+   assign s_ack[6]      = x_ack_i;
+end
+else
+begin : g_noxslv
+   assign x_stb_o       = 1'b0;
+   assign s_dat[111:96] = 16'h0000;
+   assign s_ack[6]      = 1'b0;
 end
 endgenerate
 

@@ -148,3 +148,51 @@ The vm2 image runs on the vm3 as it is (the vm3 starts through the vector 024 / 
 - A line fill costs 25.3 clocks (R minus H; vm2: 28.6, vm1: 26.8), a write miss 39.2 more than a write hit (vm2: 42.5). So the memory part is the same on all three; the vm3 differs only in the CPU.
 - A write hit is 3 clocks per word cheaper than a read hit (V against H), as on the vm2.
 - At 31.5 MHz the vm3 reads 24576 words in 18.4 ms (2.7 MB/s) and writes them in 17.4 ms (2.8 MB/s); the vm2 does 3.6 and 3.4 MB/s, the vm1 2.4 and 1.6 MB/s.
+
+### The other CPUs: lsi, am4, f11, t11, and all seven together
+
+The same program on the lsi, am4 and f11 (the vm2 image: they start through the vector 024 / 026) and on the t11 (the vm1 image: the t11 executes the word at address 0); targets
+`<cpu>_psram_bench_22_5` and `_31_5` (f11: GPIO window as on the 20K, t11: `CPU_REGS 2`, `ACK_UNMAPPED`, `START 5`). All four **ran at 22.5 and 31.5 MHz** and print the same cycle counts at both
+(the first counts differ by tens of clocks, the setup of the counters). The reports say Fmax 34.2 / 36.1 / 37.7 / 30.1 MHz at 22.5 and 33.5 / 33.3 / 32.9 / 31.5 MHz at 31.5 MHz (lsi / am4 / f11 / t11), so these builds
+meet the 31.5 MHz clock; the vm2 (30.0) and vm3 (26.2) do not and run anyway.
+
+Clocks per data word (24576 words, 31.5 MHz; N is the loop with register moves, per bus cycle; "line" is the extra cost of a line fill or of a miss with a write-back):
+
+| CPU | N, clk / bus cycle | read, hits (H) | read, sequential (R) | write, hits (V) | write, sequential (W) | read miss, clk / line (R-H) | write miss, clk / line (W-V) | read | write |
+|---|---|---|---|---|---|---|---|---|---|
+| vm1 | 9.1 | 22.7 | 26.1 | 34.7 | 39.3 | 26.8 | 36.9 | 2.42 MB/s | 1.60 MB/s |
+| vm2 | 4.9 | 13.9 | 17.5 | 13.1 | 18.4 | 28.6 | 42.5 | 3.61 MB/s | 3.42 MB/s |
+| vm3 | 4.9 | 20.4 | 23.6 | 17.4 | 22.3 | 25.3 | 39.2 | 2.67 MB/s | 2.83 MB/s |
+| lsi | 10.2 | 19.7 | 22.9 | 21.7 | 26.5 | 25.8 | 38.5 | 2.75 MB/s | 2.38 MB/s |
+| am4 | 7.8 | 19.8 | 23.3 | 25.8 | 30.6 | 28.0 | 38.5 | 2.70 MB/s | 2.06 MB/s |
+| f11 | 10.5 | 22.1 | 25.3 | 26.1 | 30.6 | 25.8 | 36.4 | 2.49 MB/s | 2.06 MB/s |
+| t11 | 14.1 | 29.1 | 32.3 | 35.1 | 39.6 | 25.4 | 36.1 | 1.95 MB/s | 1.59 MB/s |
+
+The raw counts (clock cycles N / R / W / H / V / S): lsi `630EE 899AE 9EEAD 76407 820BC 2D7C3`, am4 `4BCF3 8BD81 B77B5 76DAB 9AA1D 2D8DE`, f11 `66D0D 97D54 B7908 84825 9C4CE 30B4B`,
+t11 `89565 C1ECC EDB37 AEDBC D2A62 3A7E2` (hex). Bus cycles: the lsi, am4, f11 and the vm1 make 39961 in N and 58393 in R, the vm2 and vm3 43033 and 61465.
+
+- **The memory part is the same for all seven**: a read miss costs 25.3 to 28.6 clocks per line (0.8 to 0.9 us at 31.5 MHz) whatever the CPU, and a write miss 36 to 42 clocks more than a write hit. The differences between the CPUs are the
+  CPUs'. Their order for a sequential read: vm2 (3.6 MB/s), lsi, am4, vm3, f11, vm1, t11 (1.95 MB/s, the slowest, 4.9 times the register-move cost of the vm2).
+- **The t11 makes two bus cycles for every write** (0x1441D bus cycles in W and 0x1459D in V against 0xE41D and 0xE59D in R and H: 24576 more): it reads the word before it writes it. No other CPU does.
+- **Write hits cost more than read hits on the lsi, am4, f11, t11 and vm1** (by 2 to 12 clocks per word); the vm2 and vm3 make a write hit cheaper than a read hit.
+- The PI program and the memory test of the other CPUs from the PSRAM were not run, only this benchmark; the link test (`board_link_test.py`) was not run on these four.
+
+### FPGA resources (GW1NR-9C: 8640 LUT4, 6480 registers, 4320 CLS, 26 BSRAM, 2 PLL)
+
+From `project.rpt.txt` of the Gowin build (place and route report, 31.5 MHz targets; the 22.5 MHz builds differ by tens of LUTs). "Logic" counts LUT, ALU and the 16-bit RAM (SSRAM) cells together; BSRAM are blocks of 18 Kbit.
+
+| design | logic | LUT4 | ALU | SSRAM | registers (FF) | CLS | BSRAM (of 26) | IOLOGIC |
+|---|---|---|---|---|---|---|---|---|
+| vm2, 16 KB in the BSRAM (`vm2_mux_31_5`, no PSRAM) | 3011 (34 %) | 2511 | 212 | 48 | 1012 | 43 % | 8 (30 %) | 0 % |
+| PSRAM bring-up (`psram_test_31_5`, no CPU) | 2515 (29 %) | 1937 | 362 | 36 | 1510 | 38 % | 2 (7 %) | 20 % |
+| vm1 PSRAM | 4069 (47 %) | 3211 | 438 | 70 | 1787 | 59 % | 5 (19 %) | 20 % |
+| vm2 PSRAM | 4283 (49 %) | 3538 | 445 | 50 | 1950 | 64 % | 5 (19 %) | 20 % |
+| vm3 PSRAM | 5872 (67 %) | 5098 | 474 | 50 | 2824 | 87 % | 5 (19 %) | 20 % |
+| lsi PSRAM | 3873 (44 %) | 3147 | 426 | 50 | 1755 | 59 % | 7 (26 %) | 20 % |
+| am4 PSRAM | 3213 (37 %) | 2426 | 439 | 58 | 1557 | 48 % | 9 (34 %) | 20 % |
+| f11 PSRAM | 5558 (64 %) | 4796 | 462 | 50 | 2565 | 83 % | 9 (34 %) | 20 % |
+| t11 PSRAM | 3904 (45 %) | 3173 | 431 | 50 | 1725 | 58 % | 5 (19 %) | 20 % |
+
+- The controller with the cache and the pins costs about 1500 LUT, 360 ALU, 1500 registers, 2 BSRAM (the 2 KB cache) and 20 IOLOGIC (12 ODDR, 8 IDDR) (the bring-up design minus the link and the host memory port).
+  The BSRAM that held the 16 KB RAM of the vm2 (8 blocks) is free: a PSRAM design uses 5 blocks for the vm1 / vm2 / vm3 / t11 (cache, register RAM, link FIFOs), 7 to 9 for the lsi, am4, f11 (more blocks for their own ROM / RAM; not looked into which).
+- **The vm3 (87 % CLS) and f11 (83 %) are the full ones**; with `wb_dbg` or more peripherals they would not fit without the PSRAM replaced by the BSRAM RAM or other savings. The vm1, vm2, lsi, am4 and t11 leave 35 to 60 % of the CLS.

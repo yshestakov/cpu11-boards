@@ -24,6 +24,10 @@ RATIO = {18: (3, 2), 30: (9, 10), 22.5: (6, 5), 27: (1, 1), 31.5: (6, 7), 36: (3
 CPU = {
     'vm1': (1, 'cpu_vm1: true, image_vm1: true', {'BTN_HIGH': 0, 'CPU_REGS': 1}),
     'vm2': (2, 'cpu_vm2: true, image_vm2: true', {'BTN_HIGH': 0}),
+    'lsi': (4, 'cpu_lsi: true, image_lsi: true', {'BTN_HIGH': 0}),
+    't11': (5, 'cpu_t11: true, image_t11: true', {'BTN_HIGH': 0, 'CPU_REGS': 2, 'ACK_UNMAPPED': 1, 'START': 5}),
+    'f11': (6, 'cpu_f11: true, image_f11: true', {'BTN_HIGH': 0, 'GPIO_ADDR': 4194252, 'GPIO_AMASK': 4194300, 'GPIO_SEL': 0}),
+    'am4': (7, 'cpu_am4: true, image_am4: true', {'BTN_HIGH': 0}),
     'vm3': (3, 'cpu_vm3: true, image_vm3: true', {'BTN_HIGH': 0, 'GPIO_ADDR': 4194252, 'GPIO_AMASK': 4194300, 'GPIO_SEL': 1}),
 }
 DBGIMG = {'vm2': 'image_dbg_demo_vm2'}
@@ -59,6 +63,14 @@ PSRAM_SOC = [
     ('vm2_psram_bench_31_5', 'vm2', 'image_vm2_psrambench', 15, 8192, 'the speed of the RAM measured with wb_timer (tst/vm1_psrambench.s)', 31.5),
     ('vm3_psram_bench_22_5', 'vm3', 'image_vm2_psrambench', 15, 8192, 'the speed of the RAM measured with wb_timer (tst/vm1_psrambench.s)', 22.5),
     ('vm3_psram_bench_31_5', 'vm3', 'image_vm2_psrambench', 15, 8192, 'the speed of the RAM measured with wb_timer (tst/vm1_psrambench.s)', 31.5),
+    ('lsi_psram_bench_22_5', 'lsi', 'image_vm2_psrambench', 15, 8192, 'the speed of the RAM measured with wb_timer (tst/vm1_psrambench.s)', 22.5),
+    ('lsi_psram_bench_31_5', 'lsi', 'image_vm2_psrambench', 15, 8192, 'the speed of the RAM measured with wb_timer (tst/vm1_psrambench.s)', 31.5),
+    ('am4_psram_bench_22_5', 'am4', 'image_vm2_psrambench', 15, 8192, 'the speed of the RAM measured with wb_timer (tst/vm1_psrambench.s)', 22.5),
+    ('am4_psram_bench_31_5', 'am4', 'image_vm2_psrambench', 15, 8192, 'the speed of the RAM measured with wb_timer (tst/vm1_psrambench.s)', 31.5),
+    ('f11_psram_bench_22_5', 'f11', 'image_vm2_psrambench', 15, 8192, 'the speed of the RAM measured with wb_timer (tst/vm1_psrambench.s)', 22.5),
+    ('f11_psram_bench_31_5', 'f11', 'image_vm2_psrambench', 15, 8192, 'the speed of the RAM measured with wb_timer (tst/vm1_psrambench.s)', 31.5),
+    ('t11_psram_bench_22_5', 't11', 'image_vm1_psrambench', 15, 8192, 'the speed of the RAM measured with wb_timer (tst/vm1_psrambench.s)', 22.5),
+    ('t11_psram_bench_31_5', 't11', 'image_vm1_psrambench', 15, 8192, 'the speed of the RAM measured with wb_timer (tst/vm1_psrambench.s)', 31.5),
     ('vm1_psram_mem_31_5', 'vm1', 'image_vm1_memtest', 15, 8192, 'the memory test (a pattern over 8 KB .. 56 KB)', 31.5),
 ]
 

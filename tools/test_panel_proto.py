@@ -340,7 +340,7 @@ class CodecTest(unittest.TestCase):
                 b.close()
 
     def test_board_names(self):
-        self.assertEqual((pp.BOARD_NAMES[1], pp.BOARD_NAMES[2], pp.BOARD_NAMES[3]), ("qa7", "de0", "nano20k"))
+        self.assertEqual((pp.BOARD_NAMES[1], pp.BOARD_NAMES[2], pp.BOARD_NAMES[3], pp.BOARD_NAMES[4]), ("qa7", "de0", "nano20k", "nano9k"))
 
     def test_unknown_board_number(self):
         s = pp.PanelState()

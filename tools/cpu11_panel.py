@@ -13,7 +13,7 @@ bitstream with the panel channel. The numbers of LEDs and keys and the CPU/PLL a
     cpu11_panel.py keys MASK                                     set all virtual keys, MASK is a number
     cpu11_panel.py serve [--host 127.0.0.1] [--port 8080]        web server: WebUI at /, WebSocket /ws, JSON /api/state
                          [--static DIR] [--refresh 5]            (index.html of DIR, default tools/panel_web)
-    cpu11_panel.py serve --demo qa7|de0|nano20k|qa7_ddr3        the same with a simulated board, no hardware needed
+    cpu11_panel.py serve --demo qa7|de0|nano20k|nano9k|qa7_ddr3        the same with a simulated board, no hardware needed
     cpu11_panel.py stats [--watch SECONDS] [--interval 1]       the counters of the DDR3 cache (hits, misses, longest access)
 
 The FPGA keeps the virtual presses until they change, also after this script ended. It cannot tell
@@ -119,7 +119,7 @@ def main(argv=None):
     sv.add_argument("--port", type=int, default=8080)
     sv.add_argument("--static", help="directory with the WebUI (index.html), default tools/panel_web if present")
     sv.add_argument("--refresh", type=float, default=5.0, help="seconds between two requests for the full state")
-    sv.add_argument("--demo", choices=("qa7", "de0", "nano20k", "qa7_ddr3"), help="serve a simulated board instead of the panel channel (to try the WebUI)")
+    sv.add_argument("--demo", choices=("qa7", "de0", "nano20k", "nano9k", "qa7_ddr3"), help="serve a simulated board instead of the panel channel (to try the WebUI)")
     args = ap.parse_args(argv)
 
     labels = None

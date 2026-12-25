@@ -24,7 +24,7 @@
 //                                3  reserved (display)
 //                                4  CPU ID: 1 vm1, 2 vm2, 3 vm3, 4 lsi, 5 t11, 6 f11, 7 am4 (not sent if 0)
 //                                5  PLL: (frequency in MHz - 50) / 5, 50..125 MHz (not sent below 50 MHz)
-//                                6  board ID: 1 qa7, 2 de0, 3 nano20k (not sent if 0)
+//                                6  board ID: 1 qa7, 2 de0, 3 nano20k, 4 nano9k (not sent if 0)
 //                                7  clock record (after the board ID, not sent if the clock is 0): 0xFA, then five bytes 0xF0|d, the BCD
 //                                   digits of the system clock in units of 10 kHz, most significant first (ddd.dd MHz, 0.00 .. 999.99), then 0xFB.
 //                                   arg 0..9 is a digit, 0xA (0xFA) starts and 0xB (0xFB) ends a record; a host drops a record with the wrong

@@ -55,7 +55,7 @@ LEDs and keys work without it, unstyled). The page connects to `/ws` and reconne
   (the key is 1 but the server does not hold it) gets a dashed outline and the note "pressed on the board": it cannot be
   released from the page. "release all" releases every virtual key; the page also releases its held buttons when the
   window loses focus, is hidden or closed.
-- **Board files** `boards/<board>.json` (chosen by the board ID of INFO: `qa7`, `de0`, `nano20k`) give the names, colours, titles,
+- **Board files** `boards/<board>.json` (chosen by the board ID of INFO: `qa7`, `de0`, `nano20k`, `nano9k`) give the names, colours, titles,
   the `kind` of every key (`push` or `slide`) and a `warn` text for the reset keys; a labels file of the server can
   override names and kinds. Without a file every LED and key gets a generic name and the keys are push buttons. The
   number of LEDs and keys always comes from the board, never from the file.
@@ -67,7 +67,7 @@ Use an ssh tunnel (`ssh -L 8080:localhost:8080 <server host>`, then open `http:/
 knowing that anybody who can reach that address can press the keys, the reset buttons included. The server prints the
 tunnel command at start; a busy port gives a message and the exit code 1 (`--port` chooses another).
 
-To try it without a board: `cpu11_panel.py serve --demo qa7` (or `de0`, `nano20k`) simulates the board (a walking LED, the reset
+To try it without a board: `cpu11_panel.py serve --demo qa7` (or `de0`, `nano20k`, `nano9k`) simulates the board (a walking LED, the reset
 keys of the QA7 light the reset LEDs) and serves the page at `http://127.0.0.1:8080/`.
 
 Tested: the page logic in an embedded JavaScript engine (`tools/test_panel_web.py`), the page against the script (every
@@ -81,6 +81,13 @@ The board has two push buttons (S1, S2) and six LEDs (`boards/nano20k`, board ID
 timer enable, the slow clock and the halt request (**no switch on the board: the host only**), key 3 is S1 (the reset, as the reset buttons of the other boards) and key 4 is S2 (reported
 only). The panel reports 8 LEDs, the status LEDs of the SoC; the board shows the first 6 of them, so LED6 and LED7 exist only on the host. The WebUI board file is `tools/panel_web/boards/nano20k.json`,
 the demo is `cpu11_panel.py serve --demo nano20k`. The clock is reported exactly by the clock record (op 7: 60.75 MHz shows as 60.75); bitstreams built before it was added show the rounded op 5 only (60 MHz).
+
+
+## The Tang Nano 9K
+
+`boards/nano9k`, board ID 4, see `docs/board-nano9k.md`: **2 keys and 6 LEDs**, as on the board. Key 0 is S1 (resets, physical or virtual), key 1 is S2 (reported only); there are no timer, slow clock and halt
+keys (the SoC inputs are 0). The panel reports the first 6 status LEDs of the SoC (`wb_soc` `PANEL_SOC_LEDS = 6`, active low, 1.8 V). The WebUI board file is `tools/panel_web/boards/nano9k.json`,
+the demo is `cpu11_panel.py serve --demo nano9k`.
 
 ## In the SoC and on the QA7
 
@@ -123,7 +130,7 @@ reserved control bytes are ignored.
 | op 3, arg n | FPGA to host | a **nibble of the statistics record** (only between its start and end marker, ignored elsewhere); otherwise reserved (display) |
 | op 4, arg n | FPGA to host | CPU ID: 1 vm1, 2 vm2, 3 vm3, 4 lsi, 5 t11, 6 f11, 7 am4; not sent if 0 |
 | op 5, arg n | FPGA to host | system clock `(MHz - 50) / 5`, 50..125 MHz, **rounded down to 5 MHz**; not sent below 50 MHz (kept for hosts that do not know op 7) |
-| op 6, arg n | FPGA to host | board ID: 1 `qa7`, 2 `de0`, 3 `nano20k`; not sent if 0 |
+| op 6, arg n | FPGA to host | board ID: 1 `qa7`, 2 `de0`, 3 `nano20k`, 4 `nano9k`; not sent if 0 |
 | op 7, arg 0xA, 0..9, 0xB | FPGA to host | **clock record**: `0xFA`, five bytes `0xF0 \| d`, `0xFB`; see below; not sent if the clock is 0 |
 | op 7, arg 0xC, 0..9, 0xD | FPGA to host | **memory record**: `0xFC`, five bytes `0xF0 \| d`, `0xFD`; see below; not sent if the memory type is 0 |
 | op 7, arg 0xE, 0xF | FPGA to host | start and end of the **statistics record** (`0xFE`, the type and the nibbles as op 3 bytes, `0xFF`); sent only on request, see below |

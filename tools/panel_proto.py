@@ -27,7 +27,7 @@ import select
 import time
 
 CPU_NAMES = {1: "vm1", 2: "vm2", 3: "vm3", 4: "lsi", 5: "t11", 6: "f11", 7: "am4"}
-BOARD_NAMES = {1: "qa7", 2: "de0", 3: "nano20k"}
+BOARD_NAMES = {1: "qa7", 2: "de0", 3: "nano20k", 4: "nano9k"}
 MEM_TYPES = {1: "block RAM", 2: "SDRAM", 3: "DDR3"}
 STAT_DDR3_CACHE = 1
 STAT_NIBBLES = {STAT_DDR3_CACHE: 36}               # the size of the records the host knows, in nibbles after the type

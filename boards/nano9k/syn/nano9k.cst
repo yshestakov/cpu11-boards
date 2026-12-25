@@ -1,0 +1,30 @@
+// Pins of the Sipeed Tang Nano 9K (schematic Tang_Nano_9k_3672, sheet GW1NR 9K; the pin numbers are those of the QN88P package)
+// 27 MHz oscillator (bank 1, 3.3 V)
+IO_LOC "clk27" 52;
+IO_PORT "clk27" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+
+// S1 (pin 3) and S2 (pin 4): bank 3 is 1.8 V; 10 K pull-up to VCCO3_1V8 and the key to ground (reads 0 when pressed, macro NANO9K_BTN_HIGH 0; to be checked on the board)
+IO_LOC "key[0]" 3;
+IO_LOC "key[1]" 4;
+IO_PORT "key[0]" IO_TYPE=LVCMOS18 PULL_MODE=UP;
+IO_PORT "key[1]" IO_TYPE=LVCMOS18 PULL_MODE=UP;
+
+// LED1..LED6 (bank 3, 1.8 V, active low: the LED goes to VCCO3_1V8)
+IO_LOC "led[0]" 10;
+IO_LOC "led[1]" 11;
+IO_LOC "led[2]" 13;
+IO_LOC "led[3]" 14;
+IO_LOC "led[4]" 15;
+IO_LOC "led[5]" 16;
+IO_PORT "led[0]" IO_TYPE=LVCMOS18 PULL_MODE=NONE DRIVE=8;
+IO_PORT "led[1]" IO_TYPE=LVCMOS18 PULL_MODE=NONE DRIVE=8;
+IO_PORT "led[2]" IO_TYPE=LVCMOS18 PULL_MODE=NONE DRIVE=8;
+IO_PORT "led[3]" IO_TYPE=LVCMOS18 PULL_MODE=NONE DRIVE=8;
+IO_PORT "led[4]" IO_TYPE=LVCMOS18 PULL_MODE=NONE DRIVE=8;
+IO_PORT "led[5]" IO_TYPE=LVCMOS18 PULL_MODE=NONE DRIVE=8;
+
+// UART of the BL702 (as seen from the FPGA; bank 2, 3.3 V): pin 17 FPGA_TX, pin 18 FPGA_RX
+IO_LOC "uart_txd" 17;
+IO_LOC "uart_rxd" 18;
+IO_PORT "uart_txd" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_PORT "uart_rxd" IO_TYPE=LVCMOS33 PULL_MODE=UP;

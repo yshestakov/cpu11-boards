@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""panel_demo - a simulated board behind the panel protocol, for `cpu11_panel.py serve --demo qa7|de0|nano20k`.
+"""panel_demo - a simulated board behind the panel protocol, for `cpu11_panel.py serve --demo qa7|de0|nano20k|nano9k`.
 
 It answers like wb_panel does (INFO, report all, virtual key nibbles, change bytes for the LEDs and the
 effective keys), so the WebUI can be tried and developed without a board. The LEDs run a pattern; on the QA7
@@ -17,6 +17,7 @@ BOARDS = {
     "qa7": dict(n_leds=8, n_keys=6, cpu=2, pll=95, board=1, mem=(1, 4, 4)),          # (type, log2 of the memory in KB, log2 of the window)
     "de0": dict(n_leds=10, n_keys=13, cpu=3, pll=100, board=2, mem=(1, 5, 5)),
     "nano20k": dict(n_leds=8, n_keys=5, cpu=2, pll=60.75, board=3, mem=(1, 4, 4)),
+    "nano9k": dict(n_leds=6, n_keys=2, cpu=2, pll=31.5, board=4, mem=(1, 4, 4)),
     "qa7_ddr3": dict(n_leds=8, n_keys=6, cpu=6, pll=100, board=1, mem=(3, 18, 11), stats=True),     # the QA7 with the DDR3: the counters run
 }
 

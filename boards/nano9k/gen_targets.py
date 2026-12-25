@@ -51,6 +51,9 @@ PSRAM_SOC = [
     ('vm1_psram_31_5',     'vm1', 'image_vm1',         15, 8192, 'the test program (PI)', 31.5),
     ('vm1_psram_36',       'vm1', 'image_vm1',         15, 8192, 'the test program (PI)', 36),
     ('vm1_psram_40_5',     'vm1', 'image_vm1',         15, 8192, 'the test program (PI)', 40.5),
+    ('vm1_psram_bench_22_5', 'vm1', 'image_vm1_psrambench', 15, 8192, 'the speed of the RAM measured with wb_timer (tst/vm1_psrambench.s)', 22.5),
+    ('vm1_psram_bench_31_5', 'vm1', 'image_vm1_psrambench', 15, 8192, 'the speed of the RAM measured with wb_timer (tst/vm1_psrambench.s)', 31.5),
+    ('vm1_psram_bench_36',   'vm1', 'image_vm1_psrambench', 15, 8192, 'the speed of the RAM measured with wb_timer (tst/vm1_psrambench.s)', 36),
     ('vm1_psram_mem_31_5', 'vm1', 'image_vm1_memtest', 15, 8192, 'the memory test (a pattern over 8 KB .. 56 KB)', 31.5),
 ]
 
@@ -121,6 +124,8 @@ def generate():
                  "`define NANO9K_PSRAM 1", "`define NANO9K_SYS_CLOCK %d" % clk, "`define NANO9K_LINK_BAUD %d" % lb, "`define NANO9K_CPU_ID %d" % cid,
                  "`define NANO9K_PLL_IDIV %d" % (i - 1), "`define NANO9K_PLL_FBDIV %d" % (fb - 1), "`define NANO9K_PLL_ODIV %d" % odiv(f), "`define NANO9K_PLL_PSDA %s" % PSDA,
                  "`define NANO9K_MEM_AW %d" % maw, "`define NANO9K_IMG_WORDS %d" % words]
+        if img.endswith('psrambench'):
+            extra = dict(extra, TIMER=1)
         lines += ["`define NANO9K_%s %s" % (k, v) for k, v in extra.items()]
         files['syn/nano9k_%s.v' % tname] = '\n'.join(lines) + '\n'
         regions['psram_soc'][0] += "  defs_%s:\n    files:\n      - syn/nano9k_%s.v: {file_type: verilogSource}\n\n" % (tname, tname)

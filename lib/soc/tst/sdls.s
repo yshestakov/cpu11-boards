@@ -7,12 +7,15 @@
 /    the sectors per cluster, the reserved sectors, the number of FATs, the number of root entries and the sectors per FAT; the root directory starts after the FATs.
 / 4. the subdirectories of the root: each directory that was found is listed after the root, by following its chain of clusters in the FAT (12 bit entries, 0xFF8 .. 0xFFF end the chain);
 /    one level only, the entries are the same as in the root, with . and ..
+/ 5. the files of DUMPMAX bytes or less (not the photos) are dumped in hex and ASCII after their line of the listing, following their chain of clusters.
 / 3. the root directory: for every entry that is in use the name, the extension and the size in bytes (decimal) or <DIR>; the volume label is shown as <VOL>, long file name entries
 /    and deleted entries are skipped.
 
         BUF     = 020000                / a sector of the card
         BUF2    = 021000                / the reference copy of block 0
         FATBUF  = 022000                / two sectors of the FAT
+        BUF3    = 024000                / a sector of a file that is dumped
+        DUMPMAX = 04000                 / files of this size (2048 bytes) or less are dumped
 
         .text
         . = 01000
@@ -350,6 +353,96 @@ getw:   movb    1(r0), r1
         bis     r1, r0
         rts     pc
 
+/ dumpfile: r0 = an entry of a file; if the file is small (DUMPMAX bytes or less) its contents in hex and ASCII, 16 bytes a line: the offset, the bytes, the characters; keeps lbal and lbah
+dumpfile:
+        mov     lbal, -(sp)
+        mov     lbah, -(sp)
+        tst     036(r0)                 / the size is 32 bits: the high word must be 0
+        bne     9f
+        mov     034(r0), dpr            / the bytes that are left
+        beq     9f
+        cmp     dpr, $DUMPMAX
+        bhi     9f
+        mov     032(r0), dcl2           / the first cluster
+        beq     9f
+        clr     doff
+1:      mov     dcl2, r0
+        jsr     pc, clus2lba
+        mov     spc, dsec
+2:      mov     $BUF3, r0
+        jsr     pc, readsec
+        bcc     3f
+        jmp     fail
+3:      mov     $01000, r0              / the bytes of this sector: 512 or what is left
+        cmp     dpr, r0
+        bhis    4f
+        mov     dpr, r0
+4:      sub     r0, dpr
+        jsr     pc, dumpsec
+        tst     dpr
+        beq     9f
+        inc     lbal
+        bne     5f
+        inc     lbah
+5:      dec     dsec
+        bne     2b
+        mov     dcl2, r0                / the next cluster of the chain
+        jsr     pc, fatnext
+        mov     r0, dcl2
+        cmp     r0, $07770
+        bhis    9f
+        cmp     r0, $2
+        blo     9f
+        br      1b
+9:      mov     (sp)+, lbah
+        mov     (sp)+, lbal
+        rts     pc
+
+/ dumpsec: r0 = the number of bytes (at most 512) of the sector at BUF3 to print, the offset in the file is `doff`
+dumpsec:
+        mov     r0, dn
+        mov     $BUF3, r4
+1:      tst     dn
+        beq     9f
+        mov     $020, r5                / this line: 16 bytes or what is left
+        cmp     dn, r5
+        bhis    2f
+        mov     dn, r5
+2:      mov     r5, lcount
+        sub     r5, dn
+        mov     doff, r0
+        jsr     pc, put16
+        mov     r4, r2                  / the bytes of the line
+3:      movb    (r4)+, r0
+        jsr     pc, put8
+        dec     r5
+        bne     3b
+        mov     $020, r5                / the missing bytes of a short line
+        sub     lcount, r5
+        beq     5f
+4:      mov     $040, r3
+        jsr     pc, putc
+        jsr     pc, putc
+        jsr     pc, putc
+        dec     r5
+        bne     4b
+5:      mov     $040, r3
+        jsr     pc, putc
+        mov     lcount, r5              / the characters
+6:      movb    (r2)+, r3
+        cmp     r3, $040
+        blt     7f
+        cmp     r3, $0177
+        blo     8f
+7:      mov     $056, r3                / .
+8:      jsr     pc, putc
+        dec     r5
+        bne     6b
+        jsr     pc, crlf
+        add     lcount, doff
+        br      1b
+9:      rts     pc
+
 / chkfile: r0 = an entry of a file; prints the number of clusters of its chain and whether it is what the size needs
 chkfile:
         mov     r0, -(sp)               / the entry
@@ -463,6 +556,10 @@ entry:  mov     r4, -(sp)
         mov     (sp), r0
         jsr     pc, chkfile             / the chain of clusters of the file against its size
 8:      jsr     pc, crlf
+        bit     $030, attr              / not a directory, not the volume label
+        bne     9f
+        mov     (sp), r0
+        jsr     pc, dumpfile
 9:      mov     (sp)+, r4
         rts     pc
 
@@ -522,6 +619,12 @@ nleft:  .word   0
 fcl:    .word   0
 foff:   .word   0
 nclus:  .word   0
+dcl2:   .word   0
+dsec:   .word   0
+dpr:    .word   0
+doff:   .word   0
+dn:     .word   0
+lcount: .word   0
 cnt:    .word   0
 dirtab: . = . + 0340                    / 16 directories: 11 characters of the name, a zero, the first cluster
 

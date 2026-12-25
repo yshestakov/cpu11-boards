@@ -166,3 +166,24 @@ file `P1000003` is not there (deleted or never written). Not done: reading the c
 
 **A trap of this assembler** (found on the way): a conditional branch reaches only 127 words and `pdp11-aout-as` does **not** report a branch that is too far, it wraps the offset (a `br` to the end of a routine that had grown
 became a jump back into another routine and the program restarted at random). `lib/soc/tst/brcheck.py <linked a.out>` lists the branches that leave their routine or are near the limit (the largest here is 99 words; the three "cross-function" hits in `putdec`/`crlf` are the table `pow10` read as code); keep the routines short.
+
+### Hex dump of small files (2026-12-25)
+
+While it walks the tree `sdls` dumps every file of `DUMPMAX` (2048) bytes or less right after its line, following the chain of clusters (`dumpfile`, `dumpsec`, `put8` in `sdlib.s`): the offset, 16 bytes in hex, the characters.
+The photos are bigger and are not dumped. The four small files of this card (run on the DE0, the output ends with the last byte of the file, 946 bytes = `03B1` for `KEY-6.DAT`):
+
+```
+FSEVEN~1     36  1 cl ok
+0000 38 45 32 45 41 32 32 39 2D 33 38 31 43 2D 34 33  8E2EA229-381C-43
+0010 33 33 2D 41 46 32 36 2D 37 44 42 37 44 38 34 30  33-AF26-7DB7D840
+0020 33 36 36 42                                      366B
+...
+INDEXE~1     76  1 cl ok
+0000 7B 00 34 00 33 00 39 00 44 00 34 00 43 00 33 00  {.4.3.9.D.4.C.3.
+...
+0040 42 00 44 00 30 00 33 00 45 00 7D 00              B.D.0.3.E.}.
+```
+
+`FSEVEN~1` (the `.fseventsd` of a Mac) holds a UUID, `INDEXE~1` (`IndexerVolumeGuid` of Windows) a GUID in UTF-16: `{439D4C34-AB7F-4CB6-A38D-5CFEEADBD03E}`. The two `KEY-*.DAT` files
+(946 and 112 bytes) are binary (ASN.1 data of a camera / the card, starting with `30 82`). The dump ends at the size of the file, and a short last line is padded.
+Compared with a host read of the card? No: the readable contents (a UUID and a GUID, text of the right length) and the chain check are the evidence.

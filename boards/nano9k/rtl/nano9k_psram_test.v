@@ -15,6 +15,12 @@
 // the cache lines, default 7). The I reply of the host tool has the hits, misses and write-backs of the cache; `slow` counts the accesses of more than 62 clocks.
 //______________________________________________________________________________
 //
+`ifndef NANO9K_PS_RDOFF
+`define NANO9K_PS_RDOFF 7             // read capture offset of psram_hb (clocks), measured at 31.5 MHz
+`endif
+`ifndef NANO9K_PS_PAIR
+`define NANO9K_PS_PAIR 1              // pairing of the IDDR samples of psram_io_gw
+`endif
 `ifndef NANO9K_CACHE_AW
 `define NANO9K_CACHE_AW 7
 `endif
@@ -64,7 +70,7 @@ wire [31:0]  cnt_slow, cnt_hit, cnt_miss, cnt_evict;
 wire        phy_reset_n, cs_n, ck_en, dq_oe, rwds_a, rwds_b, rwds_oe;
 wire [7:0]  dq_a, dq_b, cap_a, cap_b;
 
-wb_psram #(.ADDR_W(ADDR_W), .CACHE_AW(`NANO9K_CACHE_AW), .SLOW_THR(62), .CLK_MHZ((SYSCLK + 999999) / 1000000)) psram
+wb_psram #(.ADDR_W(ADDR_W), .CACHE_AW(`NANO9K_CACHE_AW), .SLOW_THR(62), .CLK_MHZ((SYSCLK + 999999) / 1000000), .RD_OFF(`NANO9K_PS_RDOFF)) psram
 (
    .wb_clk_i(clk), .rst_i(rst), .lock_i(locked),
    .adr_i(wb_adr), .dat_i(wb_dat_w), .dat_o(wb_dat_r), .cyc_i(wb_cyc), .stb_i(wb_stb), .we_i(wb_we), .sel_i(wb_sel), .ack_o(wb_ack), .ready_o(ready),
@@ -73,7 +79,7 @@ wb_psram #(.ADDR_W(ADDR_W), .CACHE_AW(`NANO9K_CACHE_AW), .SLOW_THR(62), .CLK_MHZ
    .lat_max(lat_max), .cnt_slow(cnt_slow), .cnt_hit(cnt_hit), .cnt_miss(cnt_miss), .cnt_evict(cnt_evict)
 );
 
-psram_io_gw io
+psram_io_gw #(.PAIR(`NANO9K_PS_PAIR)) io
 (
    .clk(clk), .clk_p(clk_ps), .phy_reset_n(phy_reset_n),
    .cs_n(cs_n), .ck_en(ck_en), .dq_a(dq_a), .dq_b(dq_b), .dq_oe(dq_oe), .rwds_a(rwds_a), .rwds_b(rwds_b), .rwds_oe(rwds_oe),
@@ -107,7 +113,12 @@ wb_hostmem #(.ADDR_W(ADDR_W), .TX_GAP(SYSCLK / (`NANO9K_LINK_BAUD / 10) + 8), .I
    .tx_data_o(hm_tx_data), .tx_valid_o(hm_tx_valid),
    .wb_adr_o(wb_adr), .wb_dat_o(wb_dat_w), .wb_dat_i(wb_dat_r), .wb_cyc_o(wb_cyc), .wb_stb_o(wb_stb),
    .wb_we_o(wb_we), .wb_sel_o(wb_sel), .wb_ack_i(wb_ack),
-   .calib_i(ready & (id == 16'h005F)), .hit_i(cnt_hit), .miss_i(cnt_miss), .evict_i(cnt_evict), .lat_max_i(lat_max), .slow_i(cnt_slow), .busy_o(hm_busy)
+`ifdef NANO9K_PS_NOGATE
+   .calib_i(ready),                          // diagnostics: the array test is not blocked by a wrong ID0 read
+`else
+   .calib_i(ready & (id == 16'h005F)),
+`endif
+   .hit_i(cnt_hit), .miss_i(cnt_miss), .evict_i(cnt_evict), .lat_max_i(lat_max), .slow_i(cnt_slow), .busy_o(hm_busy)
 );
 
 assign mx_tx_data  = {mx_rx_data[15:8], hm_tx_data};

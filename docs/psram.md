@@ -39,7 +39,7 @@ Facts found with a probe design on the board (not kept in the repository) (31.5 
 - an `ODDR` and an `IDDR` on one pin must have the same clock (`CK0012 ... different control net`), so DQ, RWDS and CS# are driven and sampled on `clk` and only CK uses `clk_ps`;
   the sampling point relative to CK is therefore set by the phase of `clk_ps`: 90 and 135 degrees read and write correctly, 180 reads (pairs shifted by a clock), 45, 0 and 270 degrees failed (the 270 degree case, `1100`, was not understood further). 90 is used;
 - the samples come late: the byte that the FPGA itself drives on DQ is seen on the `IDDR` five clocks after the register that holds it. The first byte of a read word is `q1` (falling edge) of a clock,
-  the second `q0` of the next one, the word is complete 7 clocks after the position of its beat (`RD_OFF = 7`; a register read answers one clock earlier);
+  the second `q0` of the next one, the word is complete 7 clocks after the position of its beat (`RD_OFF = 7`; a register read answers one clock earlier); **these values (`PAIR` 1, `RD_OFF` 7, CK 90 degrees) were measured at 22.5 .. 36 MHz and are not constants: at 40.5 MHz the pairing is the other one, see below**;
 - the read of ID0 gives `h005F`, CR0 reads back `h8FEF`, writes and reads of 8-word bursts agree.
 
 The testbench (`--target=sim`, Icarus; `fusesoc` needs `make`, otherwise run `iverilog -g2005 tb/gowin_io_models.v tb/hyperram_x8.v rtl/psram_io_gw.v rtl/psram_hb.v rtl/wb_psram.v tb/wb_psram_tb.v` in `lib/wb_psram`)
@@ -70,7 +70,7 @@ With the vm2 (`boards/nano9k` targets `vm2_psram_<MHz>` and `vm2_psram_mem_<MHz>
 | `vm2_psram_31_5`, `vm2_psram_mem_31_5` | 31.5 MHz | 28.6 / 23.1 MHz | **the timing report is below the clock, but both run**: link test 9/9, `MWVOK` 9 of 9 (8 warm resets and a power reset). The report is pessimistic for this build; not a margin to rely on |
 | `vm1_psram_22_5`, `vm1_psram_27`, `vm1_psram_31_5`, `vm1_psram_36` | 22.5 .. 36 MHz | 42.2, 43.1, 42.5, 39.7 MHz | link test 9/9 (31.5: the first try died on the bridge, the second passed) |
 | `vm1_psram_mem_22_5`, `vm1_psram_mem_31_5` | 22.5, 31.5 MHz | 41.6, 41.0 MHz | `MWVOK` (one run each) |
-| `vm1_psram_40_5` | 40.5 MHz | 43.2 MHz | **fails**: the echo works, but after a warm reset the CPU prints nothing; the PSRAM at 40.5 MHz was not investigated (CK phase, `RD_OFF` are fixed for ~30 MHz; the bring-up target was measured only at 31.5) |
+| `vm1_psram_40_5` | 40.5 MHz | 43.5 MHz | link test 9/9 **with the capture of 40.5 MHz** (`PAIR 0`, CK 135 degrees; see "The read capture depends on the clock" below). With the settings of 31.5 MHz it fails: the CPU prints nothing |
 
 The panel (`cpu11_panel.py info`): `memory PSRAM 4 MB, window 64 KB, clock 27 MHz`, `cache 2 KB, 128 lines of 16 bytes, BL 8` (memory type 4 of the memory record, [panel.md](panel.md)).
 
@@ -235,3 +235,23 @@ From `project.rpt.txt` of the Gowin build (place and route report, 31.5 MHz targ
 - The controller with the cache and the pins costs about 1500 LUT, 360 ALU, 1500 registers, 2 BSRAM (the 2 KB cache) and 20 IOLOGIC (12 ODDR, 8 IDDR) (the bring-up design minus the link and the host memory port).
   The BSRAM that held the 16 KB RAM of the vm2 (8 blocks) is free: a PSRAM design uses 5 blocks for the vm1 / vm2 / vm3 / t11 (cache, register RAM, link FIFOs), 7 to 9 for the lsi, am4, f11 (more blocks for their own ROM / RAM; not looked into which).
 - **The vm3 (87 % CLS) and f11 (83 %) are the full ones**; with `wb_dbg` or more peripherals they would not fit without the PSRAM replaced by the BSRAM RAM or other savings. The vm1, vm2, lsi, am4 and t11 leave 35 to 60 % of the CLS.
+
+### The read capture depends on the clock: 40.5 MHz needs `PAIR 0` and CK at 135 degrees
+
+The vm1 did not work at 40.5 MHz (CPU silent after the load; the echo of the multiplexer worked). The bring-up design `psram_test` shows it without a CPU: `tools/ddr3_test.py` reported `calibrated False` (the ID0 read is not `005F`) at 40.5 MHz for
+CK phases 90, 112.5 and 135 degrees, while the same design at 31.5 and **36 MHz calibrates** (positive control `psram_test_36`, with the settings of 31.5 MHz). The likely cause (not measured) is the read path: the delay from the pad to the IDDR is a fixed time,
+so with a shorter clock period (24.7 ns) the returning data fall into the other half of the clock than at 31.7 ns, and the pairing of the two bytes of a word (`psram_io_gw` `PAIR`) changes.
+
+Sweep of the real controller at 40.5 MHz, `psram_test_40_5_n_p<PSDA>_a<PAIR>_o<RD_OFF>` (the ID0 gate of the host test off, `test 0 65536` = write and read back 65536 words; `NANO9K_PS_PAIR`, `NANO9K_PS_RDOFF`, `NANO9K_PS_NOGATE`):
+
+| CK phase (PSDA) | PAIR | RD_OFF 6 | RD_OFF 7 | RD_OFF 8 |
+|---|---|---|---|---|
+| 90 degrees (`0100`) | 0 | 65536 errors | 6903 errors (marginal) | 65504 errors |
+| | 1 | 65536 | 65536 | 65504 |
+| 135 degrees (`0110`) | 0 | 65536 | **0 errors** | 65504 |
+| | 1 | 65536 | 65536 | 65504 |
+
+With `PAIR 0`, `RD_OFF 7` the phases 112.5 (`0101`), 135 (`0110`) and 157.5 degrees (`0111`) pass (0 errors in 65536 words), 90 degrees has 10 % errors and 180 degrees (`1000`) fails: the window is about three steps wide and 135 degrees is its middle.
+So the settings for 40.5 MHz are **`PAIR 0`, `RD_OFF 7`, `PSDA "0110"`** (`PSRAM_HIGH` in `gen_targets.py`; the 22.5 .. 36 MHz targets keep `PAIR 1`, 90 degrees). `psram_test_40_5` (with the ID0 gate) calibrates, its suite is **ALL OK** (spot checks, 1M words
+sequential 9.3 / 9.5 MB/s, strides, top of the memory, 0 errors), **`vm1_psram_40_5` passes the link test 9/9**; `vm1_psram_31_5` and `vm1_psram_36`, rebuilt with the new macros, still pass it (no regression).
+The 36 MHz limit given above was only the limit of what was tried; the clock above 40.5 MHz was not tried (the Fmax of the vm1 builds is 40..43.5 MHz). Other CPUs at 40.5 MHz were not run (their Fmax is 25..37 MHz).

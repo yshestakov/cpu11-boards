@@ -39,8 +39,19 @@ TARGETS = [
 
 # the PSRAM bring-up targets (no CPU, nano9k_psram_test.v): clocks in MHz; CK of the memory is clk + 90 degrees (PSDA 0100), the datasheet allows up to 83 MHz with the
 # latency of 3 clocks that wb_psram sets
-PSRAM_TESTS = [31.5]
+PSRAM_TESTS = [(31.5, '"0100"', '', {}), (36, '"0100"', '', {})]   # (MHz, PSDA, name suffix, extra macros of nano9k_psram_test.v)
+# 40.5 MHz: the read pairing is the other one (PAIR 0), the CK phase 135 degrees (the sweep below); with the ID0 gate, and the neighbours of the phase without the gate
+PSRAM_TESTS.append((40.5, '"0110"', '', {'PS_PAIR': 0}))
+for _psda in ('0101', '0111', '1000'):
+    PSRAM_TESTS.append((40.5, '"%s"' % _psda, '_n_p%s_a0_o7' % _psda, {'PS_PAIR': 0, 'PS_NOGATE': 1}))
+# the sweep of the read capture at 40.5 MHz (docs/psram.md): PAIR 0/1 x RD_OFF 6/7/8 x PSDA, the ID0 gate of the host test off (NOGATE: the array is judged alone)
+for _psda in ('0100', '0110'):
+    for _pair in (0, 1):
+        for _off in (6, 7, 8):
+            PSRAM_TESTS.append((40.5, '"%s"' % _psda, '_n_p%s_a%d_o%d' % (_psda, _pair, _off), {'PS_PAIR': _pair, 'PS_RDOFF': _off, 'PS_NOGATE': 1}))
 PSDA = '"0100"'
+# per clock: (PSDA, extra macros) where the 31.5 MHz capture does not work (psram_test sweep, docs/psram.md)
+PSRAM_HIGH = {40.5: ('"0110"', {'PS_PAIR': 0})}
 
 # the CPUs with the RAM in the PSRAM (wb_psram, define NANO9K_PSRAM): (target, cpu, image flag, MEM_AW, IMG_WORDS, description, MHz)
 PSRAM_SOC = [
@@ -139,19 +150,19 @@ def generate():
             region[1] += ("  %s_%s:\n    <<: *default\n    description: %s SoC at %g MHz%s, console and panel over the USB UART\n"
                           "    filesets: [defs_%s_%s, rtl, constraints]\n    flags: {%s}\n\n" %
                           (tag, n, cpu.upper(), f, " with the debug module on channel 4" if dbg else "", dn, n, flags))
-    for f in PSRAM_TESTS:
+    for f, psda, suf, xm in PSRAM_TESTS:
         i, fb = RATIO[f]
         clk = int(round(f * 1e6))
         div = clk // 921600
         lb = clk // div
-        n = name(f)
-        lines = ["// Macros of the target psram_test_%s: 27 MHz * %d / %d = %g MHz, VCO %g MHz, CK of the PSRAM 90 degrees after the clock, link divisor %d" % (n, fb, i, f, f * odiv(f), div),
+        n = name(f) + suf
+        lines = ["// Macros of the target psram_test_%s: 27 MHz * %d / %d = %g MHz, VCO %g MHz, CK of the PSRAM PSDA %s (x 22.5 degrees) after the clock, link divisor %d" % (n, fb, i, f, f * odiv(f), psda, div),
                  "`define NANO9K_SYS_CLOCK %d" % clk, "`define NANO9K_LINK_BAUD %d" % lb,
-                 "`define NANO9K_PLL_IDIV %d" % (i - 1), "`define NANO9K_PLL_FBDIV %d" % (fb - 1), "`define NANO9K_PLL_ODIV %d" % odiv(f), "`define NANO9K_PLL_PSDA %s" % PSDA]
+                 "`define NANO9K_PLL_IDIV %d" % (i - 1), "`define NANO9K_PLL_FBDIV %d" % (fb - 1), "`define NANO9K_PLL_ODIV %d" % odiv(f), "`define NANO9K_PLL_PSDA %s" % psda] + ["`define NANO9K_%s %s" % kv for kv in xm.items()]
         files['syn/nano9k_psram_test_%s.v' % n] = '\n'.join(lines) + '\n'
         regions['psram'][0] += "  defs_psram_test_%s:\n    files:\n      - syn/nano9k_psram_test_%s.v: {file_type: verilogSource}\n\n" % (n, n)
-        regions['psram'][1] += ("  psram_test_%s:\n    <<: *default\n    description: PSRAM bring-up at %g MHz, host memory test over the USB UART (tools/ddr3_test.py --id PS --clock %g --mem-bytes 0x400000)\n"
-                                "    filesets: [defs_psram_test_%s, rtl_psram, constraints]\n    toplevel: nano9k_psram\n\n" % (n, f, f, n))
+        regions['psram'][1] += ("  psram_test_%s:\n    <<: *default\n    description: PSRAM bring-up at %g MHz (%s), host memory test over the USB UART (tools/ddr3_test.py --id PS --clock %g --mem-bytes 0x400000)\n"
+                                "    filesets: [defs_psram_test_%s, rtl_psram, constraints]\n    toplevel: nano9k_psram\n\n" % (n, f, psda, f, n))
     for tname, cpu, img, maw, words, what, f in PSRAM_SOC:
         cid, flags, extra = CPU[cpu]
         i, fb = RATIO[f]
@@ -161,8 +172,9 @@ def generate():
         lines = ["// Macros of the target %s: the %s at %g MHz (27 MHz * %d / %d, VCO %g MHz) with the RAM in the embedded PSRAM behind wb_psram (lib/wb_psram), CK 90 degrees after the clock," % (tname, cpu, f, fb, i, f * odiv(f)),
                  "// link divisor %d. RAM window 2**%d words, %d words of the image are copied into the PSRAM: %s." % (div, maw, words, what),
                  "`define NANO9K_PSRAM 1", "`define NANO9K_SYS_CLOCK %d" % clk, "`define NANO9K_LINK_BAUD %d" % lb, "`define NANO9K_CPU_ID %d" % cid,
-                 "`define NANO9K_PLL_IDIV %d" % (i - 1), "`define NANO9K_PLL_FBDIV %d" % (fb - 1), "`define NANO9K_PLL_ODIV %d" % odiv(f), "`define NANO9K_PLL_PSDA %s" % PSDA,
+                 "`define NANO9K_PLL_IDIV %d" % (i - 1), "`define NANO9K_PLL_FBDIV %d" % (fb - 1), "`define NANO9K_PLL_ODIV %d" % odiv(f), "`define NANO9K_PLL_PSDA %s" % PSRAM_HIGH.get(f, (PSDA, {}))[0],
                  "`define NANO9K_MEM_AW %d" % maw, "`define NANO9K_IMG_WORDS %d" % words]
+        extra = dict(extra, **PSRAM_HIGH.get(f, (PSDA, {}))[1])
         if '_dbg_' in tname:
             extra = dict(extra, DEBUG=1)
         if img.endswith('psrambench'):

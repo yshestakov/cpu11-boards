@@ -35,6 +35,12 @@
 `ifndef NANO9K_CACHE_AW
 `define NANO9K_CACHE_AW 7
 `endif
+`ifndef NANO9K_PS_RDOFF
+`define NANO9K_PS_RDOFF 7                 // read capture of wb_psram / psram_io_gw (docs/psram.md): 7 / PAIR 1 up to 36 MHz, PAIR 0 at 40.5 MHz
+`endif
+`ifndef NANO9K_PS_PAIR
+`define NANO9K_PS_PAIR 1
+`endif
 `ifndef NANO9K_DEBUG
 `define NANO9K_DEBUG 0
 `endif
@@ -123,7 +129,7 @@ wire [31:0] cnt_slow, cnt_hit, cnt_miss, cnt_evict;
 wire        phy_reset_n, cs_n, ck_en, dq_oe, rwds_a, rwds_b, rwds_oe;
 wire  [7:0] dq_a, dq_b, cap_a, cap_b;
 
-wb_psram #(.ADDR_W(22), .MEMF("test.mem"), .IMG_WORDS(`NANO9K_IMG_WORDS), .CACHE_AW(`NANO9K_CACHE_AW), .SLOW_THR(40), .ACK_HOLD(1),
+wb_psram #(.ADDR_W(22), .MEMF("test.mem"), .IMG_WORDS(`NANO9K_IMG_WORDS), .CACHE_AW(`NANO9K_CACHE_AW), .SLOW_THR(40), .ACK_HOLD(1), .RD_OFF(`NANO9K_PS_RDOFF),
            .CLK_MHZ((SYSCLK + 999999) / 1000000)) psram
 (
    .wb_clk_i(sys_clk_p), .rst_i(psram_rst), .lock_i(sys_plock),
@@ -133,7 +139,7 @@ wb_psram #(.ADDR_W(22), .MEMF("test.mem"), .IMG_WORDS(`NANO9K_IMG_WORDS), .CACHE
    .lat_max(lat_max), .cnt_slow(cnt_slow), .cnt_hit(cnt_hit), .cnt_miss(cnt_miss), .cnt_evict(cnt_evict)
 );
 
-psram_io_gw psram_io
+psram_io_gw #(.PAIR(`NANO9K_PS_PAIR)) psram_io
 (
    .clk(sys_clk_p), .clk_p(clk_ps), .phy_reset_n(phy_reset_n),
    .cs_n(cs_n), .ck_en(ck_en), .dq_a(dq_a), .dq_b(dq_b), .dq_oe(dq_oe), .rwds_a(rwds_a), .rwds_b(rwds_b), .rwds_oe(rwds_oe),

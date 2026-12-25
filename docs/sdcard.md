@@ -75,3 +75,20 @@ Registers (word index in `sdwb.v`): 0 `CMD`, 1 `ARG`, 2 `FIFOA`, 3 `FIFOB`, 4 `P
 
 Core and bridge (items 1 and 2): small, simulation included. Item 5 (Quartus 13 on the foreign RTL) is the risk. The first
 run on the board with a console dump of block 0 is a day's work after that, the driver for RT-11 more.
+
+## Test program (written 2026-12-25, not run on the board yet)
+
+`lib/soc/tst/sdtest.s`, tape `sdtest.lda` (1329 bytes, start 01000), loaded by the boot ROM like `memsoak.lda`. It is read-only: CMD0, CMD8, CMD55 + ACMD41 until ready, CMD2 (CID), CMD3
+(RCA), CMD7, CMD17 of block 0, then prints on the console the CID, the RCA and the OCR, the first 32 bytes of the block (as 16-bit words, first byte = high byte), the last word
+(a boot signature 0x55AA shows as `55AA`) and `OK`, or `FAIL <stage> <status>` where the stage is the command (`0 8 A 2 3 7 R`) and the status the high and low half of the CMD register.
+The controller keeps its default clock (100 kHz at 100 MHz), CMD and DAT are push-pull (the PHY register is written first). The same sequence with the same PHY bits is what
+`lib/wb_sdio/tb/wb_sdio_tb.v` runs against the card model (4655 accesses, passes), but the PDP-11 code itself has not been run anywhere yet.
+
+```sh
+pdp11-aout-as -o sdtest.o lib/soc/tst/sdtest.s && pdp11-aout-ld -Ttext 0 -o sdtest.out sdtest.o
+python3 lib/soc/tst/mkmem.py sdtest.out sdtest.mem
+python3 lib/wb_bootrom/sw/mem2lda.py sdtest.mem lib/soc/tst/sdtest.lda --start 01000
+```
+
+Run it with `vm2_sdram_sd` loaded on the DE0 and the tape served on channel 1 (`tools/cpu11_mux.py --lda` or the tape server used for the soak), console on channel 0.
+If the card is an MMC, ACMD41 never gets ready (stage `A`): MMC uses CMD1.

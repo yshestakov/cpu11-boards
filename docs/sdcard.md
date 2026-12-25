@@ -85,10 +85,11 @@ The controller keeps its default clock (100 kHz at 100 MHz), CMD and DAT are pus
 `lib/wb_sdio/tb/wb_sdio_tb.v` runs against the card model (4655 accesses, passes), and the program itself ran on the board (below).
 
 ```sh
-pdp11-aout-as -o sdtest.o lib/soc/tst/sdtest.s && pdp11-aout-ld -Ttext 0 -o sdtest.out sdtest.o
-python3 lib/soc/tst/mkmem.py sdtest.out sdtest.mem
-python3 lib/wb_bootrom/sw/mem2lda.py sdtest.mem lib/soc/tst/sdtest.lda --start 01000
+lib/soc/tst/build_sd.sh            # sdtest.lda and sdls.lda (pdp11-aout-as -I, ld, mkmem.py, mem2lda.py); TMPDIR for the scratch directory
 ```
+
+The routines are in `lib/soc/tst/sdlib.s` (included by `sdtest.s` and `sdls.s`): `sdinit`, `readsec` (a sector number in `lbal:lbah` to 512 bytes in the byte order of the card), `setphy`, `cmd`, the console output.
+This assembler (`pdp11-aout-as`) reads a number without a leading zero as **decimal** (`13(r4)` is 13, not 11): write the octal numbers with the zero.
 
 Run it with `vm2_sdram_sd` loaded on the DE0 and the tape served on channel 1 (`tools/cpu11_mux.py --lda` or the tape server used for the soak), console on channel 0.
 If the card is an MMC, ACMD41 never gets ready (stage `A`): MMC uses CMD1.
@@ -102,3 +103,34 @@ printed the vector table at 040), not the card.
 
 The first run printed `FAIL` with a status of `FFFF FFFF`: the program's own wait for CMD17 (65536 polls) was shorter than the read of 512 bytes at the default clock (the divider 0xFC at 50 MHz
 is about 50 kHz, a block takes about 80 ms), so the wait is 32 times longer now. The clock of the SD card is the next thing to speed up (the PHY register).
+
+## The SD clock and the root directory of the FAT12 volume (`sdls.s`, 2026-12-25, run on the DE0)
+
+`lib/soc/tst/sdls.s`, tape `sdls.lda` (start 01000), same hardware and tape service as above.
+
+**The clock.** The divider is the low byte of the PHY register. With `OPT_DDR = OPT_SERDES = 0` the SD clock is about the system clock / (2 * n) (n = 2 is the maximum, the clock / 4 = 12.5 MHz at 50 MHz; the
+default 0xFC is about 100 kHz). The program reads block 0 at the default divider as the reference, then at n = 2, 3, 4, 6, 8, 12, 16 and compares the 512 bytes: **all seven read the same bytes as the
+reference** (n = 2, 12.5 MHz, included). It keeps the fastest passing divider plus one step as a margin (`USE 0003`: 8.3 MHz). A new divider takes effect at the next edge of the SD clock, so the PHY register
+reads back the old value for a while after a write (the first test of the bridge saw that). One card, one board, room temperature, one read per divider: not a stress test.
+
+**The volume.** Block 0 is an MBR, the partition starts at LBA 57 (`PART 0000 0039`) and is FAT12 with 32 sectors per cluster, 2 FATs of 3 sectors, 512 root entries; the root directory is at LBA 0x40 (57 + 1 reserved
++ 2 * 3 = 64, 32 sectors). The program prints the entries that are in use with their 8.3 names (long file name entries are skipped), the size in decimal or `<DIR>`, `<VOL>` for the volume label:
+
+```
+SD card, FAT12 root
+CID 0150 4153 3031 3642 437D 08CA 1600 55DB
+RCA CA16  OCR 80FF 8000
+CK 0002 0000 .. CK 0010 0000        (the divider and the number of words that differ from the reference)
+USE 0003
+PART 0000 0039 SPC 0020 FATS 0002 0003 ROOT 0000 0040 0200
+DCIM         <DIR>
+MISC         <DIR>
+PRIVATE1     <DIR>
+FSEVEN~1     <DIR>
+ECP_SH~1     <DIR>
+SYSTEM~1     <DIR>
+FILES 0006
+```
+
+Six directories and no file in the root (a camera card that was also on a Mac and a Windows PC: `FSEVEN~1` is `.fseventsd`, `SYSTEM~1` is `System Volume Information`). The `ECP_SH~1` and `PRIVATE1` names are the short names
+of long names that the program does not decode. Not done: following the FAT chain (reading a subdirectory or a file), long file names, FAT16/FAT32, writing.

@@ -79,6 +79,20 @@ PSRAM_SOC = [
     ('f11_psram_31_5', 'f11', 'image_f11', 20, 8192, 'the test program (PI), a 2 MB RAM window', 31.5),
     ('t11_psram_22_5', 't11', 'image_t11', 15, 8192, 'the test program', 22.5),
     ('t11_psram_31_5', 't11', 'image_t11', 15, 8192, 'the test program', 31.5),
+    ('vm3_psram_22_5', 'vm3', 'image_vm3', 20, 8192, 'the test program (PI), a 2 MB RAM window', 22.5),
+    ('vm3_psram_31_5', 'vm3', 'image_vm3', 20, 8192, 'the test program (PI), a 2 MB RAM window', 31.5),
+    ('vm3_psram_mem_31_5', 'vm3', 'image_vm2_memtest', 15, 8192, 'the memory test (a pattern over 8 KB .. 56 KB)', 31.5),
+    ('lsi_psram_mem_31_5', 'lsi', 'image_vm2_memtest', 15, 8192, 'the memory test (a pattern over 8 KB .. 56 KB)', 31.5),
+    ('am4_psram_mem_31_5', 'am4', 'image_vm2_memtest', 15, 8192, 'the memory test (a pattern over 8 KB .. 56 KB)', 31.5),
+    ('f11_psram_mem_31_5', 'f11', 'image_vm2_memtest', 15, 8192, 'the memory test (a pattern over 8 KB .. 56 KB)', 31.5),
+    ('t11_psram_mem_31_5', 't11', 'image_vm1_memtest', 15, 8192, 'the memory test (a pattern over 8 KB .. 56 KB)', 31.5),
+    ('vm1_psram_dbg_31_5', 'vm1', 'image_dbg_demo_vm1', 15, 8192, 'the debug module wb_dbg on channel 4 and its demo program (fit check)', 31.5),
+    ('vm2_psram_dbg_31_5', 'vm2', 'image_dbg_demo_vm2', 15, 8192, 'the debug module wb_dbg on channel 4 and its demo program (fit check)', 31.5),
+    ('vm3_psram_dbg_31_5', 'vm3', 'image_dbg_demo_vm3', 15, 8192, 'the debug module wb_dbg on channel 4 and its demo program (fit check)', 31.5),
+    ('lsi_psram_dbg_31_5', 'lsi', 'image_dbg_demo_vm3', 15, 8192, 'the debug module wb_dbg on channel 4 and its demo program (fit check)', 31.5),
+    ('am4_psram_dbg_31_5', 'am4', 'image_dbg_demo_vm3', 15, 8192, 'the debug module wb_dbg on channel 4 and its demo program (fit check)', 31.5),
+    ('f11_psram_dbg_31_5', 'f11', 'image_dbg_demo_vm3', 15, 8192, 'the debug module wb_dbg on channel 4 and its demo program (fit check)', 31.5),
+    ('t11_psram_dbg_31_5', 't11', 'image_dbg_demo_t11', 15, 8192, 'the debug module wb_dbg on channel 4 and its demo program (fit check)', 31.5),
     ('vm1_psram_mem_31_5', 'vm1', 'image_vm1_memtest', 15, 8192, 'the memory test (a pattern over 8 KB .. 56 KB)', 31.5),
 ]
 
@@ -149,6 +163,8 @@ def generate():
                  "`define NANO9K_PSRAM 1", "`define NANO9K_SYS_CLOCK %d" % clk, "`define NANO9K_LINK_BAUD %d" % lb, "`define NANO9K_CPU_ID %d" % cid,
                  "`define NANO9K_PLL_IDIV %d" % (i - 1), "`define NANO9K_PLL_FBDIV %d" % (fb - 1), "`define NANO9K_PLL_ODIV %d" % odiv(f), "`define NANO9K_PLL_PSDA %s" % PSDA,
                  "`define NANO9K_MEM_AW %d" % maw, "`define NANO9K_IMG_WORDS %d" % words]
+        if '_dbg_' in tname:
+            extra = dict(extra, DEBUG=1)
         if img.endswith('psrambench'):
             extra = dict(extra, TIMER=1)
         lines += ["`define NANO9K_%s %s" % (k, v) for k, v in extra.items()]

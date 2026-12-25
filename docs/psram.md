@@ -106,3 +106,45 @@ What it says (31.5 MHz, one clock is 31.7 ns):
 
 The earlier host measurement (`tools/ddr3_test.py`, 7.2 MB/s) was limited by the serial link, not the memory. The test does not separate the CPU from the cache; a bus master faster than the vm1 would show more of
 the 18.8 MB/s line fill rate.
+
+### The same on the vm2
+
+`lib/soc/tst/vm2_psrambench.mem` is the same program with the start of the vm2 (`build_bench.sh` assembles `vm1_psrambench.s` with `--defsym VM2=1`; image flag `image_vm2_psrambench`, targets
+`vm2_psram_bench_22_5` and `_31_5`; the 31.5 MHz build has Fmax 30.0 MHz in the report and ran). Same loops, same cache; cycle counts are the same at 22.5 and 31.5 MHz:
+
+| test | clock cycles | bus cycles | clk / bus cycle | clk / data word | vm1 clocks / vm2 clocks |
+|---|---|---|---|---|---|
+| N | 212164 | 43033 | 4.93 | - | 1.71 |
+| H | 341163 | 61849 | 5.52 | 13.9 | 1.64 |
+| R | 428870 | 61465 | 6.98 | 17.5 | 1.49 |
+| V | 321824 | 61849 | 5.20 | 13.1 | 2.65 |
+| W | 452386 | 61465 | 7.36 | 18.4 | 2.13 |
+| S | 160836 | 13849 | 11.61 | - | 1.27 |
+
+- The vm2 needs 4.9 clocks per bus cycle without data (the vm1: 9.1), so it is 1.5 to 1.7 times faster on reads; it makes a few more bus cycles (prefetch of the instruction stream: 43033 against 39961 in N).
+- **A line fill costs 28.6 clocks** (R minus H; the vm1: 26.8): the memory, not the CPU, now is 28.6 / 428870 * 3072 = 20 % of the time of a sequential read, and the hit rate matters more:
+  a read that misses every 8th word is 26 % slower than the same read in the cache (the vm1: 15 %). The vm2 sees `16 B / 28.6 clk` = 17.5 MB/s at 31.5 MHz while it fills (a bit less than the vm1's estimate, the engine is the same).
+- **A write hit is not slower than a read hit on the vm2** (V 13.1 clk per word, H 13.9; the reason was not looked into); the vm1 pays 12 clocks more for it. A write miss costs 42.5 clocks more than a hit (the read of the line and the
+  write-back of the previous one; the vm1: 36.9).
+- At 31.5 MHz the vm2 reads 24576 words in 13.6 ms (3.6 MB/s) and writes them in 14.4 ms (3.4 MB/s) from the PSRAM through the cache.
+
+
+### The same on the vm3
+
+The vm2 image runs on the vm3 as it is (the vm3 starts through the vector 024 / 026, which the image sets too); targets `vm3_psram_bench_22_5` and `_31_5` (flag `cpu_vm3`, RAM window 64 KB as before; the builds have Fmax 25.7 and
+26.2 MHz in the report, below the 31.5 MHz clock, and ran, as the vm2 does). Cycle counts are the same at both clocks, apart from N (212193 at 31.5 and 212222 at 22.5 MHz against 212164 on the vm2: they differ by tens of clocks).
+
+| test | clock cycles | bus cycles | clk / bus cycle | clk / data word | vm2 clocks / vm3 clocks |
+|---|---|---|---|---|---|
+| N | 212193 | 43034 | 4.93 | - | 1.00 |
+| H | 501023 | 61850 | 8.10 | 20.4 | 0.68 |
+| R | 578802 | 61466 | 9.42 | 23.6 | 0.74 |
+| V | 426472 | 61850 | 6.90 | 17.4 | 0.75 |
+| W | 546841 | 61466 | 8.90 | 22.3 | 0.83 |
+| S | 168075 | 13850 | 12.14 | - | 0.96 |
+
+- With register moves only the vm3 is as fast as the vm2 (4.93 clocks per bus cycle), but **every data access costs about 6.5 clocks more** (H 20.4 against 13.9 clocks per
+  word): a read hit takes 8.1 clocks per bus cycle on the vm3. The reason (the MMU path of the vm3 or its bus protocol) was not looked into; it is not the memory, a hit does not touch the PSRAM.
+- A line fill costs 25.3 clocks (R minus H; vm2: 28.6, vm1: 26.8), a write miss 39.2 more than a write hit (vm2: 42.5). So the memory part is the same on all three; the vm3 differs only in the CPU.
+- A write hit is 3 clocks per word cheaper than a read hit (V against H), as on the vm2.
+- At 31.5 MHz the vm3 reads 24576 words in 18.4 ms (2.7 MB/s) and writes them in 17.4 ms (2.8 MB/s); the vm2 does 3.6 and 3.4 MB/s, the vm1 2.4 and 1.6 MB/s.

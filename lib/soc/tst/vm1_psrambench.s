@@ -1,4 +1,4 @@
-/ vm1_psrambench - the speed of the RAM behind the cache measured with the counters wb_timer (docs/psram.md). Same start as vm1_memtest.s (jmp @#start at address 0).
+/ vm1_psrambench (and vm2_psrambench, the same program with --defsym VM2=1, see build_bench.sh) - the speed of the RAM behind the cache measured with the counters wb_timer (docs/psram.md). Same start as vm1_memtest.s (jmp @#start at address 0).
 / Needs the SoC parameter TIMER = 1 (wb_timer at 0177500: CLK_L, CLK_H, BUS_L, BUS_H, KHZ).
 /
 /   prints:  K <KHZ>                       the clock of the counters, kHz, hex
@@ -21,7 +21,11 @@
 
         .text
         . = 0
+        .ifdef  VM2
+        .word   start, 0340             / the vm2 reads PC and PSW from the words 0 and 2 (assembled with --defsym VM2=1: vm2_psrambench.mem)
+        .else
         .word 0137, start               / jmp @#start: the vm1 executes at address 0 after the reset
+        .endif
         . = 024
         .word start, 0340
 

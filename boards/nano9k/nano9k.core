@@ -103,6 +103,22 @@ filesets:
     files:
       - syn/nano9k_vm1_psram_bench_36.v: {file_type: verilogSource}
 
+  defs_vm2_psram_bench_22_5:
+    files:
+      - syn/nano9k_vm2_psram_bench_22_5.v: {file_type: verilogSource}
+
+  defs_vm2_psram_bench_31_5:
+    files:
+      - syn/nano9k_vm2_psram_bench_31_5.v: {file_type: verilogSource}
+
+  defs_vm3_psram_bench_22_5:
+    files:
+      - syn/nano9k_vm3_psram_bench_22_5.v: {file_type: verilogSource}
+
+  defs_vm3_psram_bench_31_5:
+    files:
+      - syn/nano9k_vm3_psram_bench_31_5.v: {file_type: verilogSource}
+
   defs_vm1_psram_mem_31_5:
     files:
       - syn/nano9k_vm1_psram_mem_31_5.v: {file_type: verilogSource}
@@ -263,6 +279,30 @@ targets:
     description: VM1 SoC at 36 MHz with the RAM in the embedded PSRAM, the speed of the RAM measured with wb_timer (tst/vm1_psrambench.s)
     filesets: [defs_vm1_psram_bench_36, rtl, psram_soc, constraints]
     flags: {cpu_vm1: true, image_vm1_psrambench: true}
+
+  vm2_psram_bench_22_5:
+    <<: *default
+    description: VM2 SoC at 22.5 MHz with the RAM in the embedded PSRAM, the speed of the RAM measured with wb_timer (tst/vm1_psrambench.s)
+    filesets: [defs_vm2_psram_bench_22_5, rtl, psram_soc, constraints]
+    flags: {cpu_vm2: true, image_vm2_psrambench: true}
+
+  vm2_psram_bench_31_5:
+    <<: *default
+    description: VM2 SoC at 31.5 MHz with the RAM in the embedded PSRAM, the speed of the RAM measured with wb_timer (tst/vm1_psrambench.s)
+    filesets: [defs_vm2_psram_bench_31_5, rtl, psram_soc, constraints]
+    flags: {cpu_vm2: true, image_vm2_psrambench: true}
+
+  vm3_psram_bench_22_5:
+    <<: *default
+    description: VM3 SoC at 22.5 MHz with the RAM in the embedded PSRAM, the speed of the RAM measured with wb_timer (tst/vm1_psrambench.s)
+    filesets: [defs_vm3_psram_bench_22_5, rtl, psram_soc, constraints]
+    flags: {cpu_vm3: true, image_vm2_psrambench: true}
+
+  vm3_psram_bench_31_5:
+    <<: *default
+    description: VM3 SoC at 31.5 MHz with the RAM in the embedded PSRAM, the speed of the RAM measured with wb_timer (tst/vm1_psrambench.s)
+    filesets: [defs_vm3_psram_bench_31_5, rtl, psram_soc, constraints]
+    flags: {cpu_vm3: true, image_vm2_psrambench: true}
 
   vm1_psram_mem_31_5:
     <<: *default

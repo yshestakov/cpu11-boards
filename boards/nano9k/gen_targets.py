@@ -24,6 +24,7 @@ RATIO = {18: (3, 2), 30: (9, 10), 22.5: (6, 5), 27: (1, 1), 31.5: (6, 7), 36: (3
 CPU = {
     'vm1': (1, 'cpu_vm1: true, image_vm1: true', {'BTN_HIGH': 0, 'CPU_REGS': 1}),
     'vm2': (2, 'cpu_vm2: true, image_vm2: true', {'BTN_HIGH': 0}),
+    'vm3': (3, 'cpu_vm3: true, image_vm3: true', {'BTN_HIGH': 0, 'GPIO_ADDR': 4194252, 'GPIO_AMASK': 4194300, 'GPIO_SEL': 1}),
 }
 DBGIMG = {'vm2': 'image_dbg_demo_vm2'}
 
@@ -54,6 +55,10 @@ PSRAM_SOC = [
     ('vm1_psram_bench_22_5', 'vm1', 'image_vm1_psrambench', 15, 8192, 'the speed of the RAM measured with wb_timer (tst/vm1_psrambench.s)', 22.5),
     ('vm1_psram_bench_31_5', 'vm1', 'image_vm1_psrambench', 15, 8192, 'the speed of the RAM measured with wb_timer (tst/vm1_psrambench.s)', 31.5),
     ('vm1_psram_bench_36',   'vm1', 'image_vm1_psrambench', 15, 8192, 'the speed of the RAM measured with wb_timer (tst/vm1_psrambench.s)', 36),
+    ('vm2_psram_bench_22_5', 'vm2', 'image_vm2_psrambench', 15, 8192, 'the speed of the RAM measured with wb_timer (tst/vm1_psrambench.s)', 22.5),
+    ('vm2_psram_bench_31_5', 'vm2', 'image_vm2_psrambench', 15, 8192, 'the speed of the RAM measured with wb_timer (tst/vm1_psrambench.s)', 31.5),
+    ('vm3_psram_bench_22_5', 'vm3', 'image_vm2_psrambench', 15, 8192, 'the speed of the RAM measured with wb_timer (tst/vm1_psrambench.s)', 22.5),
+    ('vm3_psram_bench_31_5', 'vm3', 'image_vm2_psrambench', 15, 8192, 'the speed of the RAM measured with wb_timer (tst/vm1_psrambench.s)', 31.5),
     ('vm1_psram_mem_31_5', 'vm1', 'image_vm1_memtest', 15, 8192, 'the memory test (a pattern over 8 KB .. 56 KB)', 31.5),
 ]
 

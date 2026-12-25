@@ -8,7 +8,7 @@
 / setphy   r0 = the divider of the SD clock (the clock is about the system clock / (2 * r0), at least 2), push-pull CMD and DAT, blocks of 512 bytes
 / sdinit   CMD0, CMD8, ACMD41 .. CMD7: the card is selected; prints the CID, the RCA and the OCR; stops with "FAIL" on an error
 / readsec  the sector lbal:lbah (a 32 bit number) into the 512 bytes at r0, in the order of the card (byte 0 is the low byte of the first word); C is set on an error
-/ cmd, dbg, fail, puts, crlf, put16, putc, putdec
+/ cmd, dbg, fail, puts, crlf, put16, put8, putc, putdec
 
         XCSR    = 0177564
         XBUF    = 0177566
@@ -227,6 +227,35 @@ put16:  mov     r1, -(sp)
         mov     r2, -(sp)
         mov     r0, r1
         mov     $4, r2
+1:      clr     r3
+        asl     r1
+        rol     r3
+        asl     r1
+        rol     r3
+        asl     r1
+        rol     r3
+        asl     r1
+        rol     r3
+        cmp     r3, $011
+        ble     2f
+        add     $7, r3
+2:      add     $060, r3
+        jsr     pc, putc
+        dec     r2
+        bne     1b
+        mov     $040, r3
+        jsr     pc, putc
+        mov     (sp)+, r2
+        mov     (sp)+, r1
+        rts     pc
+
+/ put8: r0 = a byte (the low 8 bits), printed as 2 hexadecimal digits and a space; keeps all registers but r3
+put8:   mov     r1, -(sp)
+        mov     r2, -(sp)
+        mov     r0, r1
+        bic     $0177400, r1
+        swab    r1                      / the byte in the upper half: the nibbles come out of the top
+        mov     $2, r2
 1:      clr     r3
         asl     r1
         rol     r3

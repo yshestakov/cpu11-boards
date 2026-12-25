@@ -4,7 +4,7 @@ The routine names are the ones of sdls.s / sdlib.s; the branches that "leave" a 
 import re,subprocess,sys
 out=sys.argv[1]
 nm=subprocess.check_output(['pdp11-aout-nm','-n',out],text=True).split('\n')
-funcs=['start','sdvec','setphy','sdinit','readsec','cmd','dbg','fail','puts','crlf','put16','putdec','putc','listdir','clus2lba','fatnext','chainlen','getw','chkfile','entry','trap']
+funcs=['start','sdvec','setphy','sdinit','readsec','cmd','dbg','fail','puts','crlf','put16','putdec','put8','dumpfile','dumpsec','putc','listdir','clus2lba','fatnext','chainlen','getw','chkfile','entry','trap']
 starts={}
 for l in nm:
     p=l.split()

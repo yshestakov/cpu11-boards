@@ -185,6 +185,8 @@ class CodecTest(unittest.TestCase):
         self.assertEqual(s.mem_text, "block RAM 16 KB")                              # the window is all of it
         s.feed(pp.memory_record(2, 13, 5))
         self.assertEqual(s.mem_text, "SDRAM 8 MB, window 32 KB")
+        s.feed(pp.memory_record(4, 12, 6))
+        self.assertEqual((s.mem_name, s.mem_text), ("PSRAM", "PSRAM 4 MB, window 64 KB"))
         s.feed(pp.memory_record(9, 0, 0))
         self.assertEqual(s.mem_text, "memory9 1 KB")
 
@@ -285,6 +287,9 @@ class CodecTest(unittest.TestCase):
         self.assertEqual(pp.stats_clk_ns(s), pp.UI_CLK_NS)                      # DDR3: ui_clk, not the system clock
         s.mem_type = 2; s.clock_10khz = 2700                                    # SDRAM: the system clock, 27 MHz
         self.assertAlmostEqual(pp.stats_clk_ns(s), 37.037, places=2)
+        s.mem_type = 4                                                          # PSRAM: the same
+        self.assertAlmostEqual(pp.stats_clk_ns(s), 37.037, places=2)
+        s.mem_type = 2
         self.assertIn("86 clocks = 3185 ns", pp.stats_text({"hits": 1, "misses": 1, "evictions": 0, "slow": 0, "lat_max": 86}, pp.stats_clk_ns(s)))
         s.clock_10khz = None
         self.assertEqual(pp.stats_clk_ns(s), pp.UI_CLK_NS)

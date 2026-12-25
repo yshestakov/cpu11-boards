@@ -200,6 +200,8 @@ A CPU program has locality, but how a real load fares against the bus timers (51
 - **Not tested on the board:** the other nine targets (`vm2_sdram_27` PI again with the grant, `vm3`, `f11`, `vm1`, `lsi`, `am4`, `t11` PI programs and the `vm3` and `f11` MMU memory tests over a 2 MB window) were built with the grant (all meet timing, Fmax of the 54 MHz clock 63 to 86 MHz) but not loaded.
 `tools/board_console_check.py` resets the CPU over the link and checks the console text (`--expect MWVOK`).
 
+**The embedded PSRAM of the Tang Nano 9K** has its own controller, `lib/wb_psram`, written from the datasheet (the Gowin IP is unusable here): see [psram.md](psram.md).
+
 **The Gowin SDRAM controller IP with the cache (`wb_sdram_gw`, 2026-12-19).** The OpenCores controller was put aside for the Nano 20K: Gowin's own IP (`SDRAM_controller_top_SIP`, IPUG279, `ipcore/SDRC_EMB`) takes a start address
 and a burst length and moves whole bursts (write: one word per clock from the clock of the command; read: the words come 12 clocks after the command), with no 2:1 clock rule. The IP is encrypted (IEEE 1735) and licensed, so it stays
 in the Gowin installation: the core `yshestakov:ip:gowin_sdrc` holds only `rtl/sdrc_defines.v` (the two macros the generator writes: `MODULE_NAME`, `GW2AR18`) and the marker `rtl/sdrc_emb.gowinip`, which `boards/nano20k/gw_project.py`

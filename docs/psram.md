@@ -1,0 +1,74 @@
+# The embedded PSRAM of the Tang Nano 9K (`lib/wb_psram`)
+
+The GW1NR-9C of the Tang Nano 9K has two dies of 32 Mbit PSRAM in the package. They are **Winbond W955D8MBYA HyperRAM** dies (x8, 1.8 V, HyperBus: CK / CK#, CS#, RESET#, RWDS and DQ[7:0]
+per die, double data rate, up to 166 MHz). The Gowin "PSRAM Memory Interface HS" IP (IPUG525) could not be used here: its generated Verilog is an encrypted netlist that the installed `gw_sh`
+(1.9.8.11) does not read (`EX3937 Instantiating unknown module '~psram_top.PSRAM_Memory_Interface_HS_Top'`, also for the example project of Gowin) and the IDE that makes it cannot be run on this host.
+So the controller was **written from the datasheet** of the die (`W955D8MBYA`, revision A01-001, in `~/work/sipeed/w955d8/`); the open source controller
+[zf3/psram-tang-nano-9k](https://github.com/zf3/psram-tang-nano-9k) (Apache-2.0) was read only as an independent cross check of the pin names and the Gowin DDR primitives, nothing was copied.
+No vendor IP is needed.
+
+```mermaid
+flowchart LR
+    SoC["wb_soc<br/>(MEM_EXT = 1, 16 bit Wishbone)"] --> C["wb_psram<br/>cache: 2**CACHE_AW lines of 16 bytes,<br/>write-back, victim buffer, image copy"]
+    C --> E["psram_hb<br/>HyperBus transaction engine<br/>(CA, latency, burst of 8 words)"]
+    E -- "fabric form: one value per edge" --> P["psram_io_gw<br/>ODDR / IDDR + tristates<br/>CK from clk_ps (+90 degrees)"]
+    P --> M["die 0: W955D8MBYA<br/>4 MB (die 1 not used)"]
+```
+
+## What the controller does
+
+- **One die, 4 MB**: DQ[7:0], RWDS[0], CK[0] / CK#[0], CS#[0], RESET#[0]; the second die is kept deselected (CS# high, CK idle). 4 MB are the 22-bit physical space of the PDP-11.
+- **One clock** for the SoC and the memory (`wb_clk_i`, 22.5 .. 31.5 MHz in the targets; the latency of 3 clocks of CR0 is for up to 83 MHz by the datasheet, the Fmax of the vm2 is the limit); the clock of the memory CK is the same clock shifted by 90 degrees
+  (`CLKOUTP` of the rPLL, `NANO9K_PLL_PSDA "0100"`), so the edges of CK are in the middle of the data bits. No clock domain crossing.
+- **Start** (datasheet 11.2.4, 11.2.5): RESET# low for 1024 clocks, 170 us (tVCS 150 us), a register write of **CR0 = `h8FEF`** (50 ohm, **latency 3 clocks, fixed latency** = always two latency counts, wrapped burst 32 bytes),
+  a read of **ID0** (`h005F`: Winbond, 32 Mbit; `id_o`; the panel LED "memory ready" and the `calib` flag of the host tool need it), then the image (`MEMF`, `IMG_WORDS` words of the program) is copied into the array
+  line by line and `ready_o` goes high; until then the SoC is held by `ext_ready`.
+- **Transactions** (`psram_hb`): CA of three clocks (`CA[47]` read, `CA[46]` register space, `CA[45]` linear burst, `CA[33:16]` and `CA[2:0]` the word address), `2 * lc` clocks of latency, then
+  the words, one per clock, the first byte of a word (bits 7:0, the even byte address) on the rising, the second on the falling edge of CK. Fixed latency means RWDS is always high in the CA phase and the
+  controller never looks at it; during a write RWDS is the byte mask (high = not written). A cache line is one burst of **8 words (16 bytes)**: 3 + 6 + 8 clocks plus the end of the transaction, `tCSM` (4 us) is
+  never near; CS# stays high 3 clocks between transactions (tRWR 36 ns).
+- **Cache** (`wb_psram`, the structure of `wb_sdram_gw`): direct mapped, write-back, write-allocate, 16-byte lines (`CACHE_AW` 7: 128 lines, 2 KB in BSRAM), a miss reads the line
+  (the request is answered when its word arrives) and writes a dirty victim in the background; a request dropped by the master (a bus timeout of the CPU) is not answered and a dropped write is not done.
+  The ports and statistics (`lat_max`, `cnt_slow`, `cnt_hit`, `cnt_miss`, `cnt_evict`) are those of `wb_sdram_gw`. The registers of the memory are accessed only at the start.
+
+## The pins (`psram_io_gw`)
+
+The pins are "virtual" ports with names the Gowin tool knows (`O_psram_ck[1:0]`, `O_psram_ck_n`, `O_psram_cs_n`, `O_psram_reset_n`, `IO_psram_rwds[1:0]`, `IO_psram_dq[15:0]`); no `.cst` entries.
+Facts found with a probe design on the board (not kept in the repository) (31.5 MHz) and kept in the design:
+
+- an `ODDR` and an `IDDR` on one pin must have the same clock (`CK0012 ... different control net`), so DQ, RWDS and CS# are driven and sampled on `clk` and only CK uses `clk_ps`;
+  the sampling point relative to CK is therefore set by the phase of `clk_ps`: 90 and 135 degrees read and write correctly, 180 reads (pairs shifted by a clock), 45, 0 and 270 degrees failed (the 270 degree case, `1100`, was not understood further). 90 is used;
+- the samples come late: the byte that the FPGA itself drives on DQ is seen on the `IDDR` five clocks after the register that holds it. The first byte of a read word is `q1` (falling edge) of a clock,
+  the second `q0` of the next one, the word is complete 7 clocks after the position of its beat (`RD_OFF = 7`; a register read answers one clock earlier);
+- the read of ID0 gives `h005F`, CR0 reads back `h8FEF`, writes and reads of 8-word bursts agree.
+
+The testbench (`--target=sim`, Icarus; `fusesoc` needs `make`, otherwise run `iverilog -g2005 tb/gowin_io_models.v tb/hyperram_x8.v rtl/psram_io_gw.v rtl/psram_hb.v rtl/wb_psram.v tb/wb_psram_tb.v` in `lib/wb_psram`)
+uses `tb/hyperram_x8.v`, a model of the die written from the datasheet (CA decoding, latency counts, RWDS, masks, registers, **and the checks tCSM, tRWR, tVCS, CK idle level, a CA cut short**), a model of the
+`ODDR` / `IDDR` with the extra pipeline of the board (`NPIPE = 3`) and `tb/wb_psram_tb.v`: ID and CR0, the image, 15000 random 16-bit and byte accesses with 8 cache lines (4500 misses, 1700 write-backs),
+the whole 4 MB, dropped requests: **PASS**. The timing in the model is the datasheet's, the extra pipeline is the measured one, so the testbench proves the logic, not the delays of the pads.
+
+## Results on the board
+
+`boards/nano9k` target `psram_test_31_5` (no CPU: `wb_psram` + `wb_hostmem` on channel 0 of the link, `tools/ddr3_test.py --id PS --clock 31.5 --mem-bytes 0x400000 suite`):
+
+```
+spot checks over the 4 MB          OK    (21 addresses, 8 words each, one per address bit)
+sequential 1M words (2 MB)         OK    errors 0   write 7.2 MB/s   read 7.4 MB/s     (limited by the host link)
+stride 8 words (a miss per word)   OK    errors 0   write 0.9 MB/s (2.1 us/word)  read 1.9 MB/s (1.0 us/word)
+stride 4096 words (8 KB: conflicts) OK   errors 0
+sequential 1M words at the top     OK    errors 0
+final: 3670326 hits, 1179674 misses, 589838 write-backs, longest access 65 clocks (2.06 us)
+```
+
+With the vm2 (`boards/nano9k` targets `vm2_psram_<MHz>` and `vm2_psram_mem_<MHz>`, RAM window 64 KB, 2 KB cache, the program is copied from `test.mem` into the PSRAM at the start):
+
+| target | clock | Fmax of the build | result on the board |
+|---|---|---|---|
+| `vm2_psram_22_5` | 22.5 MHz | 26.2 MHz | `board_link_test.py --chunk 32` 9/9 |
+| `vm2_psram_27` | 27 MHz | 27.2 MHz | link test 9/9 |
+| `vm2_psram_mem_22_5`, `vm2_psram_mem_27` | 22.5, 27 MHz | 29.3, 28.3 MHz | the memory test prints `MWVOK` (27 MHz: 6 runs of 6 after 5 warm and one power reset; 22.5 MHz one run) |
+| `vm2_psram_31_5`, `vm2_psram_mem_31_5` | 31.5 MHz | 24.1 / 23.1 MHz | built, below the clock, **not run** |
+
+The panel (`cpu11_panel.py info`): `memory PSRAM 4 MB, window 64 KB, clock 27 MHz`, `cache 2 KB, 128 lines of 16 bytes, BL 8` (memory type 4 of the memory record, [panel.md](panel.md)).
+
+The longest access, a miss behind a dirty line, is 65 clocks; the bus timers of the CPUs (vm2: 51 clocks) are covered by `MEM_GNT` (the grant of the CPU is withdrawn while the memory has not answered, the timer stands still).

@@ -21,6 +21,7 @@ modules `wbc_mem` / `wbc_mem_32k`.
     deps/cpu11/                 upstream CPU library (checkout, ignored)
     lib/wb_common/              bus constants, interconnect
     lib/wb_{uart,vic,rst,timer,mem,gpio}/   Wishbone peripherals, one core each
+    lib/wb_psram/               HyperBus controller + cache for the embedded PSRAM of the Tang Nano 9K (docs/psram.md)
     lib/wb_uart_mux/            serial link multiplexer (escape framing, byte-stream channels)
     tools/cpu11_mux.py          host side of wb_uart_mux (PTY per channel), see its --help
     lib/cpu_adapt/              per-CPU adapters (flag cpu_<name>)
@@ -28,7 +29,7 @@ modules `wbc_mem` / `wbc_mem_32k`.
     boards/qa7/                 QA7 board (Artix-7): top, PLL, pins, target vm2_mux (tested on the board)
     boards/de0/                 Terasic DE0 (Cyclone III): all seven CPUs, plain and with wb_dbg (tested on the board)
     boards/nano20k/             Sipeed Tang Nano 20K (Gowin GW2AR-18C): all seven CPUs, plain and with wb_dbg (tested on the board)
-    boards/nano9k/              Sipeed Tang Nano 9K (Gowin GW1NR-9C): vm2 with the RAM in the BSRAM (tested on the board), no PSRAM yet
+    boards/nano9k/              Sipeed Tang Nano 9K (Gowin GW1NR-9C): vm2 with the RAM in the BSRAM or in the embedded PSRAM (`lib/wb_psram`), both tested on the board
     boards/<board>/             board core, rtl/ (top, PLL, RAM), syn/ (constraints)
     sim/  tst/  docs/
 

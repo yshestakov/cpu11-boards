@@ -11,7 +11,7 @@ Every byte of the protocol is self-contained, so a lost byte damages one nibble 
                       units of 10 kHz, most significant first), 0xFB. A record with another number of digits is
                       dropped. Op 5 is rounded down to 5 MHz and absent below 50 MHz; the record is exact.
                       Op 7 also carries the memory record: 0xFC, five bytes 0xF0|d, 0xFD; the digits are t, mm, ww:
-                      the memory type (1 block RAM, 2 SDRAM, 3 DDR3), log2 of the size of the memory in KB and
+                      the memory type (1 block RAM, 2 SDRAM, 3 DDR3, 4 PSRAM), log2 of the size of the memory in KB and
                       log2 of the size of the window of the CPU in KB (16 KB is 04, 256 MB is 18).
         host -> FPGA  op 0, arg 2: report the statistics record (a bitstream without statistics ignores it)
         FPGA -> host  the statistics record: 0xFE, the type (op 3, arg = a nibble), the nibbles of the data (op 3), 0xFF. Type 1, the
@@ -28,7 +28,7 @@ import time
 
 CPU_NAMES = {1: "vm1", 2: "vm2", 3: "vm3", 4: "lsi", 5: "t11", 6: "f11", 7: "am4"}
 BOARD_NAMES = {1: "qa7", 2: "de0", 3: "nano20k", 4: "nano9k"}
-MEM_TYPES = {1: "block RAM", 2: "SDRAM", 3: "DDR3"}
+MEM_TYPES = {1: "block RAM", 2: "SDRAM", 3: "DDR3", 4: "PSRAM"}
 STAT_DDR3_CACHE = 1
 STAT_NIBBLES = {STAT_DDR3_CACHE: 36}               # the size of the records the host knows, in nibbles after the type
 UI_CLK_NS = 10                                     # the clock of the DDR3 interface (wb_ddr3) that lat_max counts, 100 MHz
@@ -63,7 +63,7 @@ def clock_record(mhz):
 
 
 def memory_record(mem_type, mem_log2_kb, win_log2_kb):
-    """The bytes of the memory record (op 7): the type (1 block RAM, 2 SDRAM, 3 DDR3), log2 of the size of the memory in KB and of
+    """The bytes of the memory record (op 7): the type (1 block RAM, 2 SDRAM, 3 DDR3, 4 PSRAM), log2 of the size of the memory in KB and of
     the window of the CPU in KB (0..99 each)."""
     if not 0 < mem_type <= 9 or not 0 <= mem_log2_kb <= 99 or not 0 <= win_log2_kb <= 99:
         raise ValueError("type 1..9, sizes 0..99 (log2 of KB)")
@@ -86,10 +86,10 @@ def stats_record(stats):
 
 def stats_clk_ns(state):
     """Nanoseconds of one clock of the latency counter: from the memory clock record when the board sends it; else (older bitstreams) the DDR3 interface
-    clock UI_CLK_NS, and with an SDRAM (memory record type 2) the system clock of the board."""
+    clock UI_CLK_NS, and with an SDRAM or a PSRAM (memory record type 2 or 4) the system clock of the board."""
     if state is not None and state.mem_clock_10khz:
         return 100000.0 / state.mem_clock_10khz
-    if state is not None and state.mem_type == 2 and state.pll_mhz:
+    if state is not None and state.mem_type in (2, 4) and state.pll_mhz:
         return 1000.0 / state.pll_mhz
     return UI_CLK_NS
 
@@ -134,7 +134,7 @@ class PanelState:
         self._srec = None           # nibbles of a statistics record being received (the first is the type)
         self.stats = None           # the last statistics record of type 1: hits, misses, evictions, slow, lat_max
         self.stats_seq = 0          # counts the records received
-        self.mem_type = None        # from the memory record (op 7): 1 block RAM, 2 SDRAM, 3 DDR3
+        self.mem_type = None        # from the memory record (op 7): 1 block RAM, 2 SDRAM, 3 DDR3, 4 PSRAM
         self.mem_log2_kb = None     #   log2 of the size of the memory in KB
         self.win_log2_kb = None     #   log2 of the size of the window of the CPU in KB
         self.board_id = None
@@ -248,7 +248,7 @@ class PanelState:
 
     @property
     def mem_name(self):
-        """Kind of the memory: "block RAM", "SDRAM", "DDR3", None if the FPGA did not report it."""
+        """Kind of the memory: "block RAM", "SDRAM", "DDR3", "PSRAM", None if the FPGA did not report it."""
         if self.mem_type is None:
             return None
         return MEM_TYPES.get(self.mem_type, "memory%d" % self.mem_type)

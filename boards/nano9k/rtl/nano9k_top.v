@@ -17,8 +17,24 @@
 //
 // Macros (the defs file of the target): NANO9K_SYS_CLOCK (Hz), NANO9K_LINK_BAUD, NANO9K_CPU_ID, NANO9K_PLL_*, and the
 // optional NANO9K_START, NANO9K_DEBUG, NANO9K_MEM_AW, NANO9K_GPIO_ADDR / _AMASK / _SEL, NANO9K_CPU_REGS, NANO9K_ACK_UNMAPPED, NANO9K_BTN_HIGH (1: a pressed button reads 1).
+//
+// NANO9K_PSRAM: the RAM of the PDP-11 is the embedded PSRAM (one die of 4 MB, W955D8MBYA) behind wb_psram (the controller written from the datasheet, a write-back
+// cache of 2**NANO9K_CACHE_AW lines of 16 bytes, lib/wb_psram) and psram_io_gw (the DDR pins): wb_soc with MEM_EXT = 1, one clock for the SoC and the memory, the
+// CPU is held (ext_ready) until the memory is initialised and the program image (NANO9K_IMG_WORDS words of test.mem) is in it. NANO9K_MEM_AW is the RAM window (words),
+// NANO9K_MEM_GNT (default 1) withdraws the grant of the CPU while the memory has not answered (the bus timer of the CPU stands still). The PSRAM clock CK is the clock
+// shifted by NANO9K_PLL_PSDA * 22.5 degrees. LED6..LED9 of the panel (LED0..LED5 are the LEDs of the board): 6 an access took more than 40 clocks, 7 the longest access
+// was over 50 clocks, 8 over 63 clocks, 9 the memory is ready (and the ID0 register of the die is the expected one).
 //______________________________________________________________________________
 //
+`ifndef NANO9K_MEM_GNT
+`define NANO9K_MEM_GNT 1
+`endif
+`ifndef NANO9K_IMG_WORDS
+`define NANO9K_IMG_WORDS 0
+`endif
+`ifndef NANO9K_CACHE_AW
+`define NANO9K_CACHE_AW 7
+`endif
 `ifndef NANO9K_DEBUG
 `define NANO9K_DEBUG 0
 `endif
@@ -57,6 +73,15 @@ module nano9k
    output   [5:0] led,              // LEDs, 0 = lit
    output         uart_txd,         // to the BL702 (host RX)
    input          uart_rxd          // from the BL702 (host TX)
+`ifdef NANO9K_PSRAM
+ ,
+   output   [1:0] O_psram_ck,       // the embedded PSRAM (names of the Gowin tool, no constraints)
+   output   [1:0] O_psram_ck_n,
+   inout    [1:0] IO_psram_rwds,
+   inout   [15:0] IO_psram_dq,
+   output   [1:0] O_psram_reset_n,
+   output   [1:0] O_psram_cs_n
+`endif
 );
 
 localparam SYSCLK = `NANO9K_SYS_CLOCK;
@@ -81,6 +106,43 @@ wire [15:0] mem_dat_w, mem_dat_r;
 wire  [1:0] mem_sel;
 wire  [3:0] xleds;
 
+`ifdef NANO9K_PSRAM
+wire        clk_ps;
+nano9k_pll corepll
+(
+   .clkin(clk27),
+   .clk_p(sys_clk_p),
+   .clk_n(sys_clk_n),
+   .clk_ps(clk_ps),
+   .locked(sys_plock)
+);
+
+wire        psram_rst = ~sys_plock;           // not the reset of the CPU: a CPU reset must not wipe the RAM
+wire [15:0] lat_max, id;
+wire [31:0] cnt_slow, cnt_hit, cnt_miss, cnt_evict;
+wire        phy_reset_n, cs_n, ck_en, dq_oe, rwds_a, rwds_b, rwds_oe;
+wire  [7:0] dq_a, dq_b, cap_a, cap_b;
+
+wb_psram #(.ADDR_W(22), .MEMF("test.mem"), .IMG_WORDS(`NANO9K_IMG_WORDS), .CACHE_AW(`NANO9K_CACHE_AW), .SLOW_THR(40), .ACK_HOLD(1),
+           .CLK_MHZ((SYSCLK + 999999) / 1000000)) psram
+(
+   .wb_clk_i(sys_clk_p), .rst_i(psram_rst), .lock_i(sys_plock),
+   .adr_i(mem_adr), .dat_i(mem_dat_w), .dat_o(mem_dat_r), .cyc_i(mem_cyc), .stb_i(mem_stb), .we_i(mem_we), .sel_i(mem_sel), .ack_o(mem_ack), .ready_o(mem_ready),
+   .phy_reset_n(phy_reset_n), .cs_n(cs_n), .ck_en(ck_en), .dq_a(dq_a), .dq_b(dq_b), .dq_oe(dq_oe), .rwds_a(rwds_a), .rwds_b(rwds_b), .rwds_oe(rwds_oe),
+   .cap_a(cap_a), .cap_b(cap_b), .id_o(id),
+   .lat_max(lat_max), .cnt_slow(cnt_slow), .cnt_hit(cnt_hit), .cnt_miss(cnt_miss), .cnt_evict(cnt_evict)
+);
+
+psram_io_gw psram_io
+(
+   .clk(sys_clk_p), .clk_p(clk_ps), .phy_reset_n(phy_reset_n),
+   .cs_n(cs_n), .ck_en(ck_en), .dq_a(dq_a), .dq_b(dq_b), .dq_oe(dq_oe), .rwds_a(rwds_a), .rwds_b(rwds_b), .rwds_oe(rwds_oe),
+   .cap_a(cap_a), .cap_b(cap_b), .raw0(),
+   .O_psram_ck(O_psram_ck), .O_psram_ck_n(O_psram_ck_n), .IO_psram_rwds(IO_psram_rwds), .IO_psram_dq(IO_psram_dq),
+   .O_psram_reset_n(O_psram_reset_n), .O_psram_cs_n(O_psram_cs_n)
+);
+assign xleds = {mem_ready & (id == 16'h005F), lat_max > 63, lat_max > 50, cnt_slow != 32'd0};
+`else
 nano9k_pll corepll
 (
    .clkin(clk27),
@@ -92,6 +154,7 @@ assign mem_dat_r = 16'h0000;
 assign mem_ack   = 1'b0;
 assign mem_ready = 1'b1;
 assign xleds     = 4'b0000;
+`endif
 
 // the buttons are asynchronous: two flip-flops of the system clock, 1 = pressed
 reg  [1:0] keys_a, keys_b;
@@ -113,11 +176,27 @@ wb_soc #(
    .PANEL(1),
    .PANEL_KEYS(2),
    .PANEL_SOC_LEDS(6),
+`ifdef NANO9K_PSRAM
+   .PANEL_XLEDS(4),
+`else
    .PANEL_XLEDS(0),
+`endif
    .PANEL_CPU_ID(`NANO9K_CPU_ID),
    .PANEL_BOARD_ID(4),
    .READER(0),
    .MEM_AW(`NANO9K_MEM_AW),
+`ifdef NANO9K_PSRAM
+   .MEM_EXT(1),
+   .MEM_GNT(`NANO9K_MEM_GNT),
+   .MEM_TYPE(4),                            // the memory record of the panel: PSRAM; the die has 4 MB (2**12 KB), the window is MEM_AW
+   .MEM_KB_LOG2(12),
+   .MEM_10KHZ(SYSCLK / 10000),               // the clock of the latency counters: the clock of the SoC
+   .MEM_CACHE_AW(`NANO9K_CACHE_AW),          // the cache record: lines, words per line, 2 byte words
+   .MEM_CACHE_BL(8),
+   .MEM_CACHE_WB2(1),
+   .PANEL_STAT_TYPE(1),                     // the cache counters of wb_psram, the record of wb_ddr3 (type 1, 36 nibbles; latency in clocks)
+   .PANEL_STAT_NIBBLES(36),
+`endif
    .GPIO_ADDR(`NANO9K_GPIO_ADDR),
    .GPIO_AMASK(`NANO9K_GPIO_AMASK),
    .GPIO_SEL(`NANO9K_GPIO_SEL),
@@ -170,7 +249,11 @@ wb_soc #(
 
    .panel_xleds_i(xleds),
    .panel_keys_i(keys_b),
+`ifdef NANO9K_PSRAM
+   .panel_stat_i({112'd0, cnt_hit, cnt_miss, cnt_evict, cnt_slow, lat_max}),
+`else
    .panel_stat_i(256'd0),
+`endif
    .panel_keys_o(keys_eff),
 
    .tty_end(tty_end),

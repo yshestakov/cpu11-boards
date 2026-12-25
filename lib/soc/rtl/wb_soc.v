@@ -68,7 +68,7 @@ module wb_soc #(
    parameter MEM_GNT      = 0,           // 1 (with MEM_EXT = 1) - the bus timer of the CPU is stopped (grant low) while an access to the external RAM is outstanding
    parameter MEM_EXT      = 0,           // 1 - the RAM is outside (mem_* port, e.g. wb_ddr3), wb_mem is not instantiated
    parameter PANEL_DEBUG  = 0,           // PANEL: 1 - 7 more LEDs after the others show the state of the console UART (needs PANEL_SOC_LEDS + PANEL_XLEDS + 7 <= 15)
-   parameter MEM_TYPE     = 0,           // PANEL: kind of the RAM for the memory record: 1 block RAM, 2 SDRAM, 3 DDR3; 0 - block RAM, or unknown if MEM_EXT = 1
+   parameter MEM_TYPE     = 0,           // PANEL: kind of the RAM for the memory record: 1 block RAM, 2 SDRAM, 3 DDR3, 4 PSRAM; 0 - block RAM, or unknown if MEM_EXT = 1
    parameter MEM_10KHZ    = 0,           // PANEL: the clock of the memory latency counters (the SDRAM controller, ui_clk of the DDR3) in units of 10 kHz, 0 - not reported
    parameter MEM_CACHE_AW = 0,           // PANEL: cache record: log2 of the number of lines
    parameter MEM_CACHE_BL = 0,           //   words of the memory per line (burst length), 0 - not reported

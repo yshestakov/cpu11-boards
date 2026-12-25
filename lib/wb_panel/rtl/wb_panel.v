@@ -30,7 +30,7 @@
 //                                   arg 0..9 is a digit, 0xA (0xFA) starts and 0xB (0xFB) ends a record; a host drops a record with the wrong
 //                                   number of digits and keeps the old value. Op 5 stays for hosts that do not know the record.
 //                                7  memory record (after the clock record, not sent if MEM_TYPE is 0): 0xFC, then five bytes 0xF0|d, then 0xFD.
-//                                   The digits: t, mm, ww: t the memory type (1 block RAM, 2 SDRAM, 3 DDR3), mm = log2 of the size of the memory in KB
+//                                   The digits: t, mm, ww: t the memory type (1 block RAM, 2 SDRAM, 3 DDR3, 4 PSRAM), mm = log2 of the size of the memory in KB
 //                                   (00..99: 16 KB is 04, 256 MB is 18), ww the same for the window of it that the SoC maps for the CPU.
 //                                   arg 0xC starts and 0xD ends the record, a start of either record discards one that is open.
 //                                7  memory clock record (after the memory record, not sent if MEM_10KHZ is 0): 0xFA, the kind digit 1, five digits of the
@@ -57,7 +57,7 @@ module wb_panel #(
    parameter PLL_MHZ      = 0,          // system clock, MHz, 0 - unknown (op 5)
    parameter PLL_10KHZ    = 0,          // system clock in units of 10 kHz (op 7), 0 - from PLL_MHZ * 100
    parameter BOARD_ID     = 0,          // see above, 0 - unknown
-   parameter MEM_TYPE     = 0,          // memory record (op 7, 0xC .. 0xD): 1 block RAM, 2 SDRAM, 3 DDR3, 0 - not sent
+   parameter MEM_TYPE     = 0,          // memory record (op 7, 0xC .. 0xD): 1 block RAM, 2 SDRAM, 3 DDR3, 4 PSRAM, 0 - not sent
    parameter MEM_KB_LOG2  = 0,          //   log2 of the size of the memory in KB, 0..99
    parameter MEM_10KHZ    = 0,          // memory clock record: the clock of the memory latency counters in units of 10 kHz, 0 - not sent
    parameter CACHE_AW     = 0,          // cache record: log2 of the number of lines

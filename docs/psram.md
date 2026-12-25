@@ -189,7 +189,32 @@ over the link, the banner, the PI digits (the t11: its echo test):
 | `f11_psram_22_5` / `_31_5` | 37.2 / 36.9 MHz | 9/9, 9/9 |
 | `t11_psram_22_5` / `_31_5` | 31.7 / 29.0 MHz | 9/9, 9/9 (the 31.5 MHz build is below the clock in the report and runs) |
 
-Runs on the board for the PI program: **vm1, vm2, lsi, am4, f11, t11**; the vm3 ran only the benchmark.
+The vm3 (`vm3_psram_22_5`, `_31_5`, 2 MB RAM window as on the 20K, Fmax 26.3 and 25.8 MHz: the 31.5 MHz build is below the clock in the report): the link test passes **9/9 at both clocks**.
+So **all seven CPUs run the PI program or (t11) the test program from the PSRAM** with the link test 9/9.
+
+### The memory test (`MWVOK`) on the other CPUs
+
+Targets `<cpu>_psram_mem_31_5` (`vm2_memtest` image for the vm3, lsi, am4, f11, the `vm1_memtest` image for the t11; 64 KB window), Fmax in the report 25.7 / 35.2 / 31.7 / 37.1 / 30.8 MHz (vm3 / lsi / am4 / f11 / t11):
+**`MWVOK` on all five** (one run each after the load; the vm1 and vm2 ran it earlier).
+
+### `wb_dbg` with the PSRAM: it does not fit on every CPU
+
+Targets `<cpu>_psram_dbg_31_5` (`NANO9K_DEBUG 1`: the debug module `wb_dbg` on channel 4 and its demo image; only built to see the resources, **not loaded**). The GW1NR-9C has 8640 LUT4 / ALU / SSRAM (the "logic" count):
+
+| CPU | logic with `wb_dbg` | of 8640 | CLS | FF | logic without (31.5 MHz) | `wb_dbg` costs | Fmax in the report (31.5 MHz target) | result |
+|---|---|---|---|---|---|---|---|---|
+| am4 | 6848 | 79 % | 91 % | 3305 | 3213 | 3635 | 33.4 MHz | fits |
+| lsi | 7537 | 87 % | 95 % | 3503 | 3873 | 3664 | 31.7 MHz | fits, no margin |
+| t11 | 7485 | 86 % | 95 % | 3474 | 3904 | 3581 | 31.0 MHz | fits, below the clock |
+| vm1 | 7749 | 89 % | 97 % | 3536 | 4069 | 3680 | 32.7 MHz | fits |
+| vm2 | 7907 | 91 % | 97 % | 3708 | 4283 | 3624 | **18.5 MHz** | fits, but timing is far below the clock |
+| f11 | 9228 (synthesis) | **107 %** | - | - | 5558 | 3670 | - | **does not fit** (`RP0006`: 9228 logic against 8640) |
+| vm3 | 9500 (synthesis) | **110 %** | - | - | 5872 | 3628 | - | **does not fit** (9500 against 8640) |
+
+- `wb_dbg` costs about **3600 logic elements (42 % of the device)** on every CPU (the same module; 66 to 86 of them SSRAM). Together with the PSRAM controller, the link and the CPU it leaves 3 to 21 % of the logic free on the CPUs that fit,
+  and routing at 95 to 97 % of the CLS is why the vm2 (18.5 MHz) and the t11, lsi are at or below the clock.
+- **The vm3 and f11 cannot have `wb_dbg` with the PSRAM** (nor, likely, with the BSRAM RAM: the CPU is 5500 to 5900 logic elements); to fit they would need a smaller debug module or no 2 KB cache and link features. Not tried.
+- Nothing of the above was run on the board; the `dbg` numbers are build reports only. Only the am4 and vm1 builds reach the 31.5 MHz clock in the report.
 
 ### FPGA resources (GW1NR-9C: 8640 LUT4, 6480 registers, 4320 CLS, 26 BSRAM, 2 PLL)
 

@@ -183,6 +183,62 @@ filesets:
     files:
       - syn/nano9k_t11_psram_31_5.v: {file_type: verilogSource}
 
+  defs_vm3_psram_22_5:
+    files:
+      - syn/nano9k_vm3_psram_22_5.v: {file_type: verilogSource}
+
+  defs_vm3_psram_31_5:
+    files:
+      - syn/nano9k_vm3_psram_31_5.v: {file_type: verilogSource}
+
+  defs_vm3_psram_mem_31_5:
+    files:
+      - syn/nano9k_vm3_psram_mem_31_5.v: {file_type: verilogSource}
+
+  defs_lsi_psram_mem_31_5:
+    files:
+      - syn/nano9k_lsi_psram_mem_31_5.v: {file_type: verilogSource}
+
+  defs_am4_psram_mem_31_5:
+    files:
+      - syn/nano9k_am4_psram_mem_31_5.v: {file_type: verilogSource}
+
+  defs_f11_psram_mem_31_5:
+    files:
+      - syn/nano9k_f11_psram_mem_31_5.v: {file_type: verilogSource}
+
+  defs_t11_psram_mem_31_5:
+    files:
+      - syn/nano9k_t11_psram_mem_31_5.v: {file_type: verilogSource}
+
+  defs_vm1_psram_dbg_31_5:
+    files:
+      - syn/nano9k_vm1_psram_dbg_31_5.v: {file_type: verilogSource}
+
+  defs_vm2_psram_dbg_31_5:
+    files:
+      - syn/nano9k_vm2_psram_dbg_31_5.v: {file_type: verilogSource}
+
+  defs_vm3_psram_dbg_31_5:
+    files:
+      - syn/nano9k_vm3_psram_dbg_31_5.v: {file_type: verilogSource}
+
+  defs_lsi_psram_dbg_31_5:
+    files:
+      - syn/nano9k_lsi_psram_dbg_31_5.v: {file_type: verilogSource}
+
+  defs_am4_psram_dbg_31_5:
+    files:
+      - syn/nano9k_am4_psram_dbg_31_5.v: {file_type: verilogSource}
+
+  defs_f11_psram_dbg_31_5:
+    files:
+      - syn/nano9k_f11_psram_dbg_31_5.v: {file_type: verilogSource}
+
+  defs_t11_psram_dbg_31_5:
+    files:
+      - syn/nano9k_t11_psram_dbg_31_5.v: {file_type: verilogSource}
+
   defs_vm1_psram_mem_31_5:
     files:
       - syn/nano9k_vm1_psram_mem_31_5.v: {file_type: verilogSource}
@@ -463,6 +519,90 @@ targets:
     description: T11 SoC at 31.5 MHz with the RAM in the embedded PSRAM, the test program
     filesets: [defs_t11_psram_31_5, rtl, psram_soc, constraints]
     flags: {cpu_t11: true, image_t11: true}
+
+  vm3_psram_22_5:
+    <<: *default
+    description: VM3 SoC at 22.5 MHz with the RAM in the embedded PSRAM, the test program (PI), a 2 MB RAM window
+    filesets: [defs_vm3_psram_22_5, rtl, psram_soc, constraints]
+    flags: {cpu_vm3: true, image_vm3: true}
+
+  vm3_psram_31_5:
+    <<: *default
+    description: VM3 SoC at 31.5 MHz with the RAM in the embedded PSRAM, the test program (PI), a 2 MB RAM window
+    filesets: [defs_vm3_psram_31_5, rtl, psram_soc, constraints]
+    flags: {cpu_vm3: true, image_vm3: true}
+
+  vm3_psram_mem_31_5:
+    <<: *default
+    description: VM3 SoC at 31.5 MHz with the RAM in the embedded PSRAM, the memory test (a pattern over 8 KB .. 56 KB)
+    filesets: [defs_vm3_psram_mem_31_5, rtl, psram_soc, constraints]
+    flags: {cpu_vm3: true, image_vm2_memtest: true}
+
+  lsi_psram_mem_31_5:
+    <<: *default
+    description: LSI SoC at 31.5 MHz with the RAM in the embedded PSRAM, the memory test (a pattern over 8 KB .. 56 KB)
+    filesets: [defs_lsi_psram_mem_31_5, rtl, psram_soc, constraints]
+    flags: {cpu_lsi: true, image_vm2_memtest: true}
+
+  am4_psram_mem_31_5:
+    <<: *default
+    description: AM4 SoC at 31.5 MHz with the RAM in the embedded PSRAM, the memory test (a pattern over 8 KB .. 56 KB)
+    filesets: [defs_am4_psram_mem_31_5, rtl, psram_soc, constraints]
+    flags: {cpu_am4: true, image_vm2_memtest: true}
+
+  f11_psram_mem_31_5:
+    <<: *default
+    description: F11 SoC at 31.5 MHz with the RAM in the embedded PSRAM, the memory test (a pattern over 8 KB .. 56 KB)
+    filesets: [defs_f11_psram_mem_31_5, rtl, psram_soc, constraints]
+    flags: {cpu_f11: true, image_vm2_memtest: true}
+
+  t11_psram_mem_31_5:
+    <<: *default
+    description: T11 SoC at 31.5 MHz with the RAM in the embedded PSRAM, the memory test (a pattern over 8 KB .. 56 KB)
+    filesets: [defs_t11_psram_mem_31_5, rtl, psram_soc, constraints]
+    flags: {cpu_t11: true, image_vm1_memtest: true}
+
+  vm1_psram_dbg_31_5:
+    <<: *default
+    description: VM1 SoC at 31.5 MHz with the RAM in the embedded PSRAM, the debug module wb_dbg on channel 4 and its demo program (fit check)
+    filesets: [defs_vm1_psram_dbg_31_5, rtl, psram_soc, constraints]
+    flags: {cpu_vm1: true, image_dbg_demo_vm1: true}
+
+  vm2_psram_dbg_31_5:
+    <<: *default
+    description: VM2 SoC at 31.5 MHz with the RAM in the embedded PSRAM, the debug module wb_dbg on channel 4 and its demo program (fit check)
+    filesets: [defs_vm2_psram_dbg_31_5, rtl, psram_soc, constraints]
+    flags: {cpu_vm2: true, image_dbg_demo_vm2: true}
+
+  vm3_psram_dbg_31_5:
+    <<: *default
+    description: VM3 SoC at 31.5 MHz with the RAM in the embedded PSRAM, the debug module wb_dbg on channel 4 and its demo program (fit check)
+    filesets: [defs_vm3_psram_dbg_31_5, rtl, psram_soc, constraints]
+    flags: {cpu_vm3: true, image_dbg_demo_vm3: true}
+
+  lsi_psram_dbg_31_5:
+    <<: *default
+    description: LSI SoC at 31.5 MHz with the RAM in the embedded PSRAM, the debug module wb_dbg on channel 4 and its demo program (fit check)
+    filesets: [defs_lsi_psram_dbg_31_5, rtl, psram_soc, constraints]
+    flags: {cpu_lsi: true, image_dbg_demo_vm3: true}
+
+  am4_psram_dbg_31_5:
+    <<: *default
+    description: AM4 SoC at 31.5 MHz with the RAM in the embedded PSRAM, the debug module wb_dbg on channel 4 and its demo program (fit check)
+    filesets: [defs_am4_psram_dbg_31_5, rtl, psram_soc, constraints]
+    flags: {cpu_am4: true, image_dbg_demo_vm3: true}
+
+  f11_psram_dbg_31_5:
+    <<: *default
+    description: F11 SoC at 31.5 MHz with the RAM in the embedded PSRAM, the debug module wb_dbg on channel 4 and its demo program (fit check)
+    filesets: [defs_f11_psram_dbg_31_5, rtl, psram_soc, constraints]
+    flags: {cpu_f11: true, image_dbg_demo_vm3: true}
+
+  t11_psram_dbg_31_5:
+    <<: *default
+    description: T11 SoC at 31.5 MHz with the RAM in the embedded PSRAM, the debug module wb_dbg on channel 4 and its demo program (fit check)
+    filesets: [defs_t11_psram_dbg_31_5, rtl, psram_soc, constraints]
+    flags: {cpu_t11: true, image_dbg_demo_t11: true}
 
   vm1_psram_mem_31_5:
     <<: *default

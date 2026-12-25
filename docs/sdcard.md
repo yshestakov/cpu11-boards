@@ -95,8 +95,10 @@ If the card is an MMC, ACMD41 never gets ready (stage `A`): MMC uses CMD1.
 
 **Run on the board, 2026-12-25** (`vm2_sdram_sd` programmed with `quartus_pgm`, the tape served by `cpu11_mux.py --lda lib/soc/tst/sdtest.lda` on the PL2303 adapter, which is `/dev/ttyUSB3` now: the
 numbers of the USB serial devices change, look at `/dev/serial/by-id`). The 16 MB card initialised at the first attempt: CID `0150 4153 3031 3642 437D 08CA 1600 55DB`, RCA `CA16`, OCR `80FF8000` (ready, not high
-capacity: an SDSC card), CMD7 and CMD17 answered with the status `0001` (no error), the last word of block 0 is `55AA`, the program printed `OK`. The first words of the block are `0000 04D6 04D6 04D6 ...`:
-not compared with a host read of the card yet.
+capacity: an SDSC card), CMD7 and CMD17 answered with the status `0001` (no error), the last word of block 0 is `55AA`, the program printed `OK`. Block 0 is a valid MBR: zeros up to the partition table at offset 0x1BE, one entry (boot flag 0, start CHS 0/1/26, type 0x01 = FAT12, start LBA 57, 29063 sectors = 14.2 MB), signature `55AA`
+(the dump is in the form the program prints it: 8 words of 2 bytes per line, the first byte of a word is the high byte). It has not been compared with a host read of the card, but it is far too
+structured to be a transfer fault. An earlier version of the program printed the first words as `0000 04D6 04D6 ...`: that was a bug of the program (`put16` clobbers r3, which was the pointer of the dump, so it
+printed the vector table at 040), not the card.
 
 The first run printed `FAIL` with a status of `FFFF FFFF`: the program's own wait for CMD17 (65536 polls) was shorter than the read of 512 bytes at the default clock (the divider 0xFC at 50 MHz
 is about 50 kHz, a block takes about 80 ms), so the wait is 32 times longer now. The clock of the SD card is the next thing to speed up (the PHY register).

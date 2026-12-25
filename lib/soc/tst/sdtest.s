@@ -8,7 +8,7 @@
 / ready, CMD2 (the CID is in FIFOA), CMD3 (the RCA), CMD7 (select), CMD17 block 0 (the 512 bytes are in FIFOA, a 32 bit word at a time, the first byte in bits 31:24).
 / Every command word has the ERR bit (0100000): the controller refuses commands while an error is latched (the R3 reply of ACMD41 has no CRC and always latches one).
 /
-/ Console output: a banner, "CID" with its four 32 bit words, "RCA", the OCR (bit 31 ready, bit 30 high capacity), the first 32 bytes of the block as 16 bit words (the first
+/ Console output: a banner, "CID" with its four 32 bit words, "RCA", the OCR (bit 31 ready, bit 30 high capacity), all 512 bytes of the block as 16 bit words, 8 per line (the first
 / byte is the high byte of the first word), the last word of the block (the boot signature 055 0252 is 055252 in a block that has one), and "OK" or "FAIL <stage> <status>".
 / The clock stays at the default of the controller (100 kHz on a 100 MHz clock), push-pull drive of CMD and DAT is switched on.
 
@@ -152,12 +152,16 @@ start:  mov     $01000, sp
 
         mov     $blkmsg, r0
         jsr     pc, puts
-        mov     $BUF, r3
-        mov     $020, r5
-12:     mov     (r3)+, r0
+        mov     $BUF, r4                / the pointer (put16 and crlf clobber r3, not r1, r4, r5)
+        mov     $040, r1                / 32 lines of 8 words = the 512 bytes
+13:     jsr     pc, crlf
+        mov     $010, r5
+12:     mov     (r4)+, r0
         jsr     pc, put16
         dec     r5
         bne     12b
+        dec     r1
+        bne     13b
         jsr     pc, crlf
         mov     $lastmsg, r0
         jsr     pc, puts
@@ -238,7 +242,7 @@ crlf:   mov     $015, r3
         mov     $012, r3
         jmp     putc
 
-/ put16: r0 = the word, printed as 4 hexadecimal digits and a space; keeps all registers but r3
+/ put16: r0 = the word, printed as 4 hexadecimal digits and a space; keeps all registers but r3 (and r0)
 put16:  mov     r1, -(sp)
         mov     r2, -(sp)
         mov     r0, r1
@@ -285,7 +289,7 @@ cidmsg: .byte   015, 012
 rcamsg: .asciz  "RCA "
 ocrmsg: .asciz  " OCR "
 blkmsg: .byte   015, 012
-        .asciz  "BLK0 "
+        .asciz  "BLK0"
 lastmsg:.asciz  "LAST "
 okmsg:  .byte   015, 012
         .asciz  "OK"

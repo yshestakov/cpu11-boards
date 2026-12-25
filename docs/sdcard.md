@@ -239,3 +239,9 @@ without loss while the CPU was busy with the bridge (a 32 bit read of `wb_sdio` 
 | 16 | 084C295A | 2784.2 ms | 92 | 5.44 | 57021 |
 
 The line-clock numbers (15, 20, 29, ... 139 ticks) agree to within a tick. The bus cycles per sector grow with the divider because the CPU polls the controller while the card transfers.
+
+### 4-bit mode (2026-12-26, QA7)
+
+The controller supports it (`sdio_top` `NUMIO = 4`); `wb_sdio` takes the parameter `NUMIO` (default 1) and the port `sd_dat_io[NUMIO-1:0]` (the DE0 socket has only DAT0, so it stays at 1). The card is switched with
+ACMD6 (argument 2) and the width field of the PHY register (bits 11:10 = 01): `set4` in `lib/soc/tst/sdlib.s`. Measured on the QA7 (all four lines wired), see [board-qa7.md](board-qa7.md): the same data, the transfer 3.8 times faster, the
+access time per block unchanged.

@@ -1,5 +1,5 @@
 //
-// wb_sdio - the SD card (1-bit SD mode) on the 16-bit Wishbone bus of wb_soc: the ZipCPU SDIO host controller (yshestakov:ip:sdio, sdio_top)
+// wb_sdio - the SD card (1-bit or 4-bit SD mode) on the 16-bit Wishbone bus of wb_soc: the ZipCPU SDIO host controller (yshestakov:ip:sdio, sdio_top)
 //           behind a bridge from 16-bit words to its 32-bit registers
 //
 // The controller has 16 registers of 32 bits (CMD, ARG, FIFOA, FIFOB, PHY, ...: see sdspi/doc/src/sdio.tex and sw/emmcdrv.c). Each of them
@@ -25,7 +25,8 @@
 //
 module wb_sdio #(
    parameter ADDR_W = 22,
-   parameter LGFIFO = 10                 // log2 of the FIFO bytes of the controller (10: 1 KB, a block of 512 bytes fits twice)
+   parameter LGFIFO = 10,                // log2 of the FIFO bytes of the controller (10: 1 KB, a block of 512 bytes fits twice)
+   parameter NUMIO  = 1                  // the data lines of the card: 1 (SD mode, 1 bit), 4 (the bus width 4 can be set: ACMD6 and the PHY register, bits 11:10 = 01)
 )(
    input                wb_clk_i,
    input                wb_rst_i,
@@ -40,7 +41,7 @@ module wb_sdio #(
 
    output               sd_clk_o,        // the pins of the card
    inout                sd_cmd_io,
-   inout                sd_dat0_io,
+   inout  [NUMIO-1:0]   sd_dat_io,       // DAT0 (and DAT1 .. DAT3 with NUMIO = 4)
    output               irq_o
 );
 localparam [2:0] S_IDLE = 3'd0, S_ISSUE = 3'd1, S_WAIT = 3'd2, S_DONE = 3'd3;
@@ -125,7 +126,7 @@ wire [31:0] sdm_data_unused;
 wire        hwreset_unused, v1p8_unused;
 
 sdio_top #(
-   .LGFIFO(LGFIFO), .NUMIO(1), .OPT_DMA(1'b0), .OPT_EMMC(1'b0), .OPT_SERDES(1'b0), .OPT_DDR(1'b0),
+   .LGFIFO(LGFIFO), .NUMIO(NUMIO), .OPT_DMA(1'b0), .OPT_EMMC(1'b0), .OPT_SERDES(1'b0), .OPT_DDR(1'b0),
    .OPT_1P8V(1'b0), .OPT_CARD_DETECT(1'b0), .OPT_BOOTEN(1'b0)
 ) sdio
 (
@@ -139,7 +140,7 @@ sdio_top #(
    .s_valid(1'b0), .s_ready(sds_ready_unused), .s_data(32'h0),
    .m_valid(sdm_valid_unused), .m_ready(1'b1), .m_data(sdm_data_unused), .m_last(sdm_last_unused),
    .o_ck(sd_clk_o), .i_ds(1'b0),
-   .io_cmd(sd_cmd_io), .io_dat(sd_dat0_io),
+   .io_cmd(sd_cmd_io), .io_dat(sd_dat_io),
    .i_card_detect(1'b1), .o_hwreset_n(hwreset_unused), .o_1p8v(v1p8_unused), .i_1p8v(1'b0),
    .o_int(irq_o), .o_debug(dbg_unused)
 );

@@ -330,6 +330,13 @@ targets:
     flags: {cpu_vm2: true, image_none: true}
     parameters: [WB_SOC_CPU=cpu_adapt_vm2, DE0_CPU_ID=2, DE0_SDRAM=true, DE0_SDIO=true, DE0_SYS_CLOCK=50000000, DE0_LINK_BAUD=458000, DE0_MEM_AW=15, DE0_CACHE_AW=9, DE0_BL=8, DE0_BOOT_ROM=1, DE0_READER=1, DE0_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
 
+  vm2_sdram_sd_fast:
+    <<: *default
+    description: VM2 SoC at 50 MHz with the RAM in the SDRAM chip, started from the boot ROM that loads an .lda tape, with the SD card socket (wb_sdio at 17777400) and a console of 400000 baud (about 40 KB/s, for the transfer of files)
+    filesets: [sdram_phase, rtl, pll, sdram, sdio, constraints]
+    flags: {cpu_vm2: true, image_none: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, DE0_CPU_ID=2, DE0_SDRAM=true, DE0_SDIO=true, DE0_BAUD_RATE=400000, DE0_SYS_CLOCK=50000000, DE0_LINK_BAUD=458000, DE0_MEM_AW=15, DE0_CACHE_AW=9, DE0_BL=8, DE0_BOOT_ROM=1, DE0_READER=1, DE0_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
+
   vm3_sdram_sd:
     <<: *default
     description: VM3 SoC at 50 MHz with the RAM in the SDRAM chip, started from the boot ROM that loads an .lda tape, with the SD card socket (wb_sdio at 17777400)
@@ -433,6 +440,10 @@ parameters:
   DE0_SDRAM:
     datatype: bool
     description: the RAM is the SDRAM chip of the board (wb_sdram_sdc, de0_pll_sdram), the macro only has to be defined
+    paramtype: vlogdefine
+  DE0_BAUD_RATE:
+    datatype: int
+    description: the pace of the console in baud (default 115200); the console shares the serial link (DE0_LINK_BAUD), keep it below the link
     paramtype: vlogdefine
   DE0_SDIO:
     datatype: bool

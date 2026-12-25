@@ -61,6 +61,9 @@
 `ifndef DE0_START
 `define DE0_START 0                 // start word of the CPU (ext_una)
 `endif
+`ifndef DE0_BAUD_RATE
+`define DE0_BAUD_RATE 115200       // the pace of the console (wb_uart_vc); it shares the link (DE0_LINK_BAUD), so keep it below the link
+`endif
 `ifndef DE0_SDIO_BASE
 `define DE0_SDIO_BASE 22'o17777400   // the SD card: 16 registers of 4 bytes
 `endif
@@ -228,7 +231,7 @@ wire        reset_btn_n = ~keys_eff[10];                 // BUTTON0, physical or
 wb_soc #(
    .OSCCLK(SYSCLK),
    .SYSCLK(SYSCLK),
-   .BAUD_RATE(115200),
+   .BAUD_RATE(`DE0_BAUD_RATE),
    .MUX(1),
    .DEBUG(`DE0_DEBUG),
    .PANEL(`DE0_PANEL),

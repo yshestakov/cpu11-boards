@@ -77,6 +77,8 @@ module wb_soc #(
    parameter XSLV         = 0,           // 1 - one more slave at XSLV_BASE/XSLV_MASK on the x_* port (a peripheral of the board, e.g. the SD card), 0 - none
    parameter [21:0] XSLV_BASE = 22'o17777400,   //   (byte address, default: 64 bytes at 17777400)
    parameter [21:0] XSLV_MASK = 22'o17777700,
+   parameter TIMER        = 0,           // 1 - the counters wb_timer (clock cycles, bus cycles) at TIMER_BASE, 16 bytes
+   parameter [21:0] TIMER_BASE = 22'o17777500,
    parameter PANEL_STAT_TYPE    = 0,     // PANEL: type of the statistics record (wb_panel STAT_TYPE; 1 - the counters of wb_ddr3), 0 - none
    parameter PANEL_STAT_NIBBLES = 0,     // PANEL: its size in nibbles (36 for the type 1)
    parameter BOOT_ROM     = 0,           // 1 - the boot ROM wb_bootrom (the absolute loader) at BOOT_ROM_BASE; with ext_bootrom = 1 the CPU starts from 0173000
@@ -169,7 +171,7 @@ module wb_soc #(
    input          mem_ack_i
 );
 localparam ADDR_W = 22;
-localparam N_SLV  = 7;
+localparam N_SLV  = 8;
 
 //______________________________________________________________________________
 //
@@ -353,10 +355,14 @@ localparam [ADDR_W-1:0] BOOT_MASK = BOOT_ROM ? ({ADDR_W{1'b1}} << (BOOT_ROM_AW +
 localparam [ADDR_W-1:0] X_BASE = XSLV ? XSLV_BASE : 22'o17777777;
 localparam [ADDR_W-1:0] X_MASK = XSLV ? XSLV_MASK : 22'o00000000;
 
+// the counters (wb_timer)
+localparam [ADDR_W-1:0] T_BASE = TIMER ? TIMER_BASE : 22'o17777777;
+localparam [ADDR_W-1:0] T_MASK = TIMER ? 22'o17777760 : 22'o00000000;
+
 wb_intercon #(
    .N_SLAVES(N_SLV), .ADDR_W(ADDR_W), .DEFAULT_ACK(ACK_UNMAPPED),
-   .SLV_BASE({X_BASE, BOOT_BASE, RDR_BASE, CREG_BASE, GPIO_BASE, UART_BASE, MEM_BASE}),
-   .SLV_MASK({X_MASK, BOOT_MASK, RDR_MASK, CREG_MASK, GPIO_MASK, UART_MASK, MEM_MASK})
+   .SLV_BASE({T_BASE, X_BASE, BOOT_BASE, RDR_BASE, CREG_BASE, GPIO_BASE, UART_BASE, MEM_BASE}),
+   .SLV_MASK({T_MASK, X_MASK, BOOT_MASK, RDR_MASK, CREG_MASK, GPIO_MASK, UART_MASK, MEM_MASK})
 ) intercon (
    .m_adr_i(wb_adr), .m_dat_i(wb_out), .m_dat_o(wb_mux), .m_cyc_i(wb_cyc),
    .m_stb_i(wb_stb), .m_we_i(wb_we), .m_sel_i(wb_sel), .m_ack_o(wb_ack),
@@ -656,6 +662,23 @@ begin : g_noxslv
    assign x_stb_o       = 1'b0;
    assign s_dat[111:96] = 16'h0000;
    assign s_ack[6]      = 1'b0;
+end
+endgenerate
+
+generate
+if (TIMER)
+begin : g_timer
+   wb_timer #(.ADDR_W(ADDR_W), .SYSCLK(SYSCLK)) timer
+   (
+      .wb_clk_i(wb_clk), .wb_rst_i(sys_init), .wb_adr_i(s_adr), .wb_dat_i(s_out), .wb_dat_o(s_dat[127:112]),
+      .wb_cyc_i(s_cyc), .wb_stb_i(s_stb[7]), .wb_we_i(s_we), .wb_sel_i(s_sel), .wb_ack_o(s_ack[7]),
+      .bus_cycle_i(wb_cyc & wb_stb & wb_ack)
+   );
+end
+else
+begin : g_notimer
+   assign s_dat[127:112] = 16'h0000;
+   assign s_ack[7]       = 1'b0;
 end
 endgenerate
 

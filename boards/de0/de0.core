@@ -321,56 +321,56 @@ targets:
     description: VM1 SoC at 50 MHz with the RAM in the SDRAM chip, started from the boot ROM that loads an .lda tape, with the SD card socket (wb_sdio at 17777400)
     filesets: [sdram_phase, rtl, pll, sdram, constraints, ram_vm1]
     flags: {cpu_vm1: true, ram_vendor: true, image_none: true}
-    parameters: [WB_SOC_CPU=cpu_adapt_vm1, DE0_CPU_ID=1, DE0_CPU_REGS=1, DE0_SDRAM=true, DE0_SDIO=true, DE0_SYS_CLOCK=50000000, DE0_LINK_BAUD=458000, DE0_MEM_AW=15, DE0_CACHE_AW=9, DE0_BL=8, DE0_BOOT_ROM=1, DE0_READER=1, DE0_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
+    parameters: [WB_SOC_CPU=cpu_adapt_vm1, DE0_CPU_ID=1, DE0_CPU_REGS=1, DE0_SDRAM=true, DE0_SDIO=true, DE0_TIMER=true, DE0_SYS_CLOCK=50000000, DE0_LINK_BAUD=458000, DE0_MEM_AW=15, DE0_CACHE_AW=9, DE0_BL=8, DE0_BOOT_ROM=1, DE0_READER=1, DE0_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
 
   vm2_sdram_sd:
     <<: *default
     description: VM2 SoC at 50 MHz with the RAM in the SDRAM chip, started from the boot ROM that loads an .lda tape, with the SD card socket (wb_sdio at 17777400)
     filesets: [sdram_phase, rtl, pll, sdram, sdio, constraints]
     flags: {cpu_vm2: true, image_none: true}
-    parameters: [WB_SOC_CPU=cpu_adapt_vm2, DE0_CPU_ID=2, DE0_SDRAM=true, DE0_SDIO=true, DE0_SYS_CLOCK=50000000, DE0_LINK_BAUD=458000, DE0_MEM_AW=15, DE0_CACHE_AW=9, DE0_BL=8, DE0_BOOT_ROM=1, DE0_READER=1, DE0_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, DE0_CPU_ID=2, DE0_SDRAM=true, DE0_SDIO=true, DE0_TIMER=true, DE0_SYS_CLOCK=50000000, DE0_LINK_BAUD=458000, DE0_MEM_AW=15, DE0_CACHE_AW=9, DE0_BL=8, DE0_BOOT_ROM=1, DE0_READER=1, DE0_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
 
   vm2_sdram_sd_fast:
     <<: *default
     description: VM2 SoC at 50 MHz with the RAM in the SDRAM chip, started from the boot ROM that loads an .lda tape, with the SD card socket (wb_sdio at 17777400) and a console of 400000 baud (about 40 KB/s, for the transfer of files)
     filesets: [sdram_phase, rtl, pll, sdram, sdio, constraints]
     flags: {cpu_vm2: true, image_none: true}
-    parameters: [WB_SOC_CPU=cpu_adapt_vm2, DE0_CPU_ID=2, DE0_SDRAM=true, DE0_SDIO=true, DE0_BAUD_RATE=400000, DE0_SYS_CLOCK=50000000, DE0_LINK_BAUD=458000, DE0_MEM_AW=15, DE0_CACHE_AW=9, DE0_BL=8, DE0_BOOT_ROM=1, DE0_READER=1, DE0_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, DE0_CPU_ID=2, DE0_SDRAM=true, DE0_SDIO=true, DE0_TIMER=true, DE0_BAUD_RATE=400000, DE0_SYS_CLOCK=50000000, DE0_LINK_BAUD=458000, DE0_MEM_AW=15, DE0_CACHE_AW=9, DE0_BL=8, DE0_BOOT_ROM=1, DE0_READER=1, DE0_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
 
   vm3_sdram_sd:
     <<: *default
     description: VM3 SoC at 50 MHz with the RAM in the SDRAM chip, started from the boot ROM that loads an .lda tape, with the SD card socket (wb_sdio at 17777400)
     filesets: [sdram_phase, rtl, pll, sdram, sdio, constraints]
     flags: {cpu_vm3: true, image_none: true}
-    parameters: [WB_SOC_CPU=cpu_adapt_vm3, DE0_CPU_ID=3, DE0_GPIO_ADDR=4194252, DE0_GPIO_AMASK=4194300, DE0_GPIO_SEL=1, DE0_SDRAM=true, DE0_SDIO=true, DE0_SYS_CLOCK=50000000, DE0_LINK_BAUD=458000, DE0_MEM_AW=20, DE0_CACHE_AW=9, DE0_BL=8, DE0_BOOT_ROM=1, DE0_READER=1, DE0_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
+    parameters: [WB_SOC_CPU=cpu_adapt_vm3, DE0_CPU_ID=3, DE0_GPIO_ADDR=4194252, DE0_GPIO_AMASK=4194300, DE0_GPIO_SEL=1, DE0_SDRAM=true, DE0_SDIO=true, DE0_TIMER=true, DE0_SYS_CLOCK=50000000, DE0_LINK_BAUD=458000, DE0_MEM_AW=20, DE0_CACHE_AW=9, DE0_BL=8, DE0_BOOT_ROM=1, DE0_READER=1, DE0_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
 
   lsi_sdram_sd:
     <<: *default
     description: LSI SoC at 50 MHz with the RAM in the SDRAM chip, started from the boot ROM that loads an .lda tape, with the SD card socket (wb_sdio at 17777400)
     filesets: [sdram_phase, rtl, pll, sdram, constraints, macros_lsi]
     flags: {cpu_lsi: true, image_none: true}
-    parameters: [WB_SOC_CPU=cpu_adapt_lsi, DE0_CPU_ID=4, DE0_SDRAM=true, DE0_SDIO=true, DE0_SYS_CLOCK=50000000, DE0_LINK_BAUD=458000, DE0_MEM_AW=15, DE0_CACHE_AW=9, DE0_BL=8, DE0_BOOT_ROM=1, DE0_READER=1, DE0_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
+    parameters: [WB_SOC_CPU=cpu_adapt_lsi, DE0_CPU_ID=4, DE0_SDRAM=true, DE0_SDIO=true, DE0_TIMER=true, DE0_SYS_CLOCK=50000000, DE0_LINK_BAUD=458000, DE0_MEM_AW=15, DE0_CACHE_AW=9, DE0_BL=8, DE0_BOOT_ROM=1, DE0_READER=1, DE0_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
 
   t11_sdram_sd:
     <<: *default
     description: T11 SoC at 50 MHz with the RAM in the SDRAM chip, started from the boot ROM that loads an .lda tape, with the SD card socket (wb_sdio at 17777400)
     filesets: [sdram_phase, rtl, pll, sdram, sdio, constraints]
     flags: {cpu_t11: true, image_none: true}
-    parameters: [WB_SOC_CPU=cpu_adapt_t11, DE0_CPU_ID=5, DE0_CPU_REGS=2, DE0_ACK_UNMAPPED=1, DE0_START=5, DE0_SDRAM=true, DE0_SDIO=true, DE0_SYS_CLOCK=50000000, DE0_LINK_BAUD=458000, DE0_MEM_AW=15, DE0_CACHE_AW=9, DE0_BL=8, DE0_BOOT_ROM=1, DE0_READER=1, DE0_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
+    parameters: [WB_SOC_CPU=cpu_adapt_t11, DE0_CPU_ID=5, DE0_CPU_REGS=2, DE0_ACK_UNMAPPED=1, DE0_START=5, DE0_SDRAM=true, DE0_SDIO=true, DE0_TIMER=true, DE0_SYS_CLOCK=50000000, DE0_LINK_BAUD=458000, DE0_MEM_AW=15, DE0_CACHE_AW=9, DE0_BL=8, DE0_BOOT_ROM=1, DE0_READER=1, DE0_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
 
   f11_sdram_sd:
     <<: *default
     description: F11 SoC at 50 MHz with the RAM in the SDRAM chip, started from the boot ROM that loads an .lda tape, with the SD card socket (wb_sdio at 17777400)
     filesets: [sdram_phase, rtl, pll, sdram, constraints, macros_f11]
     flags: {cpu_f11: true, image_none: true}
-    parameters: [WB_SOC_CPU=cpu_adapt_f11, DE0_CPU_ID=6, DE0_GPIO_ADDR=4194252, DE0_GPIO_AMASK=4194300, DE0_GPIO_SEL=0, DE0_SDRAM=true, DE0_SDIO=true, DE0_SYS_CLOCK=50000000, DE0_LINK_BAUD=458000, DE0_MEM_AW=20, DE0_CACHE_AW=9, DE0_BL=8, DE0_BOOT_ROM=1, DE0_READER=1, DE0_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
+    parameters: [WB_SOC_CPU=cpu_adapt_f11, DE0_CPU_ID=6, DE0_GPIO_ADDR=4194252, DE0_GPIO_AMASK=4194300, DE0_GPIO_SEL=0, DE0_SDRAM=true, DE0_SDIO=true, DE0_TIMER=true, DE0_SYS_CLOCK=50000000, DE0_LINK_BAUD=458000, DE0_MEM_AW=20, DE0_CACHE_AW=9, DE0_BL=8, DE0_BOOT_ROM=1, DE0_READER=1, DE0_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
 
   am4_sdram_sd:
     <<: *default
     description: AM4 SoC at 50 MHz with the RAM in the SDRAM chip, started from the boot ROM that loads an .lda tape, with the SD card socket (wb_sdio at 17777400)
     filesets: [sdram_phase, rtl, pll, sdram, constraints, macros_am4]
     flags: {cpu_am4: true, image_none: true}
-    parameters: [WB_SOC_CPU=cpu_adapt_am4, DE0_CPU_ID=7, DE0_SDRAM=true, DE0_SDIO=true, DE0_SYS_CLOCK=50000000, DE0_LINK_BAUD=458000, DE0_MEM_AW=15, DE0_CACHE_AW=9, DE0_BL=8, DE0_BOOT_ROM=1, DE0_READER=1, DE0_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
+    parameters: [WB_SOC_CPU=cpu_adapt_am4, DE0_CPU_ID=7, DE0_SDRAM=true, DE0_SDIO=true, DE0_TIMER=true, DE0_SYS_CLOCK=50000000, DE0_LINK_BAUD=458000, DE0_MEM_AW=15, DE0_CACHE_AW=9, DE0_BL=8, DE0_BOOT_ROM=1, DE0_READER=1, DE0_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
 
 parameters:
   DE0_GPIO_ADDR:
@@ -445,6 +445,10 @@ parameters:
     datatype: int
     description: the pace of the console in baud (default 115200); the console shares the serial link (DE0_LINK_BAUD), keep it below the link
     paramtype: vlogdefine
+  DE0_TIMER:
+    datatype: bool
+    paramtype: vlogdefine
+    description: the counters wb_timer (clock cycles and bus cycles, 32 bit, atomic read) at 17777500, 16 bytes (wb_soc TIMER)
   DE0_SDIO:
     datatype: bool
     description: the SD card socket on the x_* port of wb_soc (wb_sdio, docs/sdcard.md), the macro only has to be defined

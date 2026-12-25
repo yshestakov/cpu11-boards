@@ -255,6 +255,9 @@ wb_soc #(
    .PANEL_STAT_TYPE(1),                  // the cache counters of wb_sdram_sdc, the record of wb_ddr3 (type 1, 36 nibbles; latency in clocks of the controller)
    .PANEL_STAT_NIBBLES(36),
 `endif
+`ifdef DE0_TIMER
+   .TIMER(1),
+`endif
 `ifdef DE0_SDIO
    .XSLV(1),
    .XSLV_BASE(`DE0_SDIO_BASE),

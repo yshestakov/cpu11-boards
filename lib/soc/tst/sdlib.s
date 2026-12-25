@@ -6,6 +6,7 @@
 /
 / sdvec    the vectors 4 .. 0374 point to an RTI
 / setphy   r0 = the divider of the SD clock (the clock is about the system clock / (2 * r0), at least 2), push-pull CMD and DAT, blocks of 512 bytes
+/ set4     ACMD6 and the width field of the PHY register: the bus is 4 bits wide (wb_sdio with NUMIO = 4, the QA7 target vm2_ddr3_sd4); stops with "FAIL" on an error
 / sdinit   CMD0, CMD8, ACMD41 .. CMD7: the card is selected; prints the CID, the RCA and the OCR; stops with "FAIL" on an error
 / readsec  the sector lbal:lbah (a 32 bit number) into the 512 bytes at r0, in the order of the card (byte 0 is the low byte of the first word); C is set on an error
 / cmd, dbg, fail, puts, crlf, put16, put8, putc, putdec
@@ -36,9 +37,30 @@ sdvec:  mov     $4, r1
 
 setphy: mov     r0, curn
         bis     $030000, r0             / push-pull CMD and DAT
+        bis     wdt, r0                 / the bus width: 0 - 1 bit, 02000 - 4 bits (set4)
         mov     r0, *$PHYR
         mov     $04400, *$PHYR+2        / 512 byte blocks (0x0900)
         rts     pc
+
+/ set4: the card must be selected (after sdinit); the divider stays
+set4:   mov     $071, stage
+        mov     $ERR+CMDB+R1+067, r0    / CMD55 with the RCA
+        clr     r1
+        mov     rca, r2
+        jsr     pc, cmd
+        bit     $ERR, r4
+        beq     1f
+        jmp     fail
+1:      mov     $ERR+CMDB+R1+6, r0      / ACMD6, the argument 2: 4 bits
+        mov     $2, r1
+        clr     r2
+        jsr     pc, cmd
+        bit     $ERR, r4
+        beq     2f
+        jmp     fail
+2:      mov     $02000, wdt             / 0x0400 in the PHY register: the bus width 4
+        mov     curn, r0
+        jmp     setphy
 
 sdinit: mov     $060, stage
         mov     $ERR+CMDB, r0           / CMD0
@@ -337,6 +359,7 @@ ocrh:   .word   0
 rca:    .word   0
 tmo:    .word   0
 curn:   .word   0
+wdt:    .word   0
 lbal:   .word   0
 lbah:   .word   0
 dst:    .word   0

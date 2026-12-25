@@ -388,3 +388,28 @@ What this does **not** show: reads of other blocks, the faster SD clock (`sdtest
 The time per sector is about 1.2 ms plus 0.16 ms per divider step; the second part is the transfer (twice as fast per step as on the DE0, which has half the clock). The fixed 1.2 ms is
 probably the access time of this card for one single-block read (the CPU polls at full speed while it waits); it is not measured separately. The DE0 card had almost none of it (0.61 ms per sector at
 divider 2), so on the QA7 the speed is limited by the card's latency, not by the SD clock; multi-block reads (CMD18) would remove most of it.
+
+### 4-bit SD mode (`vm2_ddr3_sd4`, `sd4speed`, 2026-12-26)
+
+All four data lines of the slot are wired (DAT0 B5, DAT1 B6, DAT2 J4, DAT3 J5, see the table), so the card can run in the 4-bit SD mode. `wb_sdio` has the parameter `NUMIO` (1 or 4) and the port
+`sd_dat_io[NUMIO-1:0]`; the QA7 top has the macro `QA7_SDIO4` (with `QA7_SDIO`) that makes DAT1 .. DAT3 inout, the target is `vm2_ddr3_sd4` (as `vm2_ddr3_sd`, Vivado 2023.2: WNS +0.139 ns, WHS +0.026 ns).
+The card starts in the 1-bit mode; the software switches it with ACMD6 (argument 2) and then writes the width field of the PHY register, bits 11:10 = 01 (`set4` in `lib/soc/tst/sdlib.s`;
+`setphy` keeps the width in the variable `wdt`). The testbench of `wb_sdio` does the same against the card model (a block read, and a block written and read back, on four lines: PASS).
+
+`lib/soc/tst/sd4speed.s` (tape `sd4speed.lda`) on the 2 GB card of the board: a checksum of the first 64 sectors read with one line and with four is the same (`SUM1 11E2 SUM4 11E2 SAME`); then
+the first 256 KB, one sector at a time (CMD17), at each divider of the SD clock, timed with `wb_timer` (100 MHz):
+
+| divider | 1 bit: ms | KB/s | 4 bits: ms | KB/s | ms/sector, 1 bit | ms/sector, 4 bits |
+|---|---|---|---|---|---|---|
+| 2 | 794 | 322 | 764 | 335 | 1.55 | 1.49 |
+| 3 | 834 | 307 | 775 | 330 | 1.63 | 1.51 |
+| 4 | 920 | 278 | 795 | 322 | 1.80 | 1.55 |
+| 6 | 1090 | 235 | 843 | 304 | 2.13 | 1.65 |
+| 8 | 1261 | 203 | 884 | 290 | 2.46 | 1.73 |
+| 12 | 1601 | 160 | 974 | 263 | 3.13 | 1.90 |
+| 16 | 1948 | 131 | 1065 | 240 | 3.80 | 2.08 |
+
+The transfer itself is 3.8 times faster (0.16 ms per divider step with one line, 0.042 with four); the 1.2 ms per block that does not depend on the line count is the access time of this card for a single-block
+read (see the speed section above), so 4 bits gain about 4 % at divider 2 and 1.8 times at divider 16. The speed is limited by that latency; multi-block reads (CMD18) would be the next step.
+What this does **not** show: writes on four lines on the real card (only the model), the pull-ups of DAT1 .. DAT3 on the board beyond the weak FPGA pull-ups (the reads were error free at all dividers), and
+the SD clock on the pins.

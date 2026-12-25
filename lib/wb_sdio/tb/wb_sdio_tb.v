@@ -10,7 +10,7 @@ module wb_sdio_tb;
 localparam [31:0] SDIO_ERR = 32'h8000, SDIO_BUSY = 32'h0010_4800 | 32'h4000 | 32'h2000;   // CARDBUSY | MEM | CMDBUSY | DMA
 localparam [31:0] R1 = 32'h100, R2 = 32'h200, R1B = 32'h300, CMD = 32'h40, WRITE = 32'h400, MEM = 32'h800, ACK = 32'h0400_0000;
 localparam [31:0] SECTOR_512B = 32'h0900_0000, CK_12MHZ = 32'h4;
-localparam R_CMD = 0, R_ARG = 1, R_FIFOA = 2, R_PHY = 4;
+localparam R_CMD = 0, R_ARG = 1, R_FIFOA = 2, R_FIFOB = 3, R_PHY = 4;
 
 reg         clk = 0, rst = 1;
 reg  [21:0] adr = 0;
@@ -26,11 +26,11 @@ tri1  [3:0] sd_dat;
 
 always #10 clk = ~clk;                        // 50 MHz
 
-wb_sdio #(.ADDR_W(22), .LGFIFO(10)) dut
+wb_sdio #(.ADDR_W(22), .LGFIFO(10), .NUMIO(4)) dut
 (
    .wb_clk_i(clk), .wb_rst_i(rst), .wb_adr_i(adr), .wb_dat_i(dat_i), .wb_dat_o(dat_o),
    .wb_cyc_i(cyc), .wb_stb_i(stb), .wb_we_i(we), .wb_sel_i(sel), .wb_ack_o(ack),
-   .sd_clk_o(sd_clk), .sd_cmd_io(sd_cmd), .sd_dat0_io(sd_dat[0]), .irq_o()
+   .sd_clk_o(sd_clk), .sd_cmd_io(sd_cmd), .sd_dat_io(sd_dat), .irq_o()
 );
 
 mdl_sdio #(.LGMEMSZ(16), .OPT_HIGH_CAPACITY(1'b0)) card (.sd_clk(sd_clk), .sd_cmd(sd_cmd), .sd_dat(sd_dat), .i_1p8v(1'b0));
@@ -93,6 +93,8 @@ endtask
 
 reg [31:0] st, rsp, v, rca;
 reg [31:0] buffer [0:127];
+reg [31:0] buf0 [0:127];
+reg [31:0] buf1 [0:127];
 integer i, tries;
 
 initial begin
@@ -138,7 +140,7 @@ initial begin
    if (st & SDIO_ERR) begin $display("FAIL: CMD7 %h", st); errors = errors + 1; end
 
    // write a block
-   for (i = 0; i < 128; i = i + 1) begin buffer[i] = {16'hA500 + i[15:0], 16'h0000 | (i[15:0] * 16'h0101) ^ 16'h5AA5}; wr32(R_FIFOA, buffer[i]); end
+   for (i = 0; i < 128; i = i + 1) begin buffer[i] = {16'hA500 + i[15:0], 16'h0000 | (i[15:0] * 16'h0101) ^ 16'h5AA5}; buf0[i] = buffer[i]; wr32(R_FIFOA, buffer[i]); end
    command((CMD | R1 | SDIO_ERR | ACK | WRITE | MEM) + 24, 32'h0000_0000, st, rsp);   // CMD24, byte address 0
    $display("CMD24: cmd %h reply %h", st, rsp);
    if (st & (SDIO_ERR | 32'h0040_0000)) begin $display("FAIL: CMD24"); errors = errors + 1; end
@@ -156,6 +158,47 @@ initial begin
       rd32(R_FIFOA, v);
       if (v !== buffer[i]) begin
          if (errors < 10) $display("FAIL: word %0d = %h, expected %h", i, v, buffer[i]);
+         errors = errors + 1;
+      end
+   end
+
+   // 4-bit mode: ACMD6 (the bus width 4) and the width field of the PHY register (bits 11:10 = 01), then the same block again
+   command((CMD | R1 | SDIO_ERR) + 55, rca << 16, st, rsp);
+   command((CMD | R1 | SDIO_ERR) + 6, 32'h2, st, rsp);                          // ACMD6, argument 2: 4 bits
+   $display("ACMD6: cmd %h reply %h", st, rsp);
+   if (st & SDIO_ERR) begin $display("FAIL: ACMD6"); errors = errors + 1; end
+   wr32(R_PHY, SECTOR_512B | 32'h3000 | 32'h0400 | CK_12MHZ);
+   repeat (200) @(posedge clk);
+   rd32(R_PHY, v);
+   $display("PHY (4 bits) = %h", v);
+   if (v[11:10] !== 2'b01) begin $display("FAIL: the PHY register shows the width %b", v[11:10]); errors = errors + 1; end
+   wr32(R_CMD, 32'h80);
+   for (i = 0; i < 128; i = i + 1) wr32(R_FIFOA, 32'h0);
+   wr32(R_CMD, 32'h80);
+   command((CMD | R1 | SDIO_ERR | MEM) + 17, 32'h0000_0000, st, rsp);                  // CMD17 on four lines
+   $display("CMD17 (4 bits): cmd %h reply %h", st, rsp);
+   if (st & (SDIO_ERR | 32'h0040_0000)) begin $display("FAIL: CMD17 (4 bits)"); errors = errors + 1; end
+   for (i = 0; i < 128; i = i + 1) begin
+      rd32(R_FIFOA, v);
+      if (v !== buffer[i]) begin
+         if (errors < 10) $display("FAIL: 4-bit word %0d = %h, expected %h", i, v, buffer[i]);
+         errors = errors + 1;
+      end
+   end
+   // a block written on four lines (CMD24) and read back on four lines
+   for (i = 0; i < 128; i = i + 1) begin buffer[i] = {16'h5A00 + i[15:0], 16'hC3C3 ^ (i[15:0] * 16'h0111)}; buf1[i] = buffer[i]; wr32(R_FIFOA, buffer[i]); end
+   command((CMD | R1 | SDIO_ERR | ACK | WRITE | MEM) + 24, 32'h0000_0200, st, rsp);   // block 1
+   $display("CMD24 (4 bits): cmd %h reply %h", st, rsp);
+   if (st & (SDIO_ERR | 32'h0040_0000)) begin $display("FAIL: CMD24 (4 bits)"); errors = errors + 1; end
+   wr32(R_CMD, 32'h80);
+   for (i = 0; i < 128; i = i + 1) wr32(R_FIFOA, 32'h0);
+   wr32(R_CMD, 32'h80);
+   command((CMD | R1 | SDIO_ERR | MEM) + 17, 32'h0000_0200, st, rsp);
+   if (st & (SDIO_ERR | 32'h0040_0000)) begin $display("FAIL: CMD17 block 1 (4 bits)"); errors = errors + 1; end
+   for (i = 0; i < 128; i = i + 1) begin
+      rd32(R_FIFOA, v);
+      if (v !== buffer[i]) begin
+         if (errors < 10) $display("FAIL: 4-bit block 1 word %0d = %h, expected %h", i, v, buffer[i]);
          errors = errors + 1;
       end
    end

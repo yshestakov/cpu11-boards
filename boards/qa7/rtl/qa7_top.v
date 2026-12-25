@@ -137,8 +137,15 @@ module qa7_top
    output         qa7_sd_clk,
    inout          qa7_sd_cmd,
    inout          qa7_sd_dat0,
-   input          qa7_sd_dat2,      // DAT2 and DAT3 are only inputs, nothing drives them (DAT3 low at CMD0 would select the SPI mode); DAT1 is not wired
+`ifdef QA7_SDIO4                    // QA7_SDIO4: 4-bit SD mode, DAT1 .. DAT3 are data lines (after ACMD6 and the width field of the PHY register: docs/sdcard.md)
+   inout          qa7_sd_dat1,
+   inout          qa7_sd_dat2,
+   inout          qa7_sd_dat3
+`else
+   input          qa7_sd_dat1,      // DAT1 .. DAT3 are only inputs, nothing drives them (DAT3 low at CMD0 would select the SPI mode)
+   input          qa7_sd_dat2,
    input          qa7_sd_dat3
+`endif
 `endif
 `ifdef QA7_DDR3
    ,
@@ -372,13 +379,23 @@ wb_soc #(
 //
 // The SD card: 16 registers of 4 bytes at 17777400 (the default of wb_soc XSLV)
 //
+`ifdef QA7_SDIO4
+wb_sdio #(.ADDR_W(22), .LGFIFO(10), .NUMIO(4)) sdcard
+(
+   .wb_clk_i(sys_clk_p), .wb_rst_i(sys_rst),
+   .wb_adr_i(x_adr), .wb_dat_i(x_dat_w), .wb_dat_o(x_dat_r),
+   .wb_cyc_i(x_cyc), .wb_stb_i(x_stb), .wb_we_i(x_we), .wb_sel_i(x_sel), .wb_ack_o(x_ack),
+   .sd_clk_o(qa7_sd_clk), .sd_cmd_io(qa7_sd_cmd), .sd_dat_io({qa7_sd_dat3, qa7_sd_dat2, qa7_sd_dat1, qa7_sd_dat0}), .irq_o()
+);
+`else
 wb_sdio #(.ADDR_W(22), .LGFIFO(10)) sdcard
 (
    .wb_clk_i(sys_clk_p), .wb_rst_i(sys_rst),
    .wb_adr_i(x_adr), .wb_dat_i(x_dat_w), .wb_dat_o(x_dat_r),
    .wb_cyc_i(x_cyc), .wb_stb_i(x_stb), .wb_we_i(x_we), .wb_sel_i(x_sel), .wb_ack_o(x_ack),
-   .sd_clk_o(qa7_sd_clk), .sd_cmd_io(qa7_sd_cmd), .sd_dat0_io(qa7_sd_dat0), .irq_o()
+   .sd_clk_o(qa7_sd_clk), .sd_cmd_io(qa7_sd_cmd), .sd_dat_io(qa7_sd_dat0), .irq_o()
 );
+`endif
 `endif
 
 //______________________________________________________________________________

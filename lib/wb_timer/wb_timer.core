@@ -1,6 +1,6 @@
 CAPI=2:
 name: yshestakov:wb:wb_timer:0.1.0
-description: Line-clock / programmable timer
+description: Free-running 32-bit counters of clock cycles and bus cycles for timing measurements
 
 filesets:
   rtl:
@@ -8,6 +8,11 @@ filesets:
       - rtl/wb_timer.v
     file_type: verilogSource
     depend: [yshestakov:wb:wb_common]
+
+  tb:
+    files:
+      - tb/wb_timer_tb.v
+    file_type: verilogSource
 
 targets:
   default: &default
@@ -18,6 +23,14 @@ targets:
     <<: *default
     description: Elaborate the component alone
     default_tool: icarus
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  sim:
+    default_tool: icarus
+    filesets: [rtl, tb]
+    toplevel: wb_timer_tb
     tools:
       icarus:
         iverilog_options: [-g2005]

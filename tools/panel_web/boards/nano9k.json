@@ -1,0 +1,48 @@
+{
+  "name": "Sipeed Tang Nano 9K",
+  "leds": [
+    {
+      "name": "L0",
+      "color": "green",
+      "title": "LED1 of the board (active low)"
+    },
+    {
+      "name": "L1",
+      "color": "green",
+      "title": "LED2 of the board (active low)"
+    },
+    {
+      "name": "L2",
+      "color": "green",
+      "title": "LED3 of the board (active low)"
+    },
+    {
+      "name": "L3",
+      "color": "green",
+      "title": "LED4 of the board (active low)"
+    },
+    {
+      "name": "L4",
+      "color": "green",
+      "title": "LED5 of the board (active low)"
+    },
+    {
+      "name": "L5",
+      "color": "green",
+      "title": "LED6 of the board (active low)"
+    }
+  ],
+  "keys": [
+    {
+      "name": "S1",
+      "kind": "push",
+      "title": "push button S1",
+      "warn": "reset"
+    },
+    {
+      "name": "S2",
+      "kind": "push",
+      "title": "push button S2 (reported only)"
+    }
+  ]
+}

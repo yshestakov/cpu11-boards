@@ -28,6 +28,7 @@ modules `wbc_mem` / `wbc_mem_32k`.
     boards/qa7/                 QA7 board (Artix-7): top, PLL, pins, target vm2_mux (tested on the board)
     boards/de0/                 Terasic DE0 (Cyclone III): all seven CPUs, plain and with wb_dbg (tested on the board)
     boards/nano20k/             Sipeed Tang Nano 20K (Gowin GW2AR-18C): all seven CPUs, plain and with wb_dbg (tested on the board)
+    boards/nano9k/              Sipeed Tang Nano 9K (Gowin GW1NR-9C): vm2 with the RAM in the BSRAM (tested on the board), no PSRAM yet
     boards/<board>/             board core, rtl/ (top, PLL, RAM), syn/ (constraints)
     sim/  tst/  docs/
 

@@ -1,0 +1,51 @@
+CAPI=2:
+name: yshestakov:boards:nano9k_defs:0.1.0
+description: Macros of the Nano 9K targets that the library files need before they are parsed (a Gowin flow cannot take vlogdefine parameters)
+
+# edalize's Gowin tool refuses vlogdefine parameters, so the macros are written in a Verilog file. Gowin synthesis keeps a macro
+# for the files that follow it, so this core must come first in the "depend" list of the board core.
+
+filesets:
+  early:
+    files:
+      - syn/nano9k_early.v
+    file_type: verilogSource
+
+  early_vm1:
+    files:
+      - syn/nano9k_early_vm1.v
+    file_type: verilogSource
+
+  early_vm2:
+    files:
+      - syn/nano9k_early_vm2.v
+    file_type: verilogSource
+
+  early_vm3:
+    files:
+      - syn/nano9k_early_vm3.v
+    file_type: verilogSource
+
+  early_lsi:
+    files:
+      - syn/nano9k_early_lsi.v
+    file_type: verilogSource
+
+  early_t11:
+    files:
+      - syn/nano9k_early_t11.v
+    file_type: verilogSource
+
+  early_f11:
+    files:
+      - syn/nano9k_early_f11.v
+    file_type: verilogSource
+
+  early_am4:
+    files:
+      - syn/nano9k_early_am4.v
+    file_type: verilogSource
+
+targets:
+  default:
+    filesets: [early, "cpu_vm1? (early_vm1)", "cpu_vm2? (early_vm2)", "cpu_vm3? (early_vm3)", "cpu_lsi? (early_lsi)", "cpu_t11? (early_t11)", "cpu_f11? (early_f11)", "cpu_am4? (early_am4)"]

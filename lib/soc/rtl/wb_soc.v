@@ -61,12 +61,13 @@ module wb_soc #(
    parameter PANEL_KEYS   = 5,           // PANEL: number of keys, 1..15
    parameter PANEL_CPU_ID = 0,           // PANEL: CPU ID reported to the host (see wb_panel), 0 - unknown
    parameter PANEL_BOARD_ID = 0,         // PANEL: board ID reported to the host, 0 - unknown
+   parameter PANEL_SOC_LEDS = 8,         // PANEL: how many of the 8 status LEDs of the SoC (`leds`) the panel reports, 1..8 (a board with fewer LEDs)
    parameter PANEL_XLEDS  = 0,           // PANEL: extra LEDs of the board after the 8 of the SoC, 0..4 (panel_xleds_i)
    parameter DEBUG        = 0,
    parameter [11:0] DBG_VEC = 12'o310,    // DEBUG = 1: vector of the debug interrupt (priority 7)           // 1 - debug module wb_dbg between the CPU and the interconnect (ports dbg_*; docs/wb-dbg.md)
    parameter MEM_GNT      = 0,           // 1 (with MEM_EXT = 1) - the bus timer of the CPU is stopped (grant low) while an access to the external RAM is outstanding
    parameter MEM_EXT      = 0,           // 1 - the RAM is outside (mem_* port, e.g. wb_ddr3), wb_mem is not instantiated
-   parameter PANEL_DEBUG  = 0,           // PANEL: 1 - 7 more LEDs after the others show the state of the console UART (needs 8 + PANEL_XLEDS + 7 <= 15)
+   parameter PANEL_DEBUG  = 0,           // PANEL: 1 - 7 more LEDs after the others show the state of the console UART (needs PANEL_SOC_LEDS + PANEL_XLEDS + 7 <= 15)
    parameter MEM_TYPE     = 0,           // PANEL: kind of the RAM for the memory record: 1 block RAM, 2 SDRAM, 3 DDR3; 0 - block RAM, or unknown if MEM_EXT = 1
    parameter MEM_10KHZ    = 0,           // PANEL: the clock of the memory latency counters (the SDRAM controller, ui_clk of the DDR3) in units of 10 kHz, 0 - not reported
    parameter MEM_CACHE_AW = 0,           // PANEL: cache record: log2 of the number of lines
@@ -512,9 +513,11 @@ begin : g_mux
       // like the multiplexer, so the virtual key presses of the host stay.
       //
       // the LEDs of the panel: the 8 of the SoC, then the PANEL_XLEDS of the board, then (PANEL_DEBUG) 7 of the console UART
-      localparam  PANEL_LEDS = 8 + PANEL_XLEDS + (PANEL_DEBUG ? 7 : 0);
-      wire [18:0] led_base   = {7'b0000000, panel_xleds_i, leds} & ((19'd1 << (8 + PANEL_XLEDS)) - 1'b1);
-      wire [18:0] led_dbg    = PANEL_DEBUG ? ({12'b0, uart_dbg} << (8 + PANEL_XLEDS)) : 19'd0;
+      localparam  PANEL_LEDS = PANEL_SOC_LEDS + PANEL_XLEDS + (PANEL_DEBUG ? 7 : 0);
+      wire [18:0] led_soc    = {11'b0, leds} & ((19'd1 << PANEL_SOC_LEDS) - 1'b1);
+      wire [18:0] led_x      = ({15'b0, panel_xleds_i} & ((19'd1 << PANEL_XLEDS) - 1'b1)) << PANEL_SOC_LEDS;
+      wire [18:0] led_base   = led_soc | led_x;
+      wire [18:0] led_dbg    = PANEL_DEBUG ? ({12'b0, uart_dbg} << (PANEL_SOC_LEDS + PANEL_XLEDS)) : 19'd0;
       wire [18:0] panel_dbg_leds = led_base | led_dbg;
 
       wb_panel #(

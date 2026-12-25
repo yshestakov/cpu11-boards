@@ -1,0 +1,73 @@
+# Sipeed Tang Nano 9K (`boards/nano9k`)
+
+The Tang Nano 9K (Gowin GW1NR-LV9QN88PC6/I5, device name `GW1NR-9C`: 8640 LUT4, 26 BSRAM of 18 Kb = 468 Kb, speed grade C6/I5, 64 Mbit PSRAM in the package)
+with the generic `wb_soc`: the vm2, the console, the virtual GPIO panel and the other channels over one serial link on the USB UART of the on-board BL702.
+It is the flow of [board-nano20k.md](board-nano20k.md) with another device; read that file for the build flow, the `rPLL` and the link.
+
+**Status (2026-12-25): only the vm2 plain (`vm2_mux_<MHz>`; the panel board ID is 4, `nano9k`), the RAM is the BSRAM (16 KB).** Built with the Gowin IDE 1.9.8 (`gw_sh`), loaded into the SRAM with
+`openFPGALoader`. **`vm2_mux_22_5` and `vm2_mux_31_5` (a timing report below the clock, see the ladder) pass `tools/board_link_test.py --chunk 32` 9/9** (PI program on the PDP-11, echo of 20000 random bytes, warm and power reset).
+The panel has 2 keys (S1 reset, S2) and 6 LEDs, as the board has (`PANEL_SOC_LEDS(6)`, `PANEL_KEYS(2)`); there are no virtual timer, slow clock and halt keys.
+The other six CPUs, the debug module `wb_dbg`, the buttons and the LEDs on the board were **not tried**. **The PSRAM is not used**: there is no controller for it yet.
+
+## What differs from the Nano 20K
+
+| | Nano 20K | Nano 9K |
+|---|---|---|
+| FPGA | GW2AR-LV18QN88C8/I7, 20736 LUT, 46 BSRAM | GW1NR-LV9QN88PC6/I5, 8640 LUT, 26 BSRAM; **slower grade** |
+| gw_sh device | `GW2AR-LV18QN88C8/I7 -name GW2AR-18C` | `GW1NR-LV9QN88PC6/I5 -name GW1NR-9C` (`gw_project.py` defaults) |
+| rPLL | VCO 500..1250 MHz | **VCO 400..1200 MHz**, PFD 3..400 MHz (DS117 table 3-21, GW1NR-9 C6/I5) |
+| clock | pin 4 | pin 52 (27 MHz) |
+| UART (USB) | BL616, pins 69 / 70, `/dev/ttyUSB2` | BL702, **pin 17 FPGA_TX, pin 18 FPGA_RX**, `/dev/ttyUSB1` |
+| buttons | pins 88 / 87, MODE pins, read 1 pressed | **pins 3 / 4 (S1 / S2), 1.8 V bank, 10 K pull-up: read 0 pressed** (`NANO9K_BTN_HIGH 0`) |
+| LEDs | pins 15..20, 3.3 V | **pins 10, 11, 13, 14, 15, 16 (LED1..6), bank 3 at 1.8 V (`LVCMOS18`)**, active low |
+| memory | embedded SDRAM | embedded PSRAM (not used yet) |
+| Fmax of the vm2 | about 55 to 68 MHz | **about 28 to 33 MHz** |
+
+The pins come from the schematic `Tang_Nano_9k_3672_Schematic.pdf` (sheet `GW1NR 9K`); the documents are in `~/work/sipeed`: DS117 (data sheet), UG803 (pinout),
+UG284, IPUG525 (PSRAM interface IP, for the next step). The polarity of the buttons was read back from the board (both read 1 with nothing pressed); S1 pressed was not tried.
+
+## USB ports on the host (Ubuntu, one board)
+
+The FT2232-like device `0403:6010` "JTAG Debugger": **interface 0 is the JTAG channel** (`openFPGALoader`, `/dev/ttyUSB0` on the host that has no other adapter),
+**interface 1 is the UART: `/dev/ttyUSB1`**. Do not open `/dev/ttyUSB0` as a serial port (it is the MPSSE channel; it was done once by mistake, the next `gw.sh load` failed with an
+unknown IDCODE once and worked after `gw.sh detect`). After a bitstream load the kernel creates the ports again.
+**The first `cpu11_mux.py run` after a load did not synchronise** ("no ESC 0xFF from the FPGA yet"), the second start did, in all four loads of the session (the cause was not looked for);
+`board_test.sh` starts the bridge up to three times.
+
+## Build and test
+
+```sh
+boards/nano9k/gw_fusesoc.sh vm2_mux_31_5        # about 85 s; build root $HOME/work/tmp/nano9k-vm2_mux_31_5
+boards/nano9k/gw_batch.sh -j 5 vm2_mux_22_5 vm2_mux_27 ...   # several builds, one RESULT line each (--sweep: the place and route options)
+boards/nano9k/board_test.sh link vm2_mux_31_5   # loads into the SRAM, starts the bridge on /dev/ttyUSB1, runs board_link_test.py --chunk 32
+boards/nano9k/gen_targets.py [--check]          # writes syn/nano9k_<cpu>_<MHz>.v and the filesets and targets of nano9k.core
+```
+
+Files: `nano9k.core`, `nano9k_defs.core` (the macros that the library files need first), `rtl/nano9k_top.v` (the top of the nano20k without the SDRAM branch),
+`rtl/nano9k_pll.v`, `syn/nano9k.cst`, `syn/nano9k.sdc`. The vm2 uses about 2800 LUT (32 %) and 30 % of the BSRAM.
+
+## The clock ladder of the vm2
+
+Fmax of the system clock from the timing analysis, default options (`-place_option 1 -route_option 2`); **pass: Fmax at or above the clock**. Link divisor floor(f / 921600).
+
+| Target | PLL (27 * FB / ID) | Fmax, MHz | Result |
+|--------|--------------------|-----------|--------|
+| `vm2_mux_18` | 2 / 3 | 28.3 | built only |
+| `vm2_mux_22_5` | 5 / 6 | 28.0 | **pass, board test 9/9** |
+| `vm2_mux_27` | 1 / 1 | 23.8 (p0r1: 30.7, p0r2: 30.3, p0r0: 28.8) | fail with the default options, the others pass; not run on the board |
+| `vm2_mux_30` | 10 / 9 | 26.9 | fail |
+| `vm2_mux_31_5` | 7 / 6 | 31.6 first build, **30.0** after the board ID change (the same logic otherwise) | no margin or below it; **board test 9/9 with both builds** |
+| `vm2_mux_36` | 4 / 3 | 27.1 | fail |
+| `vm2_mux_40_5` | 3 / 2 | 33.2 | fail |
+| `vm2_mux_45` | 5 / 3 | 31.7 | fail |
+| `vm2_mux_49_5` | 11 / 6 | 31.9 | fail |
+| `vm2_mux_54` | 2 / 1 | 33.0 | fail |
+
+The fitter is noisy (as on the 20K): the Fmax does not follow the target. The limit is about 33 MHz. A diagnostic design (PLL locked, clocks running, UART TX and RX, button levels, sent
+over the UART) is how the pins, the polarity of the buttons and the PLL settings (27 MHz: IDIV_SEL 0, FBDIV_SEL 0, ODIV_SEL 32; 54 MHz: 0, 1, 16) were checked; it is not in the repository.
+
+## Next steps (not done)
+
+- the other CPUs (vm1 vm3 lsi t11 f11 am4): copy their entries from `boards/nano20k/gen_targets.py`; vm3 and f11 with the 32 KB RAM, the MMU RAMs and `wb_dbg` compete for 26 BSRAM
+- `wb_dbg` targets, the buttons S1 / S2 and the LEDs on the board
+- the PSRAM as the RAM (IPUG525), after a decision on the controller; not designed

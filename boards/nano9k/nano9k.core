@@ -1,0 +1,140 @@
+CAPI=2:
+name: yshestakov:boards:nano9k:0.1.0
+description: Sipeed Tang Nano 9K (Gowin GW1NR-9C) with the wb_soc PDP-11 SoC, the console and the panel over wb_uart_mux on the USB UART of the BL702
+
+# Top: rtl/nano9k_top.v, the PLL: rtl/nano9k_pll.v (rPLL), pins: syn/nano9k.cst. Gowin IDE (gw_sh) is required for the targets:
+#
+#   fusesoc --config fusesoc.conf run --build-root <dir> --target=vm2_mux_27 yshestakov:boards:nano9k
+#
+# On samar run it through boards/nano9k/gw_fusesoc.sh (gw_sh needs an LD_PRELOAD workaround, see the skill gowin-env).
+# The macros of a target are in syn/nano9k_<target>.v (edalize's Gowin tool refuses vlogdefine parameters); gen_targets.py writes them.
+# The RAM of the PDP-11 is the BSRAM (26 blocks of 18 Kbit); the embedded PSRAM is not used yet.
+
+filesets:
+  rtl:
+    files:
+      - rtl/nano9k_top.v
+      - rtl/nano9k_pll.v
+    file_type: verilogSource
+    depend:
+      - yshestakov:boards:nano9k_defs
+      - yshestakov:wb:wb_soc
+
+  # ladder filesets begin
+  defs_vm2_18:
+    files:
+      - syn/nano9k_vm2_18.v: {file_type: verilogSource}
+
+  defs_vm2_22_5:
+    files:
+      - syn/nano9k_vm2_22_5.v: {file_type: verilogSource}
+
+  defs_vm2_27:
+    files:
+      - syn/nano9k_vm2_27.v: {file_type: verilogSource}
+
+  defs_vm2_30:
+    files:
+      - syn/nano9k_vm2_30.v: {file_type: verilogSource}
+
+  defs_vm2_31_5:
+    files:
+      - syn/nano9k_vm2_31_5.v: {file_type: verilogSource}
+
+  defs_vm2_36:
+    files:
+      - syn/nano9k_vm2_36.v: {file_type: verilogSource}
+
+  defs_vm2_40_5:
+    files:
+      - syn/nano9k_vm2_40_5.v: {file_type: verilogSource}
+
+  defs_vm2_45:
+    files:
+      - syn/nano9k_vm2_45.v: {file_type: verilogSource}
+
+  defs_vm2_49_5:
+    files:
+      - syn/nano9k_vm2_49_5.v: {file_type: verilogSource}
+
+  defs_vm2_54:
+    files:
+      - syn/nano9k_vm2_54.v: {file_type: verilogSource}
+
+  # ladder filesets end
+
+  constraints:
+    files:
+      - syn/nano9k.cst: {file_type: CST}
+      - syn/nano9k.sdc: {file_type: SDC}
+
+targets:
+  default: &default
+    filesets: [rtl, constraints]
+    default_tool: icarus     # only so that FuseSoC writes the EDAM file and the sources, see gw_project.py
+    toplevel: nano9k
+
+  # ladder targets begin
+  vm2_mux_18:
+    <<: *default
+    description: VM2 SoC at 18 MHz, console and panel over the USB UART
+    filesets: [defs_vm2_18, rtl, constraints]
+    flags: {cpu_vm2: true, image_vm2: true}
+
+  vm2_mux_22_5:
+    <<: *default
+    description: VM2 SoC at 22.5 MHz, console and panel over the USB UART
+    filesets: [defs_vm2_22_5, rtl, constraints]
+    flags: {cpu_vm2: true, image_vm2: true}
+
+  vm2_mux_27:
+    <<: *default
+    description: VM2 SoC at 27 MHz, console and panel over the USB UART
+    filesets: [defs_vm2_27, rtl, constraints]
+    flags: {cpu_vm2: true, image_vm2: true}
+
+  vm2_mux_30:
+    <<: *default
+    description: VM2 SoC at 30 MHz, console and panel over the USB UART
+    filesets: [defs_vm2_30, rtl, constraints]
+    flags: {cpu_vm2: true, image_vm2: true}
+
+  vm2_mux_31_5:
+    <<: *default
+    description: VM2 SoC at 31.5 MHz, console and panel over the USB UART
+    filesets: [defs_vm2_31_5, rtl, constraints]
+    flags: {cpu_vm2: true, image_vm2: true}
+
+  vm2_mux_36:
+    <<: *default
+    description: VM2 SoC at 36 MHz, console and panel over the USB UART
+    filesets: [defs_vm2_36, rtl, constraints]
+    flags: {cpu_vm2: true, image_vm2: true}
+
+  vm2_mux_40_5:
+    <<: *default
+    description: VM2 SoC at 40.5 MHz, console and panel over the USB UART
+    filesets: [defs_vm2_40_5, rtl, constraints]
+    flags: {cpu_vm2: true, image_vm2: true}
+
+  vm2_mux_45:
+    <<: *default
+    description: VM2 SoC at 45 MHz, console and panel over the USB UART
+    filesets: [defs_vm2_45, rtl, constraints]
+    flags: {cpu_vm2: true, image_vm2: true}
+
+  vm2_mux_49_5:
+    <<: *default
+    description: VM2 SoC at 49.5 MHz, console and panel over the USB UART
+    filesets: [defs_vm2_49_5, rtl, constraints]
+    flags: {cpu_vm2: true, image_vm2: true}
+
+  vm2_mux_54:
+    <<: *default
+    description: VM2 SoC at 54 MHz, console and panel over the USB UART
+    filesets: [defs_vm2_54, rtl, constraints]
+    flags: {cpu_vm2: true, image_vm2: true}
+
+  # ladder targets end
+
+# vim: ts=2 sw=2 et

@@ -29,6 +29,9 @@
 // DE0_SDRAM_PHASE ps behind the cache clock), the CPU is held (ext_ready) until the SDRAM is initialised and the program image (DE0_IMG_WORDS words of test.mem)
 // is in it. DE0_MEM_AW is the RAM window (words), DE0_CACHE_AW and DE0_BL the cache (lines: 2**DE0_CACHE_AW, words per line = burst length: 2, 4 or 8), DE0_MEM_GNT (default 1) withdraws the
 // grant of the CPU while the SDRAM has not answered (the bus timer of the CPU stands still).
+//
+// DE0_SDIO: the SD card socket (1-bit SD mode) on the x_* slave port of wb_soc: wb_sdio (the ZipCPU SDIO controller behind a 16/32 bit bridge, docs/sdcard.md), 16 registers
+// of 4 bytes at 17777400 (DE0_SDIO_BASE, DE0_SDIO_MASK). SD_DAT3 and SD_WP_N are inputs (DAT1 and DAT2 are not wired), no interrupt yet.
 //______________________________________________________________________________
 //
 `ifndef DE0_READER
@@ -57,6 +60,12 @@
 `endif
 `ifndef DE0_START
 `define DE0_START 0                 // start word of the CPU (ext_una)
+`endif
+`ifndef DE0_SDIO_BASE
+`define DE0_SDIO_BASE 22'o17777400   // the SD card: 16 registers of 4 bytes
+`endif
+`ifndef DE0_SDIO_MASK
+`define DE0_SDIO_MASK 22'o17777700
 `endif
 `ifndef DE0_PANEL
 `define DE0_PANEL 1
@@ -113,6 +122,14 @@ module de0
    output         de0_dram_ba_0,
    output         de0_dram_ba_1,
    inout   [15:0] de0_dram_dq
+`endif
+`ifdef DE0_SDIO
+   ,                                // the SD card socket (1-bit SD mode)
+   output         de0_sd_clk,
+   inout          de0_sd_cmd,
+   inout          de0_sd_dat0,
+   input          de0_sd_dat3,
+   input          de0_sd_wp_n
 `endif
 );
 
@@ -235,6 +252,11 @@ wb_soc #(
    .PANEL_STAT_TYPE(1),                  // the cache counters of wb_sdram_sdc, the record of wb_ddr3 (type 1, 36 nibbles; latency in clocks of the controller)
    .PANEL_STAT_NIBBLES(36),
 `endif
+`ifdef DE0_SDIO
+   .XSLV(1),
+   .XSLV_BASE(`DE0_SDIO_BASE),
+   .XSLV_MASK(`DE0_SDIO_MASK),
+`endif
    .GPIO_ADDR(`DE0_GPIO_ADDR),
    .GPIO_AMASK(`DE0_GPIO_AMASK),
    .GPIO_SEL(`DE0_GPIO_SEL),
@@ -307,6 +329,11 @@ wb_soc #(
    .seg_hex2(seg_hex2),
    .seg_hex3(seg_hex3),
    .leds(leds)
+`ifdef DE0_SDIO
+   ,
+   .x_adr_o(x_adr), .x_dat_o(x_dat_w), .x_dat_i(x_dat_r), .x_cyc_o(x_cyc), .x_stb_o(x_stb),
+   .x_we_o(x_we), .x_sel_o(x_sel), .x_ack_i(x_ack)
+`endif
 `ifdef DE0_SDRAM
    ,
    .mem_adr_o(mem_adr),
@@ -319,6 +346,25 @@ wb_soc #(
    .mem_ack_i(mem_ack)
 `endif
 );
+
+`ifdef DE0_SDIO
+//______________________________________________________________________________
+//
+// The SD card
+//
+wire [21:0] x_adr;
+wire [15:0] x_dat_w, x_dat_r;
+wire        x_cyc, x_stb, x_we, x_ack;
+wire  [1:0] x_sel;
+
+wb_sdio #(.ADDR_W(22), .LGFIFO(10)) sdcard
+(
+   .wb_clk_i(sys_clk_p), .wb_rst_i(sys_rst),
+   .wb_adr_i(x_adr), .wb_dat_i(x_dat_w), .wb_dat_o(x_dat_r),
+   .wb_cyc_i(x_cyc), .wb_stb_i(x_stb), .wb_we_i(x_we), .wb_sel_i(x_sel), .wb_ack_o(x_ack),
+   .sd_clk_o(de0_sd_clk), .sd_cmd_io(de0_sd_cmd), .sd_dat0_io(de0_sd_dat0), .irq_o()
+);
+`endif
 
 //______________________________________________________________________________
 //

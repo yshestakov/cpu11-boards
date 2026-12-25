@@ -133,4 +133,36 @@ FILES 0006
 ```
 
 Six directories and no file in the root (a camera card that was also on a Mac and a Windows PC: `FSEVEN~1` is `.fseventsd`, `SYSTEM~1` is `System Volume Information`). The `ECP_SH~1` and `PRIVATE1` names are the short names
-of long names that the program does not decode. Not done: following the FAT chain (reading a subdirectory or a file), long file names, FAT16/FAT32, writing.
+of long names that the program does not decode. 
+### Following the FAT chain (subdirectories and files, 2026-12-25)
+
+After the root the program lists every directory it found (one table of 16 names with their first clusters: the directories of the subdirectories are appended, so the tree is walked), cluster after cluster along the
+FAT12 chain: cluster n is at `data + (n - 2) * spc` (`data` = root + 32 root sectors), its FAT entry is the 12-bit field at the byte `n + n / 2` of the FAT (the upper 12 bits of the 16-bit word for an odd n),
+0xFF8 .. 0xFFF end the chain; two sectors of the FAT are read for each lookup, so an entry that crosses the end of a sector is no problem. For every file the program also follows the chain, counts the clusters
+and compares them with what the size needs (`(size + 511) / 512` sectors, in clusters of `spc` sectors): `ok` or `BAD`.
+
+```
+DCIM       :0002
+.            <DIR>
+..           <DIR>
+100_PANA     <DIR>
+...
+ECP_SH~1   :02D2
+KEY-6    DAT 946  1 cl ok
+KEY-11   DAT 112  1 cl ok
+...
+100_PANA   :0004
+P1000001 JPG 1722774  106 cl ok
+P1000002 JPG 2087047  128 cl ok
+P1000004 JPG 2064997  127 cl ok
+P1000005 JPG 2198924  135 cl ok
+P1000006 JPG 1782635  109 cl ok
+P1000007 JPG 1781065  109 cl ok
+END
+```
+
+The photos have chains of 106 to 135 clusters of 16 KB, all consistent with the sizes; the FAT of 3 sectors is crossed many times (the entries of the clusters up to about 900 are at the byte offsets up to 1350). The
+file `P1000003` is not there (deleted or never written). Not done: reading the content of a file, long file names, FAT16/FAT32, writing.
+
+**A trap of this assembler** (found on the way): a conditional branch reaches only 127 words and `pdp11-aout-as` does **not** report a branch that is too far, it wraps the offset (a `br` to the end of a routine that had grown
+became a jump back into another routine and the program restarted at random). `lib/soc/tst/brcheck.py <linked a.out>` lists the branches that leave their routine or are near the limit (the largest here is 99 words; the three "cross-function" hits in `putdec`/`crlf` are the table `pow10` read as code); keep the routines short.

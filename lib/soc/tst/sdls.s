@@ -5,11 +5,14 @@
 /    divider that passed plus one step (the next slower divider of the table) as a margin; if none passed it goes back to the default.
 / 2. the MBR (block 0): the first partition (a block 0 without the signature 55AA, or a partition of type 0, means a boot sector in block 0); its boot sector (the BPB) gives
 /    the sectors per cluster, the reserved sectors, the number of FATs, the number of root entries and the sectors per FAT; the root directory starts after the FATs.
+/ 4. the subdirectories of the root: each directory that was found is listed after the root, by following its chain of clusters in the FAT (12 bit entries, 0xFF8 .. 0xFFF end the chain);
+/    one level only, the entries are the same as in the root, with . and ..
 / 3. the root directory: for every entry that is in use the name, the extension and the size in bytes (decimal) or <DIR>; the volume label is shown as <VOL>, long file name entries
 /    and deleted entries are skipped.
 
         BUF     = 020000                / a sector of the card
         BUF2    = 021000                / the reference copy of block 0
+        FATBUF  = 022000                / two sectors of the FAT
 
         .text
         . = 01000
@@ -142,6 +145,14 @@ halt3:  br      halt3
         asr     r0
         asr     r0
         mov     r0, rsec
+        mov     rootl, datal            / the first sector of the data area (cluster 2): after the root directory
+        mov     rooth, datah
+        add     rsec, datal
+        adc     datah
+        mov     partl, fatl             / the first FAT
+        mov     parth, fath
+        add     reserved, fatl
+        adc     fath
 
         mov     $infomsg, r0
         jsr     pc, puts
@@ -174,6 +185,9 @@ halt3:  br      halt3
         mov     rooth, lbah
         clr     done
         clr     nfiles
+        mov     $1, rec                 / the directories are noted for the second pass
+        mov     $dirtab, dtp
+        clr     ndirs
 17:     mov     $BUF, r0
         jsr     pc, readsec
         bcc     18f
@@ -196,7 +210,136 @@ halt3:  br      halt3
         mov     nfiles, r0
         jsr     pc, put16
         jsr     pc, crlf
+
+        / 4. the subdirectories
+        mov     $dirtab, dtp2           / rec stays set: the directories found in a subdirectory are appended and listed later
+23:     cmp     dtp2, dtp
+        bhis    26f
+        jsr     pc, crlf
+        mov     dtp2, r4
+        mov     $013, r5                / the 11 characters of the name
+24:     movb    (r4)+, r3
+        jsr     pc, putc
+        dec     r5
+        bne     24b
+        mov     $072, r3                / :
+        jsr     pc, putc
+        mov     dtp2, r0
+        mov     014(r0), dcl            / the first cluster
+        mov     dcl, r0
+        jsr     pc, put16               / and the clusters of the chain follow in the listing
+        jsr     pc, crlf
+        clr     done
+        jsr     pc, listdir
+        add     $016, dtp2
+        br      23b
+26:     mov     $enddmsg, r0
+        jsr     pc, puts
 halt1:  br      halt1
+
+/ listdir: the directory that starts at the cluster `dcl`: its entries, cluster after cluster along the chain of the FAT
+listdir:
+1:      mov     dcl, r0
+        jsr     pc, clus2lba
+        mov     spc, secn
+2:      mov     $BUF, r0
+        jsr     pc, readsec
+        bcc     3f
+        jmp     fail
+3:      mov     $BUF, r4
+        mov     $020, nent
+4:      jsr     pc, entry
+        tst     done
+        bne     8f
+        add     $040, r4
+        dec     nent
+        bne     4b
+        inc     lbal
+        bne     5f
+        inc     lbah
+5:      dec     secn
+        bne     2b
+        mov     dcl, r0
+        jsr     pc, fatnext
+        mov     r0, dcl
+        cmp     r0, $07770              / 0xFF8: the end of the chain
+        bhis    8f
+        cmp     r0, $2
+        blo     8f
+        br      1b
+8:      rts     pc
+
+/ clus2lba: r0 = a cluster number (2 and up); lbal:lbah = its first sector
+clus2lba:
+        mov     datal, lbal
+        mov     datah, lbah
+        sub     $2, r0
+        beq     2f
+1:      add     spc, lbal
+        adc     lbah
+        dec     r0
+        bne     1b
+2:      rts     pc
+
+/ fatnext: r0 = a cluster; returns the next cluster of the chain (12 bit FAT entry at the byte n + n / 2) in r0
+fatnext:
+        mov     r0, fcl
+        mov     r0, r1
+        clc
+        ror     r1
+        add     r0, r1                  / the byte offset in the FAT
+        mov     r1, r3
+        bic     $0177000, r3
+        mov     r3, foff                / the offset in the sector
+        mov     r1, r2
+        swab    r2
+        bic     $0177400, r2
+        clc
+        ror     r2                      / the sector of the FAT
+        mov     fatl, lbal
+        mov     fath, lbah
+        add     r2, lbal
+        adc     lbah
+        mov     $FATBUF, r0             / two sectors: the entry may cross the end of a sector
+        jsr     pc, readsec
+        bcc     1f
+        jmp     fail
+1:      inc     lbal
+        bne     2f
+        inc     lbah
+2:      mov     $FATBUF+01000, r0
+        jsr     pc, readsec
+        bcc     3f
+        jmp     fail
+3:      mov     $FATBUF, r0
+        add     foff, r0
+        jsr     pc, getw
+        bit     $1, fcl                 / odd cluster: the upper 12 bits
+        beq     4f
+        asr     r0
+        asr     r0
+        asr     r0
+        asr     r0
+4:      bic     $0170000, r0
+        rts     pc
+
+/ chainlen: r0 = the first cluster of a file; returns the number of clusters of its chain in r0 (at most 07777), keeps lbal and lbah (the listing is reading with them)
+chainlen:
+        mov     lbal, -(sp)
+        mov     lbah, -(sp)
+        clr     cnt
+1:      inc     cnt
+        jsr     pc, fatnext
+        cmp     r0, $07770              / 0xFF8: the end of the chain
+        bhis    2f
+        cmp     r0, $2
+        blo     2f
+        cmp     cnt, $07777
+        blo     1b
+2:      mov     cnt, r0
+        mov     (sp)+, lbah
+        mov     (sp)+, lbal
+        rts     pc
 
 / getw: r0 = the address of a 16 bit number that may start at an odd address (little endian); returns it in r0, clobbers r1
 getw:   movb    1(r0), r1
@@ -205,6 +348,54 @@ getw:   movb    1(r0), r1
         movb    (r0), r0
         bic     $0177400, r0
         bis     r1, r0
+        rts     pc
+
+/ chkfile: r0 = an entry of a file; prints the number of clusters of its chain and whether it is what the size needs
+chkfile:
+        mov     r0, -(sp)               / the entry
+        mov     032(r0), r0             / the first cluster: follow the chain and count the clusters
+        beq     8f                      / an empty file has none
+        jsr     pc, chainlen
+        mov     r0, nclus
+        mov     $clustmsg, r0
+        jsr     pc, puts
+        mov     nclus, r1
+        clr     r2
+        jsr     pc, putdec
+        mov     $clmsg2, r0
+        jsr     pc, puts
+        mov     (sp), r0                / the clusters that the size needs: (sectors + spc - 1) / spc, sectors = (size + 511) / 512
+        mov     034(r0), r1
+        mov     036(r0), r2
+        add     $0777, r1
+        adc     r2
+        mov     r1, r0
+        swab    r0
+        bic     $0177400, r0
+        clc
+        ror     r0                      / the low word / 512
+        swab    r2
+        clc
+        ror     r2                      / the high word * 128 (files of less than 16 MB)
+        bis     r2, r0
+        add     spc, r0
+        dec     r0
+        mov     spc, r1
+7:      cmp     r1, $1
+        beq     13f
+        clc
+        ror     r0
+        clc
+        ror     r1
+        br      7b
+13:     cmp     r0, nclus
+        beq     12f
+        mov     $badclmsg, r0
+        jsr     pc, puts
+        br      8f
+12:     mov     $okmsg2, r0
+        jsr     pc, puts
+8:      tst     (sp)+
         rts     pc
 
 / entry: r4 = an entry of the root directory; prints it if it is in use; sets `done` at the end of the directory; keeps r4
@@ -221,7 +412,27 @@ entry:  mov     r4, -(sp)
         cmp     r0, $017                / a long file name entry
         beq     9f
         inc     nfiles
-        mov     $010, r5
+        tst     rec                     / the root: note the directories (not the volume label, not . and ..), 16 at most
+        beq     10f
+        bit     $020, attr
+        beq     10f
+        bit     $010, attr
+        bne     10f
+        cmpb    (r4), $056
+        beq     10f
+        cmp     ndirs, $020
+        bhis    10f
+        mov     dtp, r1
+        mov     r4, r0
+        mov     $013, r2
+11:     movb    (r0)+, (r1)+
+        dec     r2
+        bne     11b
+        clrb    (r1)+
+        mov     032(r4), (r1)+          / the first cluster, offset 26
+        mov     r1, dtp
+        inc     ndirs
+10:     mov     $010, r5
 2:      movb    (r4)+, r3
         jsr     pc, putc
         dec     r5
@@ -249,6 +460,8 @@ entry:  mov     r4, -(sp)
         mov     034(r0), r1             / the size, offset 28
         mov     036(r0), r2
         jsr     pc, putdec
+        mov     (sp), r0
+        jsr     pc, chkfile             / the chain of clusters of the file against its size
 8:      jsr     pc, crlf
 9:      mov     (sp)+, r4
         rts     pc
@@ -270,6 +483,13 @@ volmsg: .asciz  "<VOL>"
 dirmsg: .asciz  "<DIR>"
 endmsg: .byte   015, 012
         .asciz  "FILES "
+clustmsg:.asciz "  "
+clmsg2: .asciz " cl "
+okmsg2: .asciz "ok"
+badclmsg:.asciz "BAD"
+enddmsg:.byte   015, 012
+        .asciz  "END"
+        .byte   015, 012, 0
         .even
 speeds: .word   2, 3, 4, 6, 010, 014, 020, 0
 spp:    .word   0
@@ -288,5 +508,21 @@ nent:   .word   0
 nfiles: .word   0
 done:   .word   0
 attr:   .word   0
+datal:  .word   0
+datah:  .word   0
+fatl:   .word   0
+fath:   .word   0
+dcl:    .word   0
+secn:   .word   0
+rec:    .word   0
+ndirs:  .word   0
+dtp:    .word   0
+dtp2:   .word   0
+nleft:  .word   0
+fcl:    .word   0
+foff:   .word   0
+nclus:  .word   0
+cnt:    .word   0
+dirtab: . = . + 0340                    / 16 directories: 11 characters of the name, a zero, the first cluster
 
         .include "sdlib.s"

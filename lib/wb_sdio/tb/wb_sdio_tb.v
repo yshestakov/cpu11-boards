@@ -1,0 +1,171 @@
+//
+// wb_sdio_tb - the 16-bit bridge against the SD card model of ZipCPU/sdspi (mdl_sdio, flag sdio_models of yshestakov:ip:sdio)
+//
+// Does what a PDP-11 driver does: 16-bit accesses (low half first), SD initialisation of an SDSC card (CMD0, CMD8, ACMD41, CMD2, CMD3, CMD7),
+// writes a block of 512 bytes through FIFOA (CMD24), reads it back (CMD17) and compares. Ends with PASS or FAIL.
+//
+`timescale 1ns/1ps
+module wb_sdio_tb;
+
+localparam [31:0] SDIO_ERR = 32'h8000, SDIO_BUSY = 32'h0010_4800 | 32'h4000 | 32'h2000;   // CARDBUSY | MEM | CMDBUSY | DMA
+localparam [31:0] R1 = 32'h100, R2 = 32'h200, R1B = 32'h300, CMD = 32'h40, WRITE = 32'h400, MEM = 32'h800, ACK = 32'h0400_0000;
+localparam [31:0] SECTOR_512B = 32'h0900_0000, CK_12MHZ = 32'h4;
+localparam R_CMD = 0, R_ARG = 1, R_FIFOA = 2, R_PHY = 4;
+
+reg         clk = 0, rst = 1;
+reg  [21:0] adr = 0;
+reg  [15:0] dat_i = 0;
+wire [15:0] dat_o;
+reg         cyc = 0, stb = 0, we = 0;
+reg   [1:0] sel = 2'b11;
+wire        ack;
+
+wire        sd_clk;
+tri1        sd_cmd;
+tri1  [3:0] sd_dat;
+
+always #10 clk = ~clk;                        // 50 MHz
+
+wb_sdio #(.ADDR_W(22), .LGFIFO(10)) dut
+(
+   .wb_clk_i(clk), .wb_rst_i(rst), .wb_adr_i(adr), .wb_dat_i(dat_i), .wb_dat_o(dat_o),
+   .wb_cyc_i(cyc), .wb_stb_i(stb), .wb_we_i(we), .wb_sel_i(sel), .wb_ack_o(ack),
+   .sd_clk_o(sd_clk), .sd_cmd_io(sd_cmd), .sd_dat0_io(sd_dat[0]), .irq_o()
+);
+
+mdl_sdio #(.LGMEMSZ(16), .OPT_HIGH_CAPACITY(1'b0)) card (.sd_clk(sd_clk), .sd_cmd(sd_cmd), .sd_dat(sd_dat), .i_1p8v(1'b0));
+
+integer errors = 0;
+integer accesses = 0;
+
+task wr16(input [21:0] a, input [15:0] d, input [1:0] s);
+begin
+   @(posedge clk); adr <= a; dat_i <= d; sel <= s; we <= 1; cyc <= 1; stb <= 1;
+   @(posedge clk); while (!ack) @(posedge clk);
+   stb <= 0; cyc <= 0; we <= 0; accesses = accesses + 1;
+end
+endtask
+
+task rd16(input [21:0] a, output [15:0] d);
+begin
+   @(posedge clk); adr <= a; we <= 0; sel <= 2'b11; cyc <= 1; stb <= 1;
+   @(posedge clk); while (!ack) @(posedge clk);
+   d = dat_o; stb <= 0; cyc <= 0; accesses = accesses + 1;
+end
+endtask
+
+task wr32(input integer n, input [31:0] v);        // low half, then high half
+begin
+   wr16(n * 4,     v[15:0],  2'b11);
+   wr16(n * 4 + 2, v[31:16], 2'b11);
+end
+endtask
+
+task rd32(input integer n, output [31:0] v);       // low half, then high half
+reg [15:0] lo, hi;
+begin
+   rd16(n * 4,     lo);
+   rd16(n * 4 + 2, hi);
+   v = {hi, lo};
+end
+endtask
+
+task wait_idle(output [31:0] st);
+integer k;
+begin
+   st = SDIO_BUSY;
+   for (k = 0; k < 200000 && (st & SDIO_BUSY) != 0; k = k + 1) rd32(R_CMD, st);
+   if ((st & SDIO_BUSY) != 0) begin $display("FAIL: timeout, CMD = %h", st); errors = errors + 1; end
+end
+endtask
+
+// send a command, wait, return the card's reply (ARG) and the command word
+task command(input [31:0] c, input [31:0] arg, output [31:0] st, output [31:0] rsp);
+begin
+   wr32(R_ARG, arg);
+   wr32(R_CMD, c);
+   wait_idle(st);
+   rd32(R_ARG, rsp);
+end
+endtask
+
+reg [31:0] st, rsp, v, rca;
+reg [31:0] buffer [0:127];
+integer i, tries;
+
+initial begin
+   $dumpfile("wb_sdio_tb.vcd");
+   $dumpvars(0, wb_sdio_tb);
+   repeat (10) @(posedge clk);
+   rst <= 0;
+   repeat (10) @(posedge clk);
+
+   // the bridge: ARG is a plain 32-bit register
+   wr32(R_ARG, 32'h1234_5678);
+   rd32(R_ARG, v);
+   if (v !== 32'h1234_5678) begin $display("FAIL: ARG readback %h", v); errors = errors + 1; end
+   // a lone write of the high half changes only the upper 16 bits
+   wr16(R_ARG * 4 + 2, 16'hCAFE, 2'b11);
+   rd32(R_ARG, v);
+   if (v !== 32'hCAFE_5678) begin $display("FAIL: lone high write, ARG = %h", v); errors = errors + 1; end
+
+   wr32(R_PHY, SECTOR_512B | CK_12MHZ);
+   rd32(R_PHY, v);
+   $display("PHY = %h", v);
+
+   command(CMD | SDIO_ERR, 0, st, rsp);                                  // CMD0
+   if (st & SDIO_ERR) begin $display("FAIL: CMD0 %h", st); errors = errors + 1; end
+   command((CMD | R1 | SDIO_ERR) + 8, 32'h1AA, st, rsp);                 // CMD8
+   $display("CMD8: cmd %h reply %h", st, rsp);
+   if (st & SDIO_ERR || rsp[11:0] !== 12'h1AA) begin $display("FAIL: CMD8"); errors = errors + 1; end
+   rsp = 0;
+   for (tries = 0; tries < 20 && !rsp[31]; tries = tries + 1) begin       // ACMD41 until the card is ready
+      command((CMD | R1) + 55, 0, st, rsp);
+      command((CMD | R1) + 41, 32'h00FF_8000, st, rsp);
+   end
+   $display("ACMD41: cmd %h OCR %h after %0d tries", st, rsp, tries);
+   if (!rsp[31]) begin $display("FAIL: the card did not become ready"); errors = errors + 1; end
+
+   command((CMD | R2 | SDIO_ERR) + 2, 0, st, rsp);                       // CMD2: the CID in FIFOA
+   $display("CMD2: cmd %h", st);
+   for (i = 0; i < 4; i = i + 1) begin rd32(R_FIFOA, v); $display("  CID word %0d = %h", i, v); end
+   command((CMD | R1 | SDIO_ERR) + 3, 0, st, rsp);                       // CMD3
+   rca = {16'h0, rsp[31:16]};
+   $display("CMD3: RCA = %h", rca);
+   command((CMD | R1B) + 7, rca << 16, st, rsp);                          // CMD7
+   if (st & SDIO_ERR) begin $display("FAIL: CMD7 %h", st); errors = errors + 1; end
+
+   // write a block
+   for (i = 0; i < 128; i = i + 1) begin buffer[i] = {16'hA500 + i[15:0], 16'h0000 | (i[15:0] * 16'h0101) ^ 16'h5AA5}; wr32(R_FIFOA, buffer[i]); end
+   command((CMD | R1 | SDIO_ERR | ACK | WRITE | MEM) + 24, 32'h0000_0000, st, rsp);   // CMD24, byte address 0
+   $display("CMD24: cmd %h reply %h", st, rsp);
+   if (st & (SDIO_ERR | 32'h0040_0000)) begin $display("FAIL: CMD24"); errors = errors + 1; end
+
+   // clear the FIFO with zeroes, so that the read-back cannot be the old content
+   wr32(R_CMD, 32'h80);
+   for (i = 0; i < 128; i = i + 1) wr32(R_FIFOA, 32'h0);
+   wr32(R_CMD, 32'h80);
+
+   // read it back
+   command((CMD | R1 | SDIO_ERR | MEM) + 17, 32'h0000_0000, st, rsp);                  // CMD17
+   $display("CMD17: cmd %h reply %h", st, rsp);
+   if (st & (SDIO_ERR | 32'h0040_0000)) begin $display("FAIL: CMD17"); errors = errors + 1; end
+   for (i = 0; i < 128; i = i + 1) begin
+      rd32(R_FIFOA, v);
+      if (v !== buffer[i]) begin
+         if (errors < 10) $display("FAIL: word %0d = %h, expected %h", i, v, buffer[i]);
+         errors = errors + 1;
+      end
+   end
+
+   $display("%0d bridge accesses, %0d errors", accesses, errors);
+   if (errors == 0) $display("PASS"); else $display("FAIL");
+   $finish;
+end
+
+initial begin
+   #200_000_000;
+   $display("FAIL: simulation timeout");
+   $finish;
+end
+endmodule

@@ -1,0 +1,42 @@
+CAPI=2:
+name: yshestakov:wb:wb_sdio:0.1.0
+description: SD card (1-bit SD mode) on the 16-bit Wishbone bus of wb_soc, the ZipCPU SDIO controller behind a 16/32-bit register bridge
+
+filesets:
+  rtl:
+    files:
+      - rtl/wb_sdio.v
+    file_type: verilogSource
+    depend: [yshestakov:ip:sdio]
+
+  tb:
+    files:
+      - tb/wb_sdio_tb.v
+    file_type: verilogSource
+    depend: ["yshestakov:ip:sdio"]
+
+targets:
+  default: &default
+    filesets: [rtl]
+    toplevel: wb_sdio
+
+  lint:
+    <<: *default
+    description: Elaborate the bridge with the controller
+    default_tool: icarus
+    tools:
+      icarus:
+        iverilog_options: [-g2012]
+
+  sim:
+    <<: *default
+    description: 16-bit accesses against the SD card model of ZipCPU/sdspi
+    filesets: [rtl, tb]
+    flags: {sdio_models: true}
+    toplevel: wb_sdio_tb
+    default_tool: icarus
+    tools:
+      icarus:
+        iverilog_options: [-g2012]
+
+# vim: set ts=2 sw=2 et:

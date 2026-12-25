@@ -251,3 +251,24 @@ access time per block unchanged.
 `readmulti` in `lib/soc/tst/sdlib.s` (CMD18, then a data-only command for each next block into the other FIFO, CMD12 before the last block is copied out; the PHY register needs the clock-shutdown bit, `shdn`). The data is the same as with
 CMD17 and 1.5 to 5.7 times faster on the QA7 card: see [board-qa7.md](board-qa7.md). The testbench of `wb_sdio` does the same sequence against the card model (two blocks on four lines: PASS).
 
+
+### All seven CPUs on the DE0 (`<cpu>_sdram_sd`, 2026-12-26)
+
+The seven targets `vm1`, `vm2`, `vm3`, `lsi`, `t11`, `f11`, `am4` `_sdram_sd` (SDRAM, boot ROM, `wb_sdio` at 17777400, `wb_timer` at 17777500) were built with Quartus 13.0sp1 (`vm2` earlier, the other six on 2026-12-26)
+and each was programmed on the DE0 with `quartus_pgm`, then `sdtest.lda` was run through the boot ROM (`cpu11_mux.py --lda`, the PL2303 adapter, 458000 baud).
+The four targets `vm1`, `lsi`, `f11` and `am4` had never been built: they lacked the `sdio` fileset and stopped in synthesis (fixed in `de0.core`).
+
+| CPU | logic elements | smallest slack (setup or hold, all corners listed by `sta.summary`) | `sdtest` |
+|---|---|---|---|
+| vm1 | 7,741 (50 %) | +0.124 ns | OK, `LAST 55AA` |
+| vm2 | 7,858 (51 %) | +0.112 ns (fast-corner hold) | OK (earlier runs) |
+| vm3 | 9,627 (62 %) | +0.248 ns | OK, `LAST 55AA` |
+| lsi | 7,429 (48 %) | +0.119 ns | OK, `LAST 55AA` |
+| t11 | 7,221 (47 %) | +0.126 ns | OK, `LAST 55AA` |
+| f11 | 9,616 (62 %) | +0.136 ns | OK, `LAST 55AA` |
+| am4 | 7,193 (47 %) | +0.118 ns | OK, `LAST 55AA` |
+
+On every CPU the card initialised on the first attempt, the CID, RCA and OCR are the same (`CID 0150 4153 3031 3642 437D 08CA 1600 55DB`, `RCA CA16`, OCR `80FF8000`), and the 512 bytes of block 0 printed by `sdtest` are
+identical on all six (the same checksum of the printed text as the first `vm2` run). What this does **not** show: `sdls`/`sdget`/`sdspeed` were not run on the other CPUs (only the register-level path of `sdtest`), the
+CPUs were not compared at other SD clock dividers, and the MMU-on memory (vm3, f11 above 64 KB) is not exercised by the SD programs. `vm3` was programmed from a build whose log lost its final "make exit" line
+(the files are complete, its fit and timing summaries exist); the other five finished with exit 0.

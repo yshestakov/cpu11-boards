@@ -108,8 +108,8 @@ is about 50 kHz, a block takes about 80 ms), so the wait is 32 times longer now.
 
 `lib/soc/tst/sdls.s`, tape `sdls.lda` (start 01000), same hardware and tape service as above.
 
-**The clock.** The divider is the low byte of the PHY register. With `OPT_DDR = OPT_SERDES = 0` the SD clock is about the system clock / (2 * n) (n = 2 is the maximum, the clock / 4 = 12.5 MHz at 50 MHz; the
-default 0xFC is about 100 kHz). The program reads block 0 at the default divider as the reference, then at n = 2, 3, 4, 6, 8, 12, 16 and compares the 512 bytes: **all seven read the same bytes as the
+**The clock.** The divider is the low byte of the PHY register. With `OPT_DDR = OPT_SERDES = 0` the SD clock goes down as 1 / n (the smallest divider is 2; the default 0xFC is about 100 kHz on a 100 MHz clock). **The first guess of this section, the system clock / (2 * n), was wrong:
+the throughput measured below says the clock is lower for the larger dividers (n = 16 needs 5.4 ms for 4112 bits, so at most 0.8 MHz: about the system clock / (4 * n) or a little less); the exact values were not measured on the pins.** The program reads block 0 at the default divider as the reference, then at n = 2, 3, 4, 6, 8, 12, 16 and compares the 512 bytes: **all seven read the same bytes as the
 reference** (n = 2, 12.5 MHz, included). It keeps the fastest passing divider plus one step as a margin (`USE 0003`: 8.3 MHz). A new divider takes effect at the next edge of the SD clock, so the PHY register
 reads back the old value for a while after a write (the first test of the bridge saw that). One card, one board, room temperature, one read per divider: not a stress test.
 
@@ -166,3 +166,59 @@ file `P1000003` is not there (deleted or never written). Not done: reading the c
 
 **A trap of this assembler** (found on the way): a conditional branch reaches only 127 words and `pdp11-aout-as` does **not** report a branch that is too far, it wraps the offset (a `br` to the end of a routine that had grown
 became a jump back into another routine and the program restarted at random). `lib/soc/tst/brcheck.py <linked a.out>` lists the branches that leave their routine or are near the limit (the largest here is 99 words; the three "cross-function" hits in `putdec`/`crlf` are the table `pow10` read as code); keep the routines short.
+
+### Hex dump of small files (2026-12-25)
+
+While it walks the tree `sdls` dumps every file of `DUMPMAX` (2048) bytes or less right after its line, following the chain of clusters (`dumpfile`, `dumpsec`, `put8` in `sdlib.s`): the offset, 16 bytes in hex, the characters.
+The photos are bigger and are not dumped. The four small files of this card (run on the DE0, the output ends with the last byte of the file, 946 bytes = `03B1` for `KEY-6.DAT`):
+
+```
+FSEVEN~1     36  1 cl ok
+0000 38 45 32 45 41 32 32 39 2D 33 38 31 43 2D 34 33  8E2EA229-381C-43
+0010 33 33 2D 41 46 32 36 2D 37 44 42 37 44 38 34 30  33-AF26-7DB7D840
+0020 33 36 36 42                                      366B
+...
+INDEXE~1     76  1 cl ok
+0000 7B 00 34 00 33 00 39 00 44 00 34 00 43 00 33 00  {.4.3.9.D.4.C.3.
+...
+0040 42 00 44 00 30 00 33 00 45 00 7D 00              B.D.0.3.E.}.
+```
+
+`FSEVEN~1` (the `.fseventsd` of a Mac) holds a UUID, `INDEXE~1` (`IndexerVolumeGuid` of Windows) a GUID in UTF-16: `{439D4C34-AB7F-4CB6-A38D-5CFEEADBD03E}`. The two `KEY-*.DAT` files
+(946 and 112 bytes) are binary (ASN.1 data of a camera / the card, starting with `30 82`). The dump ends at the size of the file, and a short last line is padded.
+Compared with a host read of the card? No: the readable contents (a UUID and a GUID, text of the right length) and the chain check are the evidence.
+
+### Reading a large file and the speed (`sdget.s`, `tools/sd_fetch.py`, 2026-12-25, run on the DE0)
+
+`sdget.s` (tape `sdget.lda`) finds `/DCIM/100_PANA/P1000001.JPG` by name (`finddir`: the entries of the root or of the clusters of a directory against 11 characters), then
+1. reads the first 256 KB of the file at each divider of the table (`speeds`) through the chain of clusters, throws the data away and prints the ticks of the line clock (`SPD <divider> T <ticks>`),
+2. sends the whole file on the console: `DATA <size>`, CR LF, the raw bytes, CR LF, `END <sum of the bytes mod 65536> <ticks>`.
+
+`tools/sd_fetch.py OUT.jpg` runs it (the bridge with `--lda lib/soc/tst/sdget.lda` is running): it presses the virtual key SW0 (the line clock), resets the CPU, receives the bytes, compares the sum
+and the length and prints the times of the host and of the CPU. The console is paced at `BAUD_RATE` (115200 in the other targets: 11.5 KB/s, 150 s for this file), so there is a target
+`vm2_sdram_sd_fast` with the macro `DE0_BAUD_RATE = 400000` (the console shares the 458000 baud link; the link carries about 45 KB/s, the console 40 KB/s).
+
+**The file.** 1,722,774 bytes, 2560 x 1920 pixels, a JPEG of a camera. It was received twice, in two separate runs (once with `sd_fetch.py` and once by hand): the files are identical (`cmp`), the sum of the bytes
+is the same on the host and in the program (`9A45`), the file starts with `FFD8`, ends with `FFD9` and shows as a picture without a visible fault. 45.6 s on the host clock, 2279 ticks = 45.58 s on the CPU clock: the clock is right.
+
+**The speed of the card** (256 KB = 512 sectors, 20 ms ticks, the whole path: FIFO, the copy with SWAB by the CPU, FAT lookups for the 16 clusters):
+
+| divider | ticks | time | KB/s | ms per sector | the whole file |
+|---|---|---|---|---|---|
+| 2 | 15 | 0.30 s | 874 | 0.59 | 2.0 s |
+| 3 | 20 | 0.40 s | 655 | 0.78 | 2.6 s |
+| 4 | 29 | 0.58 s | 452 | 1.13 | 3.8 s |
+| 6 | 48 | 0.96 s | 273 | 1.88 | 6.3 s |
+| 8 | 66 | 1.32 s | 199 | 2.58 | 8.7 s |
+| 12 | 103 | 2.06 s | 127 | 4.02 | 13.5 s |
+| 16 | 139 | 2.78 s | 94 | 5.43 | 18.3 s |
+
+Beyond the divider 4 the time per sector grows by 0.35 .. 0.37 ms for each step of the divider: the card's clock is the limit (4112 bits a sector), at the divider 2 and 3 the copy by the CPU
+(about 0.2 .. 0.25 ms a sector, 128 words with 2 accesses of the bridge each) is a good part of the time. The 20 ms tick is coarse (15 ticks = +-7 %).
+
+**The transfer of the file** is limited by the console: 1,722,774 bytes at 40 KB/s are 43.1 s, 45.6 s were measured. The 2.5 s more are the 3365 sector reads that do not overlap with the sending
+(0.75 ms a sector at the divider 3); the card (655 KB/s) is 16 times faster than the console.
+
+**The line clock** (`tickt.s`, a test of it): vector 0100 with the key SW0 on (`LED0` shows it), the program has to lower the priority of the CPU (an `RTI` with PSW 0, the loader leaves 7). It is 50 Hz and was counted
+without loss while the CPU was busy with the bridge (a 32 bit read of `wb_sdio` in every step of a loop). A word of caution of this assembler (the second one): `/` starts a comment, there is no division in an expression (`$NSEC/0200` is
+`$NSEC`), and a 32-bit constant does not fit a 16-bit immediate: the first version of the speed test read one sector instead of 512 and printed `T 0000`.

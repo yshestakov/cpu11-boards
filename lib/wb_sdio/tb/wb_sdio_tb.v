@@ -111,7 +111,7 @@ initial begin
    rd32(R_ARG, v);
    if (v !== 32'hCAFE_5678) begin $display("FAIL: lone high write, ARG = %h", v); errors = errors + 1; end
 
-   wr32(R_PHY, SECTOR_512B | CK_12MHZ);
+   wr32(R_PHY, SECTOR_512B | 32'h3000 | CK_12MHZ);   // push-pull CMD and DAT, as sdtest.s does
    rd32(R_PHY, v);
    $display("PHY = %h", v);
 

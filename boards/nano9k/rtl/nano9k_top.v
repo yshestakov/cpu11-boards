@@ -318,7 +318,7 @@ wb_soc #(
 `ifdef NANO9K_SDIO
    ,
    .x_adr_o(x_adr), .x_dat_o(x_dat_w), .x_dat_i(x_dat_r), .x_cyc_o(x_cyc), .x_stb_o(x_stb),
-   .x_we_o(x_we), .x_sel_o(x_sel), .x_ack_i(x_ack), .x_irq_i(x_irq)
+   .x_we_o(x_we), .x_sel_o(x_sel), .x_ack_i(x_ack), .x_irq_i(x_irq), .x_init_o(x_init)
 `endif
 );
 
@@ -332,14 +332,15 @@ wire [21:0] x_adr;
 wire [15:0] x_dat_w, x_dat_r;
 wire        x_cyc, x_stb, x_we, x_ack;
 wire  [1:0] x_sel;
-wire        x_irq;   // one clock pulse of the controller (command done, block done, error, card not busy), latched by wb_soc (XIRQ)
+wire        x_irq;   // one clock pulse (CSR bit INT and IE of wb_sdio: command done, block done, error, card not busy), latched by wb_soc (XIRQ)
+wire        x_init;  // INIT of the CPU (RESET): clears IE and INT of the CSR
 
-wb_sdio #(.ADDR_W(22), .LGFIFO(10)) sdcard
+wb_sdio #(.ADDR_W(22), .LGFIFO(10), .CSR(1)) sdcard
 (
    .wb_clk_i(sys_clk_p), .wb_rst_i(sys_rst),
    .wb_adr_i(x_adr), .wb_dat_i(x_dat_w), .wb_dat_o(x_dat_r),
    .wb_cyc_i(x_cyc), .wb_stb_i(x_stb), .wb_we_i(x_we), .wb_sel_i(x_sel), .wb_ack_o(x_ack),
-   .sd_clk_o(sd_clk), .sd_cmd_io(sd_cmd), .sd_dat_io(sd_dat0), .irq_o(x_irq)
+   .sd_clk_o(sd_clk), .sd_cmd_io(sd_cmd), .sd_dat_io(sd_dat0), .irq_o(x_irq), .init_i(x_init)
 );
 `endif
 

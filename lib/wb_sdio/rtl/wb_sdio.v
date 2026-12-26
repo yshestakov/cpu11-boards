@@ -18,7 +18,21 @@
 //        and has no side effect on the controller. The FIFO registers advance on every 32-bit read: read the low half, then the high half,
 //        once per word, in this order.
 //
-// The access is acknowledged after the 32-bit access has finished (a few clocks). o_int of the controller goes out as irq_o (not used yet).
+// The access is acknowledged after the 32-bit access has finished (a few clocks). o_int of the controller goes out as irq_o (CSR = 0: the pulse
+// as it is; CSR = 1: through the interrupt enable of the CSR below).
+//
+// CSR = 1: register 15 (base + 074, the low word) is not the controller's (it has nothing at 10 .. 15) but a control and status word of the bridge,
+// served inside the bridge in one cycle: it never reaches the controller and does not touch the latches of the 32-bit sequence above (so an interrupt
+// handler may read it between the low and the high half of a FIFO read of the main program). The high word (base + 076) reads 0, a write is ignored.
+//
+//    bit 7  INT  an interrupt of the controller (o_int: command done, block done, error, card not busy) happened since it was cleared; set also with
+//                IE = 0 (a polling program may use it). Read: the state. Write 1 clears it (a pulse of the controller in the same clock wins).
+//    bit 6  IE   interrupt enable, read / write, 0 after the reset and after the INIT (RESET instruction) of the CPU
+//    others read 0, are not stored; a write needs the byte select of the low byte
+//
+// irq_o is one clock pulse on the rising edge of (INT and IE): the pulse that sets INT while IE = 1, or the write that sets IE while INT = 1
+// (wb_soc latches it until the CPU takes the vector). Write the CSR with MOV / MOVB, not BIS / BIC: the 1 that a read-modify-write writes back
+// into bit 7 would clear an INT that came between the read and the write. The error state is in the CMD register, not here (docs/sdcard.md).
 // The SD clock is at most wb_clk_i / 4 (no DDR, no SERDES): the clock divider of the PHY register is relative to a 100 MHz clock, see wb_clk_i
 // in the header of sdio_top.v; at 50 MHz the divider values are half as fast.
 //
@@ -27,7 +41,8 @@
 module wb_sdio #(
    parameter ADDR_W = 22,
    parameter LGFIFO = 10,                // log2 of the FIFO bytes of the controller (10: 1 KB, a block of 512 bytes fits twice)
-   parameter NUMIO  = 1                  // the data lines of the card: 1 (SD mode, 1 bit), 4 (the bus width 4 can be set: ACMD6 and the PHY register, bits 11:10 = 01)
+   parameter NUMIO  = 1,                 // the data lines of the card: 1 (SD mode, 1 bit), 4 (the bus width 4 can be set: ACMD6 and the PHY register, bits 11:10 = 01)
+   parameter CSR    = 0                  // 1: the control and status word INT / IE at register 15 (see above), 0: none, irq_o is the pulse of the controller
 )(
    input                wb_clk_i,
    input                wb_rst_i,
@@ -43,7 +58,8 @@ module wb_sdio #(
    output               sd_clk_o,        // the pins of the card
    inout                sd_cmd_io,
    inout  [NUMIO-1:0]   sd_dat_io,       // DAT0 (and DAT1 .. DAT3 with NUMIO = 4)
-   output               irq_o
+   output               irq_o,
+   input                init_i           // CSR = 1: clears IE and INT (INIT of the CPU); not used with CSR = 0 (tie it low)
 );
 localparam [2:0] S_IDLE = 3'd0, S_ISSUE = 3'd1, S_WAIT = 3'd2, S_DONE = 3'd3;
 
@@ -59,6 +75,10 @@ reg  [1:0]  hi_sel;
 wire        hi    = wb_adr_i[1];
 wire        req   = wb_cyc_i & wb_stb_i & ~wb_ack_o & (state == S_IDLE);
 wire        local_acc = hi ? ~wb_we_i : wb_we_i;      // read of the high half, write of the low half: no controller access
+wire        csr_sel   = (CSR != 0) && (wb_adr_i[5:2] == 4'd15);
+wire        o_int;                                    // the pulse of the controller
+reg         csr_ie, csr_int, csr_q;
+wire        csr_wr    = req & csr_sel & wb_we_i & ~hi & wb_sel_i[0];
 
 wire        sd_stall, sd_ack;
 wire [31:0] sd_rdata;
@@ -79,7 +99,12 @@ begin
    S_IDLE:
       if (req)
       begin
-         if (local_acc)
+         if (csr_sel)                            // the CSR: answered here, nothing of the 32-bit sequence is touched
+         begin
+            if (!wb_we_i) wb_dat_o <= hi ? 16'h0000 : {8'h00, csr_int, csr_ie, 6'h00};
+            wb_ack_o <= 1'b1;
+         end
+         else if (local_acc)
          begin
             if (wb_we_i) begin lo_dat <= wb_dat_i; lo_sel <= wb_sel_i; end
             else         wb_dat_o <= rd32[31:16];
@@ -112,6 +137,26 @@ begin
    endcase
 end
 
+always @(posedge wb_clk_i)
+begin
+   if (wb_rst_i || init_i)
+   begin
+      csr_ie  <= 1'b0;
+      csr_int <= 1'b0;
+   end
+   else
+   begin
+      if (csr_wr)
+      begin
+         csr_ie <= wb_dat_i[6];
+         if (wb_dat_i[7]) csr_int <= 1'b0;
+      end
+      if (o_int) csr_int <= 1'b1;
+   end
+   csr_q <= csr_int & csr_ie;
+end
+assign irq_o = (CSR != 0) ? (csr_int & csr_ie & ~csr_q) : o_int;
+
 // the controller keeps its pipeline only while cyc is high
 wire        sd_cyc  = (state == S_ISSUE) | (state == S_WAIT);
 wire [31:0] sd_wdata = {hi_dat, lo_dat};
@@ -143,6 +188,6 @@ sdio_top #(
    .o_ck(sd_clk_o), .i_ds(1'b0),
    .io_cmd(sd_cmd_io), .io_dat(sd_dat_io),
    .i_card_detect(1'b1), .o_hwreset_n(hwreset_unused), .o_1p8v(v1p8_unused), .i_1p8v(1'b0),
-   .o_int(irq_o), .o_debug(dbg_unused)
+   .o_int(o_int), .o_debug(dbg_unused)
 );
 endmodule

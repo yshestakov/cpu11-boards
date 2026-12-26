@@ -1,11 +1,14 @@
 / SPDX-License-Identifier: MIT
 / sdirq - the interrupt of wb_sdio (vector 0200, BR5, XIRQ of wb_soc; docs/sdcard.md): RAM image of the Tang Nano 9K targets <cpu>_psram_sd_irq_<MHz> (built by build_sd_nano.sh with --defsym IRQ=1).
 / The card is initialised by polling (the PSW priority is 7 then), the rest runs with an interrupt handler at 0200 (PSW 0240: BR5 and below are masked inside it).
+/ The interrupt goes through the CSR of wb_sdio (register 15, CSR below: bit 7 INT, bit 6 IE, both 0 after the reset; the handler clears INT by writing 1 to it).
 / Tests (console output, every count is a 16 bit hex number):
+/   GATE  IE = 0: a CMD17 at the PSW priority 0 gives no interrupt (counter 0000), the bit INT of the CSR is set (0080)
 /   MASK  a CMD17 with the PSW priority 7: the request must stay pending (counter 0000), the command ends (polled); then the PSW goes to 0: the interrupt is taken at once (counter 0001)
 /   WAIT  a CMD17 with the PSW priority 0 and WAIT: the interrupt ends the WAIT, the handler counts it; the number of interrupts of the whole command is printed (at least 0001)
 /   POLL  the CMD17 of readsec at priority 0 (the library polls): the handler counts the interrupt too
-/ then "OK" if MASK gave 0000 / 0001, WAIT at least 1 and POLL at least 1, else "FAIL IRQ".
+/   INIT  IE is set, then the RESET instruction (INIT of the CPU): the CSR reads 0000
+/ then "OK" if GATE gave 0000 / 0080, MASK 0000 / 0001, WAIT at least 1, POLL at least 1 and INIT 0000, else "FAIL IRQ".
         .text
         . = 01000
 start:  mov     $01000, sp
@@ -20,13 +23,27 @@ start:  mov     $01000, sp
         mov     $PHYINIT, r0
         jsr     pc, setphy
         jsr     pc, sdinit
+        CSR     = SD + 074              / the control and status word of the bridge: INT 0200, IE 0100
         mov     $isr, *$0200
         mov     $0240, *$0202
         clr     *$ARGR                  / block 0, the card is block addressed (CCS)
         clr     *$ARGR+2
-        / MASK: the command with the priority 7
+        / GATE: IE = 0 (the reset state): no interrupt at the priority 0, INT is set
+        mov     $0200, *$CSR            / clear INT (the init commands set it), IE stays 0
+        clr     icnt
+        jsr     pc, psw0
+        mov     $ERR+CMDB+R1+MEMB+021, r0
+        clr     r1
+        clr     r2
+        jsr     pc, cmd
+        jsr     pc, drain
+        nop
+        nop
+        mov     icnt, gate1             / 0000 expected: IE = 0
+        mov     *$CSR, gate2            / 0080 expected: INT without IE
         jsr     pc, psw7
-        jsr     pc, ack0                / the pending request of the init commands (the card is not busy) is taken at once only at the priority 0: clear it below
+        / MASK: the command with the priority 7
+        mov     $0300, *$CSR            / clear INT and set IE: from here the controller interrupts
         clr     icnt
         mov     $ERR+CMDB+R1+MEMB+021, r0
         clr     r1
@@ -63,6 +80,20 @@ start:  mov     $01000, sp
         mov     $BUF, r0
         jsr     pc, readsec
         mov     icnt, poll1
+        / INIT: the RESET instruction clears IE and INT (INIT of the CPU)
+        jsr     pc, psw7
+        mov     $0100, *$CSR
+        reset
+        mov     *$CSR, init1            / 0000 expected
+        mov     $gatem, r0
+        jsr     pc, puts
+        mov     gate1, r0
+        jsr     pc, put16
+        mov     $040, r3
+        jsr     pc, putc
+        mov     gate2, r0
+        jsr     pc, put16
+        jsr     pc, crlf
         mov     $maskm, r0
         jsr     pc, puts
         mov     mask1, r0
@@ -86,6 +117,17 @@ start:  mov     $01000, sp
         mov     poll1, r0
         jsr     pc, put16
         jsr     pc, crlf
+        mov     $initm, r0
+        jsr     pc, puts
+        mov     init1, r0
+        jsr     pc, put16
+        jsr     pc, crlf
+        tst     gate1
+        bne     9f
+        cmp     gate2, $0200
+        bne     9f
+        tst     init1
+        bne     9f
         tst     mask1
         bne     9f
         cmp     mask2, $1
@@ -127,10 +169,14 @@ drain:  mov     $0200, r5
         rts     pc
 
 isr:    inc     icnt
+        mov     $0300, *$CSR            / clear INT (write 1), keep IE; a MOV, not BIC: the read-modify-write would clear a new INT
         rti
 
         BUF     = 020000
 icnt:   .word   0
+gate1:  .word   0
+gate2:  .word   0
+init1:  .word   0
 mask1:  .word   0
 mask2:  .word   0
 wait1:  .word   0
@@ -138,8 +184,10 @@ wait2:  .word   0
 poll1:  .word   0
 banner: .byte   015, 012
         .asciz  "SD interrupt"
-maskm:  .byte   015, 012
-        .asciz  "MASK "
+gatem:  .byte   015, 012
+        .asciz  "GATE "
+maskm:  .asciz  "MASK "
+initm:  .asciz  "INIT "
 waitm:  .asciz  "WAIT "
 pollm:  .asciz  "POLL "
 irqfail:.byte   015, 012

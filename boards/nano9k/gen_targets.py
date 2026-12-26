@@ -144,7 +144,11 @@ PSRAM_SOC = [
     # the interrupt of the SD controller (vector 0200, BR5): sdirq
     ('vm2_psram_sd_irq_22_5', 'vm2', 'image_sdirq_vec', 15, 1280, 'the interrupt of the SD controller, vector 0200 BR5 (sdirq)', 22.5),
     ('vm3_psram_sd_irq_22_5', 'vm3', 'image_sdirq_vec', 15, 1280, 'the interrupt of the SD controller, vector 0200 BR5 (sdirq)', 22.5),
-    ('lsi_psram_sd_irq_49_5', 'lsi', 'image_sdirq_vec', 15, 1280, 'the interrupt of the SD controller, vector 0200 BR5 (sdirq)', 49.5),]
+    ('lsi_psram_sd_irq_49_5', 'lsi', 'image_sdirq_vec', 15, 1280, 'the interrupt of the SD controller, vector 0200 BR5 (sdirq)', 49.5),
+    ('vm1_psram_sd_irq_22_5', 'vm1', 'image_sdirq_jmp', 15, 1280, 'the interrupt of the SD controller, vector 0200 BR5 (sdirq)', 22.5),
+    ('t11_psram_sd_irq_22_5', 't11', 'image_sdirq_jmp', 15, 1280, 'the interrupt of the SD controller, vector 0200 BR5 (sdirq)', 22.5),
+    ('am4_psram_sd_irq_22_5', 'am4', 'image_sdirq_vec', 15, 1280, 'the interrupt of the SD controller, vector 0200 BR5 (sdirq)', 22.5),
+    ('f11_psram_sd_irq_22_5', 'f11', 'image_sdirq_vec', 15, 1280, 'the interrupt of the SD controller, vector 0200 BR5 (sdirq)', 22.5),]
 
 def name(f):
     return ('%g' % f).replace('.', '_')

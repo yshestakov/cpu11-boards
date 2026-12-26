@@ -389,6 +389,7 @@ The tapes are made by `lib/soc/tst/build_sd_nano.sh` (same sources as the DE0 ta
 | `sdtest_nano.lda` on all seven CPUs | `OK`: the card, block 0 with `55AA` at the end, **at the first try on every CPU** (the image targets sometimes printed nothing after a load) |
 | **all five tapes on all seven CPUs** (35 runs, one bitstream per CPU, only the tape changed) | **35 of 35 pass**: `sdtest` OK (block 0, `55AA`); `sdirq` OK (`MASK 0000 0001`, `WAIT 0001 0001`, `POLL 0001`); `sdls` OK (`PART 0000 0800 ...`, `IMG_20~1 JPG 2579818 630 cl ok`, `FILES 0001`, the clock test passes all dividers, `USE 0003`); `sdrawspeed` and `sdspeed` print the five or six dividers and `END` |
 | raw read speed, `sdrawspeed_nano.lda`, vm2 | divider 2: 11,831,237 clocks for 256 KB = 0.526 s = **499 KB/s**, the same as the image target (498 KB/s): the loader costs nothing at run time. Dividers 3, 4, 6, 8: `CLK` 0x00F667C5, 0x017A2809, 0x0281B909, 0x0389AF81 |
+| **lsi at 49.5 MHz**, `lsi_psram_sd_rom_49_5` (build: 0 failed, Fmax 35.9 MHz in the report, it runs above it as the earlier lsi 49.5 builds) | all five tapes pass; raw read, dividers 2 / 3 / 4 / 6 / 8: **736** / 591 / 424 / 271 / 199 KB/s; file read: **577** / 465 / 336 / 216 / 159 KB/s (the same figures as with the RAM images, 22 % below raw) |
 | BSRAM of the vm2 build | **46 %** (73 % with the 1024 .. 2048 word image in the bitstream): the blocks of the image ROM are free |
 
 

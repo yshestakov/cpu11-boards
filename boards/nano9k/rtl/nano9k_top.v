@@ -50,6 +50,12 @@
 `ifndef NANO9K_SDIO_MASK
 `define NANO9K_SDIO_MASK 22'o17777700
 `endif
+`ifndef NANO9K_BOOT_ROM
+`define NANO9K_BOOT_ROM 0          // 1 - the boot ROM (wb_bootrom, the absolute loader) at 0173000, the CPU starts from it and loads an .lda tape from the paper tape reader (channel 1 of the link, cpu11_mux.py --lda FILE)
+`endif
+`ifndef NANO9K_READER_FIFO_AW
+`define NANO9K_READER_FIFO_AW 5    // BOOT_ROM: the reader reads ahead with a FIFO of 32 bytes (docs/bootrom.md)
+`endif
 `ifndef NANO9K_DEBUG
 `define NANO9K_DEBUG 0
 `endif
@@ -205,7 +211,9 @@ wb_soc #(
 `endif
    .PANEL_CPU_ID(`NANO9K_CPU_ID),
    .PANEL_BOARD_ID(4),
-   .READER(0),
+   .READER(`NANO9K_BOOT_ROM),
+   .READER_FIFO_AW(`NANO9K_READER_FIFO_AW),
+   .BOOT_ROM(`NANO9K_BOOT_ROM),
    .MEM_AW(`NANO9K_MEM_AW),
 `ifdef NANO9K_PSRAM
    .MEM_EXT(1),
@@ -252,7 +260,7 @@ wb_soc #(
    .sup_pwr(1'b0),
    .ext_una(`NANO9K_START),
    .ext_boot(2'b11),
-   .ext_bootrom(1'b0),                  // no boot ROM on this board yet (wb_soc BOOT_ROM = 0)
+   .ext_bootrom(`NANO9K_BOOT_ROM),      // 1: the CPU starts from the boot ROM (NANO9K_BOOT_ROM), 0: from the image of the RAM
    .ext_halt(1'b0),
    .ena_timer(1'b0),
    .ena_slow(1'b0),

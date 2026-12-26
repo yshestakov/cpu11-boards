@@ -277,12 +277,15 @@ CPUs were not compared at other SD clock dividers, and the MMU-on memory (vm3, f
 
 The microSD slot of the Nano 9K (pins in [board-nano9k.md](board-nano9k.md), "microSD slot": CLK 36, CMD 37, DAT3 38, DAT0 39, bank 2, 3.3 V; external 10 kOhm pull-ups on CMD, DAT3 and DAT0, a 0 Ohm series resistor on CLK; DAT1, DAT2 and the card detect are not wired) is
 **1-bit SD mode**, the same `wb_sdio` as on the DE0 (`NUMIO = 1`, `LGFIFO = 10`) at 17777400 on the `x_*` port of `wb_soc`. Macro `NANO9K_SDIO` of `nano9k_top.v` (ports `sd_clk sd_cmd sd_dat0 sd_dat3`), pins in `boards/nano9k/syn/nano9k_sd.cst`, fileset `sdio` of `nano9k.core`.
-Targets `<cpu>_psram_sd_22_5` (all seven CPUs, RAM in the PSRAM, 22.5 MHz).
+Targets `<cpu>_psram_sd_rom_22_5` (all seven CPUs, RAM in the PSRAM, boot ROM and `.lda` tapes, [below](#boot-rom-and-lda-tapes-on-the-nano-9k-2026-12-27)) and `lsi_psram_sd_rom_49_5`.
+
+**History:** the first runs of 2026-12-27 (the tables of this section up to the interrupt) were made with targets that carried each program as a RAM image in the PSRAM (`<cpu>_psram_sd_<MHz>`, `_sd_speed_`, `_sd_ls_`, `_sd_fspeed_`, `_sd_irq_`; `sdnano.s`, the `.mem` images, `image_sd*` of `wb_soc`). Those targets and files were **removed** when the boot ROM and the tapes
+(the same programs, `lib/soc/tst/sd*_nano.lda`) replaced them; the git history has them. Where the text below names such a target, the tape of the same program runs on `<cpu>_psram_sd_rom_<MHz>`.
 
 Differences from the DE0 and the QA7:
 
-- **No boot ROM and no tape reader** on the 9K: the program is a RAM image that `wb_psram` copies into the PSRAM after the reset (`lib/soc/tst/sdnano.s` = `sdtest.s` with the start words, `build_sd_nano.sh` makes `sdnano_vec.mem` for vm2 vm3 lsi f11 am4 and `sdnano_jmp.mem` for vm1 t11; flags `image_sdnano_vec` / `image_sdnano_jmp` of `wb_soc`).
-- **The SD clock** is the system clock / (4 x divider) (the PHY divider of the controller counts system clocks): at 22.5 MHz the divider 0xFC of the DE0 would give 22 kHz, so the image sets 023 octal (about 240 kHz, `PHYINIT` of `sdtest.s`; the other builds of `sdtest.s` keep 0374).
+- **The program is an `.lda` tape** loaded by the boot ROM (the first targets carried a RAM image that `wb_psram` copied into the PSRAM; see the history above): `build_sd_nano.sh` makes `sdtest_nano.lda`, `sdirq_nano.lda`, `sdrawspeed_nano.lda`, `sdls_nano.lda`, `sdspeed_nano.lda`.
+- **The SD clock** is the system clock / (4 x divider) (the PHY divider of the controller counts system clocks): at 22.5 MHz the divider 0xFC of the DE0 would give 22 kHz, so the tape sets 027 octal (about 240 kHz, `PHYINIT` of `sdtest.s`; the DE0 and QA7 builds of `sdtest.s` keep 0374).
 - **SDHC / SDXC**: the card of this board is a 64 GB microSDXC. `sdlib.s` sent ACMD41 without HCS (written for cards of 2 GB or less), which leaves a high capacity card busy for ever; it now sets HCS (bit 30) when CMD8 was answered by the card (the error bit of the CMD8 status is clear: the card answered; a card that does not answer, an SD 1.x card, is initialised as before). On the 9K card the OCR is `C0FF8000` (ready and CCS: high capacity). **The DE0 and QA7 programs and tapes were not rebuilt or re-run with this change** (the committed `.lda` files are the old ones).
 - **Gowin**: see "FuseSoC conventions" in `AGENTS.md` (one `.cst`, the `default_nettype` leak of the controller files).
 
@@ -305,7 +308,7 @@ the same block 0 (the MBR, `LAST 55AA`) and `OK`.
 
 (the logic element counts are the `LUT,ALU,ROM16` lines of the reports of the builds). These numbers are what the program printed, not a comparison of the CPUs.
 
-**Raw read speed** (`sdrawspeed.s` through `sdnano.s`, `SPEED = 1`, targets `<cpu>_psram_sd_speed_<MHz>`, `wb_timer` counters): the first 512 sectors (256 KB) read one by one with CMD17 into the RAM (the PSRAM) and thrown away, 1-bit SD mode, for each divider of the PHY register (the SD clock is
+**Raw read speed** (`sdrawspeed.s`, now the tape `sdrawspeed_nano.lda`; these first figures: image targets `<cpu>_psram_sd_speed_<MHz>`, removed; `wb_timer` counters): the first 512 sectors (256 KB) read one by one with CMD17 into the RAM (the PSRAM) and thrown away, 1-bit SD mode, for each divider of the PHY register (the SD clock is
 derived from the system clock by the divider; **dividers 1 and 2 take the same time**, so the fastest clock is that of the divider 2 (the formula was not checked on a scope: the times scale roughly with the divider and the system clock). One run each.
 
 | CPU, clock | divider | time for 256 KB | KB/s | ms per sector | bus cycles per sector |
@@ -354,14 +357,63 @@ The clock test of `sdls` (block 0 read again at the dividers 2 .. 8) passed all 
 
 Reading through the file system is 22 to 28 % slower than the raw sectors of the table above (498 and 736 KB/s at the divider 2): one lookup of the FAT per cluster of 8 sectors, and the clusters are not read with CMD18.
 Not done on the 9K: the transfer of the whole file to the host (`sdget.s` needs the line clock, which these targets do not have, and `ena_timer` is tied low), the FAT16 and FAT32 volumes, CMD18 reads. The first run of `lsi_psram_sd_fspeed_49_5` printed nothing twice before the third run worked (the known transient after a load).
-The programs are `sdls.s` and `sdspeed.s` through `sdnano.s` (`LS = 1`, `FSPEED = 1`, `NANO = 1`, built by `build_sd_nano.sh`); the file name `IMG_20~1JPG` is in `sdspeed.s` (`namef`).
+The programs are `sdls.s` and `sdspeed.s` (`NANO = 1`, tapes `sdls_nano.lda` and `sdspeed_nano.lda`, built by `build_sd_nano.sh`); the file name `IMG_20~1JPG` is in `sdspeed.s` (`namef`).
 
 ### The interrupt of the controller (2026-12-27)
 
 `wb_sdio` gives `irq_o`, a pulse of one clock (command done, a block received or sent, an error, the card is not busy any more). `wb_soc` with `XIRQ = 1` (the Nano 9K SD targets) latches it until the CPU takes the vector and feeds it to `wb_vic` as one more source: **vector 0200, priority BR5** (`X_VEC`, `X_PRIO`). `wb_vic` takes the lowest index among the pending requests whatever their priority, so the order in `wb_soc` follows the priority: debug (7), console receiver and transmitter (7), the peripheral (5) last; a masked request of a lower level cannot hide a console request. The peripheral has no CSR with an interrupt enable bit: the PSW of the CPU is the mask, the program clears the cause by reading the status of the command, and a request that nobody takes stays pending until the PSW priority drops. A reset (DCLO) clears it.
 
-The four CPUs with a single request line (vm1, vm2, lsi, am4) see the levels 7 and 5 of `wb_vic` as the same request (`irq_i[7] | irq_i[5]` in `cpu_adapt_*`, the PSW bit 7 masks it); vm3, f11 and t11 have the four levels (t11 not run).
+The four CPUs with a single request line (vm1, vm2, lsi, am4) see the levels 7 and 5 of `wb_vic` as the same request (`irq_i[7] | irq_i[5]` in `cpu_adapt_*`, the PSW bit 7 masks it); vm3, f11 and t11 have the four levels.
 
-**Test `sdirq.s`** (`<cpu>_psram_sd_irq_<MHz>`, `sdnano.s` with `IRQ = 1`, vector variant only): after the initialisation (polled, PSW 0340) it installs the handler at 0200 and runs three CMD17 reads: *MASK* at the PSW priority 7 (the counter of the handler must stay 0000, then at priority 0 the pending request is taken at once: 0001), *WAIT* (priority 0, the CPU sleeps in `WAIT` until the interrupt ends it) and *POLL* (the library routine `readsec` polls, the handler counts the interrupt as well). Result on the board, one run each, **`OK` on vm2 at 22.5 MHz, vm3 at 22.5 MHz and lsi at 49.5 MHz**: `MASK 0000 0001`, `WAIT 0001 0001`, `POLL 0001`. Not run: vm1, am4, f11, t11.
+**Test `sdirq.s`** (first run as the RAM image of the removed targets `<cpu>_psram_sd_irq_<MHz>`; now the tape `sdirq_nano.lda`): after the initialisation (polled, PSW 0340) it installs the handler at 0200 and runs three CMD17 reads: *MASK* at the PSW priority 7 (the counter of the handler must stay 0000, then at priority 0 the pending request is taken at once: 0001), *WAIT* (priority 0, the CPU sleeps in `WAIT` until the interrupt ends it) and *POLL* (the library routine `readsec` polls, the handler counts the interrupt as well). Result on the board, one run each, **`OK` on all seven CPUs** (vm1, vm2, vm3, am4, f11, t11 at 22.5 MHz, lsi at 49.5 MHz): `MASK 0000 0001`, `WAIT 0001 0001`, `POLL 0001`. The vm2 ran an earlier build (the SD source was not yet the last source of the VIC); the others ran the final RTL.
 
 Two things that cost time: (1) the PSW is changed with an `RTI` (`psw0`, `psw7` in `sdirq.s`) because the PSW is not addressable on every CPU (the effect of a direct write to 177776 on the vm2 was not isolated); (2) `sdvec` overwrites the vectors 4 .. 0374 with an RTI, including the start vector 024 of vm3, lsi, f11 and am4, and `wb_psram` copies the image only after the power-up, not at a warm reset: a warm reset then starts the CPU at the RTI and nothing is printed (the "first run after a load prints nothing" of the other runs may have the same cause, not checked). `sdirq.s` writes the start vector back after `sdvec`.
+
+### Boot ROM and `.lda` tapes on the Nano 9K (2026-12-27)
+
+The first SD targets of the 9K carried the program as a RAM image (`<cpu>_psram_sd_<MHz>`, `sdnano.s`; removed): every change of a program is a new bitstream (4 to 8 minutes), and a warm reset does not copy the image again (see the start vector of `sdirq.s` above). The targets **`<cpu>_psram_sd_rom_22_5`** (all seven CPUs) use what the QA7 and the DE0 have: the boot ROM (`wb_bootrom`, the absolute loader at 0173000, [bootrom.md](bootrom.md)) and the paper tape reader on channel 1 with the read-ahead FIFO of 32 bytes (`NANO9K_BOOT_ROM = 1`, `NANO9K_READER_FIFO_AW = 5`). The PSRAM starts empty (`IMG_WORDS 0`), the CPU starts from the ROM, the loader reads an `.lda` tape that the bridge serves, and the tape starts the program; every reset loads the tape again. The SD slot (`wb_sdio`, with its interrupt) and `wb_timer` are in these targets as before.
+
+```sh
+.venv/bin/python tools/cpu11_mux.py run /dev/ttyUSB1 --baud 921600 --channels 4 --link-dir /tmp/cpu11 --pidfile /tmp/cpu11.pid --lda lib/soc/tst/sdtest_nano.lda
+kill -USR1 $(cat /tmp/cpu11.pid)      # warm reset: the loader loads the tape again and starts it
+# another program: stop the bridge and start it again with another --lda FILE, then the warm reset; no new bitstream
+```
+
+The tapes are made by `lib/soc/tst/build_sd_nano.sh` (same sources as the DE0 tapes with `PHYINIT = 027` for the slow SD start-up clock and `NANO = 1`; start 01000): `sdtest_nano.lda` (2051 bytes), `sdirq_nano.lda` (2359), `sdrawspeed_nano.lda` (2222), `sdls_nano.lda` (4206), `sdspeed_nano.lda` (3509, needs the file `IMG_20~1JPG` of the card).
+
+**Results on the board (2026-12-27, 22.5 MHz, one run each):**
+
+| Check | Result |
+|---|---|
+| builds, all seven `<cpu>_psram_sd_rom_22_5` | 0 failed; Fmax above 22.5 MHz (vm1 39.3, vm2 31.4, vm3 27.0, lsi 33.4, am4 35.7, f11 37.3, t11 31.1 MHz) |
+| `sdtest_nano.lda` on all seven CPUs | `OK`: the card, block 0 with `55AA` at the end, **at the first try on every CPU** (the image targets sometimes printed nothing after a load) |
+| **all five tapes on all seven CPUs** (35 runs, one bitstream per CPU, only the tape changed) | **35 of 35 pass**: `sdtest` OK (block 0, `55AA`); `sdirq` OK (`MASK 0000 0001`, `WAIT 0001 0001`, `POLL 0001`); `sdls` OK (`PART 0000 0800 ...`, `IMG_20~1 JPG 2579818 630 cl ok`, `FILES 0001`, the clock test passes all dividers, `USE 0003`); `sdrawspeed` and `sdspeed` print the five or six dividers and `END` |
+| raw read speed, `sdrawspeed_nano.lda`, vm2 | divider 2: 11,831,237 clocks for 256 KB = 0.526 s = **499 KB/s**, the same as the image target (498 KB/s): the loader costs nothing at run time. Dividers 3, 4, 6, 8: `CLK` 0x00F667C5, 0x017A2809, 0x0281B909, 0x0389AF81 |
+| **lsi at 49.5 MHz**, `lsi_psram_sd_rom_49_5` (build: 0 failed, Fmax 35.9 MHz in the report, it runs above it as the earlier lsi 49.5 builds) | all five tapes pass; raw read, dividers 2 / 3 / 4 / 6 / 8: **736** / 591 / 424 / 271 / 199 KB/s; file read: **577** / 465 / 336 / 216 / 159 KB/s (the same figures as with the RAM images, 22 % below raw) |
+| BSRAM of the vm2 build | **46 %** (73 % with the 1024 .. 2048 word image in the bitstream): the blocks of the image ROM are free |
+
+
+**Read speed from the tapes, all seven CPUs, 22.5 MHz** (`sdrawspeed_nano.lda`: 256 KB of raw sectors; `sdspeed_nano.lda`: 256 KB of the file `IMG_20~1.JPG` through the FAT12 chain; KB/s of 1000 bytes, counted with `wb_timer`; one run each, the SD clock divider 2 is the fastest, 8 the slowest of the table):
+
+| CPU | raw, divider 2 | raw, 4 | raw, 8 | file, divider 2 | file, 4 | file, 8 | file / raw at 2 |
+|---|---|---|---|---|---|---|---|
+| vm1 | 359 | 201 | 92 | 281 | 159 | 74 | 78 % |
+| vm2 | 499 | 238 | 99 | 389 | 188 | 79 | 78 % |
+| vm3 | 455 | 228 | 98 | 356 | 180 | 78 | 78 % |
+| lsi | 385 | 208 | 94 | 300 | 165 | 75 | 78 % |
+| am4 | 411 | 216 | 95 | 322 | 171 | 76 | 78 % |
+| f11 | 371 | 204 | 93 | 290 | 162 | 74 | 78 % |
+| t11 | 305 | 183 | 88 | 238 | 144 | 70 | 78 % |
+
+The vm2 and lsi figures are the same as with the RAM images (498 / 385 raw, 389 / 300 file), so the loader costs nothing at run time. The CPUs differ (t11 305, vm2 499 KB/s raw at the divider 2), most likely because the CPU copies every sector out of the FIFO (two 16-bit reads and two stores per 32-bit word) and the speed of that loop depends on the CPU; this was not analysed. At the divider 8 the card is the limit and all are within 88 to 99 KB/s. The divider 1 gives the same time as 2 (the clock is derived from the system clock; see above).
+
+Not measured: the time from the reset to the first output (the 10,647 byte tape of the QA7 took 0.65 s with the read-ahead FIFO, [bootrom.md](bootrom.md); these tapes are 2 to 4 KB), repeated resets (10 loads in a row as `board_boot_test.py` does on the QA7).
+
+**To improve next:**
+1. Repeat the reset 10 times per CPU and check that every load works (the t11 restart problem of [bootloader.md](bootloader.md) is a candidate).
+2. Make the boot ROM the normal way for the other PSRAM targets of the 9K as well (the 31.5 .. 49.5 MHz targets, the benchmarks, the link tests): their images (`image_<cpu>`, PI) can be tapes too (`mem2lda.py`). The RAM image variants of the SD programs are removed already.
+3. A script like `tools/board_boot_test.py` for the 9K that loads the bitstream, starts the bridge with a tape and checks the console (the run scripts used here are scratch files).
+4. With a reader and the loader the 9K can hold bigger programs than the 1024 .. 2048 words of an image, and `sdget` (whole file to the host, `sd_fetch.py`) can use the link instead of the line clock (`ena_timer` is tied low on the 9K); the JPEG transfer with a checksum is still open.
+5. CMD18 multi-block reads, FAT16 and FAT32 (the card has both volumes), the SD clock formula on a scope.
+6. A test with the console interrupts enabled at the same time as the SD interrupt (the priority order of `wb_vic`, [above](#the-interrupt-of-the-controller-2026-12-27)).
+7. About 54 % of the BSRAM blocks are free in the vm2 build now: room for the text console of [vt220-plan.md](vt220-plan.md).

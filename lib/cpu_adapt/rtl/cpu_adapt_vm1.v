@@ -80,7 +80,7 @@ vm1_wb #(
    .vm_dclo(dclo_i),
    .vm_aclo(aclo_i),
    .vm_irq(irq),
-   .vm_virq(irq_i[7]),
+   .vm_virq(irq_i[7] | irq_i[5]),   // one request line: the levels 7 and 5 of wb_vic (the SD card is BR5) are the same request
 
    .wbm_gnt_i(bus_gnt_i),
    .wbm_ios_o(ios),

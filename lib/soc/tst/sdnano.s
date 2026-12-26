@@ -12,6 +12,9 @@
         .endif
         . = 024
         .word   start, 0340
+        .ifdef  IRQ
+        .include "sdirq.s"
+        .else
         .ifdef  SPEED
         .include "sdrawspeed.s"
         .else
@@ -22,6 +25,7 @@
         .include "sdspeed.s"
         .else
         .include "sdtest.s"
+        .endif
         .endif
         .endif
         .endif

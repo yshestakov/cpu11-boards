@@ -140,7 +140,11 @@ PSRAM_SOC = [
     ('vm2_psram_sd_ls_22_5', 'vm2', 'image_sdls_vec', 15, 2048, 'the root directory of the first partition of the SD card (sdls)', 22.5),
     ('vm2_psram_sd_fspeed_22_5', 'vm2', 'image_sdfspeed_vec', 15, 2048, 'the read speed of a file of the SD card (sdspeed, wb_timer)', 22.5),
     ('lsi_psram_sd_ls_49_5', 'lsi', 'image_sdls_vec', 15, 2048, 'the root directory of the first partition of the SD card (sdls)', 49.5),
-    ('lsi_psram_sd_fspeed_49_5', 'lsi', 'image_sdfspeed_vec', 15, 2048, 'the read speed of a file of the SD card (sdspeed, wb_timer)', 49.5),]
+    ('lsi_psram_sd_fspeed_49_5', 'lsi', 'image_sdfspeed_vec', 15, 2048, 'the read speed of a file of the SD card (sdspeed, wb_timer)', 49.5),
+    # the interrupt of the SD controller (vector 0200, BR5): sdirq
+    ('vm2_psram_sd_irq_22_5', 'vm2', 'image_sdirq_vec', 15, 1280, 'the interrupt of the SD controller, vector 0200 BR5 (sdirq)', 22.5),
+    ('vm3_psram_sd_irq_22_5', 'vm3', 'image_sdirq_vec', 15, 1280, 'the interrupt of the SD controller, vector 0200 BR5 (sdirq)', 22.5),
+    ('lsi_psram_sd_irq_49_5', 'lsi', 'image_sdirq_vec', 15, 1280, 'the interrupt of the SD controller, vector 0200 BR5 (sdirq)', 49.5),]
 
 def name(f):
     return ('%g' % f).replace('.', '_')

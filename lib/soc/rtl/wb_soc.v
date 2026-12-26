@@ -77,6 +77,9 @@ module wb_soc #(
    parameter XSLV         = 0,           // 1 - one more slave at XSLV_BASE/XSLV_MASK on the x_* port (a peripheral of the board, e.g. the SD card), 0 - none
    parameter [21:0] XSLV_BASE = 22'o17777400,   //   (byte address, default: 64 bytes at 17777400)
    parameter [21:0] XSLV_MASK = 22'o17777700,
+   parameter XIRQ         = 0,           // 1 - interrupt request x_irq_i of the board peripheral (a pulse of one clock is enough, it is latched until the CPU takes the vector)
+   parameter X_PRIO       = 3'o5,        //   XIRQ: priority (BR5)
+   parameter [11:0] X_VEC = 12'o200,     //   XIRQ: vector
    parameter TIMER        = 0,           // 1 - the counters wb_timer (clock cycles, bus cycles) at TIMER_BASE, 16 bytes
    parameter [21:0] TIMER_BASE = 22'o17777500,
    parameter PANEL_STAT_TYPE    = 0,     // PANEL: type of the statistics record (wb_panel STAT_TYPE; 1 - the counters of wb_ddr3), 0 - none
@@ -159,6 +162,7 @@ module wb_soc #(
    output         x_we_o,
    output   [1:0] x_sel_o,
    input          x_ack_i,
+   input          x_irq_i,
 
    // MEM_EXT = 1: the Wishbone master port of the RAM window (MEM_AW), in the clock of the SoC; zero and unused otherwise
    output  [21:0] mem_adr_o,
@@ -690,32 +694,60 @@ wb_gpio #(.ADDR_W(ADDR_W), .SNOOP(CPU_REGS == 1), .SEL_BIT(CPU_REGS ? 0 : GPIO_S
    .gpio0_o(reg0), .gpio1_o(reg1)
 );
 
+// Interrupt sources of the VIC (the lowest index wins, see below): the debug interrupt (DEBUG = 1, priority 7), the console receiver and transmitter, the board
+// peripheral (XIRQ = 1, X_PRIO / X_VEC; its request is latched until the CPU takes the vector)
+localparam NDBG = (DEBUG != 0) ? 1 : 0;
+localparam NX   = (XIRQ != 0) ? 1 : 0;
+localparam NI   = 2 + NDBG + NX;
+wire [NI*16-1:0]  vic_ivec;
+wire [NI-1:0]     vic_ireq, vic_iack;
+reg               x_pend;
+wire              x_iack;
+
+// the request is latched until the CPU takes the vector (the peripheral gives a pulse); a request that is pending at the start does no harm:
+// vm2 and f11 read their start address from the VIC with the unaddressed tag, vm3, lsi, am4 from the memory
+always @(posedge wb_clk or posedge vm_dclo)
+   if (vm_dclo)             x_pend <= 1'b0;
+   else if (x_iack)         x_pend <= 1'b0;
+   else if (NX != 0 && x_irq_i) x_pend <= 1'b1;
+
+// index of the sources in the VIC: wb_vic takes the LOWEST index among the pending requests whatever their priority, so the order follows the priority:
+// debug (7) 0, console receiver and transmitter (7), the board peripheral (X_PRIO, 5) last: a request that the PSW masks must not hide a console request of a higher level
+localparam IRX = NDBG;
+localparam IX  = NDBG + 2;
+assign vic_ivec[IRX*16 +: 32] = {{1'b0, UART_PRIO, TX_VEC}, {1'b0, UART_PRIO, RX_VEC}};
+assign vic_ireq[IRX +: 2]     = {tx_irq, rx_irq};
+assign rx_ack                 = vic_iack[IRX];
+assign tx_ack                 = vic_iack[IRX+1];
 generate
-if (DEBUG == 0)
-begin : g_vic
-   wb_vic #(.N(2)) vic
-   (
-      .wb_clk_i(wb_clk), .wb_rst_i(vm_dclo), .wb_irq_o(vm_virq), .wb_dat_o(vm_ivec), .wb_stb_i(vm_istb), .wb_ack_o(vm_iack),
-      .wb_una_i(vm_una), .rsel(start_w),
-      .ivec({{1'b0, UART_PRIO, TX_VEC}, {1'b0, UART_PRIO, RX_VEC}}),
-      .ireq({tx_irq, rx_irq}),
-      .iack({tx_ack, rx_ack})
-   );
-   assign dbg_iack = 1'b0;
+if (NX)
+begin : g_xirq
+   assign vic_ivec[IX*16 +: 16] = {1'b0, X_PRIO[2:0], X_VEC};
+   assign vic_ireq[IX]          = x_pend;
+   assign x_iack                = vic_iack[IX];
 end
 else
-begin : g_vic_dbg
-   // the debug interrupt is source 0 of the VIC (the winner among equal requests), priority 7
-   wb_vic #(.N(3)) vic
-   (
-      .wb_clk_i(wb_clk), .wb_rst_i(vm_dclo), .wb_irq_o(vm_virq), .wb_dat_o(vm_ivec), .wb_stb_i(vm_istb), .wb_ack_o(vm_iack),
-      .wb_una_i(vm_una), .rsel(start_w),
-      .ivec({{1'b0, UART_PRIO, TX_VEC}, {1'b0, UART_PRIO, RX_VEC}, {1'b0, 3'o7, DBG_VEC}}),
-      .ireq({tx_irq, rx_irq, dbg_irq}),
-      .iack({tx_ack, rx_ack, dbg_iack})
-   );
+begin : g_noxirq
+   assign x_iack = 1'b0;
+end
+if (NDBG)
+begin : g_dbgirq
+   assign vic_ivec[15:0] = {1'b0, 3'o7, DBG_VEC};
+   assign vic_ireq[0]    = dbg_irq;
+   assign dbg_iack       = vic_iack[0];
+end
+else
+begin : g_nodbgirq
+   assign dbg_iack = 1'b0;
 end
 endgenerate
+
+wb_vic #(.N(NI)) vic
+(
+   .wb_clk_i(wb_clk), .wb_rst_i(vm_dclo), .wb_irq_o(vm_virq), .wb_dat_o(vm_ivec), .wb_stb_i(vm_istb), .wb_ack_o(vm_iack),
+   .wb_una_i(vm_una), .rsel(start_w),
+   .ivec(vic_ivec), .ireq(vic_ireq), .iack(vic_iack)
+);
 
 //______________________________________________________________________________
 //

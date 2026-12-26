@@ -281,7 +281,7 @@ Targets `<cpu>_psram_sd_22_5` (all seven CPUs, RAM in the PSRAM, 22.5 MHz).
 
 Differences from the DE0 and the QA7:
 
-- **No boot ROM and no tape reader** on the 9K: the program is a RAM image that `wb_psram` copies into the PSRAM after the reset (`lib/soc/tst/sdnano.s` = `sdtest.s` with the start words, `build_sd_nano.sh` makes `sdnano_vec.mem` for vm2 vm3 lsi f11 am4 and `sdnano_jmp.mem` for vm1 t11; flags `image_sdnano_vec` / `image_sdnano_jmp` of `wb_soc`).
+- **The first Nano 9K targets have no boot ROM and no tape reader** (the targets with a boot ROM and `.lda` tapes are [below](#boot-rom-and-lda-tapes-on-the-nano-9k-2026-12-27), they are the better way): the program is a RAM image that `wb_psram` copies into the PSRAM after the reset (`lib/soc/tst/sdnano.s` = `sdtest.s` with the start words, `build_sd_nano.sh` makes `sdnano_vec.mem` for vm2 vm3 lsi f11 am4 and `sdnano_jmp.mem` for vm1 t11; flags `image_sdnano_vec` / `image_sdnano_jmp` of `wb_soc`).
 - **The SD clock** is the system clock / (4 x divider) (the PHY divider of the controller counts system clocks): at 22.5 MHz the divider 0xFC of the DE0 would give 22 kHz, so the image sets 023 octal (about 240 kHz, `PHYINIT` of `sdtest.s`; the other builds of `sdtest.s` keep 0374).
 - **SDHC / SDXC**: the card of this board is a 64 GB microSDXC. `sdlib.s` sent ACMD41 without HCS (written for cards of 2 GB or less), which leaves a high capacity card busy for ever; it now sets HCS (bit 30) when CMD8 was answered by the card (the error bit of the CMD8 status is clear: the card answered; a card that does not answer, an SD 1.x card, is initialised as before). On the 9K card the OCR is `C0FF8000` (ready and CCS: high capacity). **The DE0 and QA7 programs and tapes were not rebuilt or re-run with this change** (the committed `.lda` files are the old ones).
 - **Gowin**: see "FuseSoC conventions" in `AGENTS.md` (one `.cst`, the `default_nettype` leak of the controller files).
@@ -365,3 +365,36 @@ The four CPUs with a single request line (vm1, vm2, lsi, am4) see the levels 7 a
 **Test `sdirq.s`** (`<cpu>_psram_sd_irq_<MHz>`, `sdnano.s` with `IRQ = 1`, `sdirq_vec.mem` for vm2, vm3, lsi, am4, f11 and `sdirq_jmp.mem` for vm1, t11): after the initialisation (polled, PSW 0340) it installs the handler at 0200 and runs three CMD17 reads: *MASK* at the PSW priority 7 (the counter of the handler must stay 0000, then at priority 0 the pending request is taken at once: 0001), *WAIT* (priority 0, the CPU sleeps in `WAIT` until the interrupt ends it) and *POLL* (the library routine `readsec` polls, the handler counts the interrupt as well). Result on the board, one run each, **`OK` on all seven CPUs** (vm1, vm2, vm3, am4, f11, t11 at 22.5 MHz, lsi at 49.5 MHz): `MASK 0000 0001`, `WAIT 0001 0001`, `POLL 0001`. The vm2 ran an earlier build (the SD source was not yet the last source of the VIC); the others ran the final RTL.
 
 Two things that cost time: (1) the PSW is changed with an `RTI` (`psw0`, `psw7` in `sdirq.s`) because the PSW is not addressable on every CPU (the effect of a direct write to 177776 on the vm2 was not isolated); (2) `sdvec` overwrites the vectors 4 .. 0374 with an RTI, including the start vector 024 of vm3, lsi, f11 and am4, and `wb_psram` copies the image only after the power-up, not at a warm reset: a warm reset then starts the CPU at the RTI and nothing is printed (the "first run after a load prints nothing" of the other runs may have the same cause, not checked). `sdirq.s` writes the start vector back after `sdvec`.
+
+### Boot ROM and `.lda` tapes on the Nano 9K (2026-12-27)
+
+The first SD targets of the 9K carry the program as a RAM image (`<cpu>_psram_sd_<MHz>`, `sdnano.s`): every change of a program is a new bitstream (4 to 8 minutes), and a warm reset does not copy the image again (see the start vector of `sdirq.s` above). The targets **`<cpu>_psram_sd_rom_22_5`** (all seven CPUs) use what the QA7 and the DE0 have: the boot ROM (`wb_bootrom`, the absolute loader at 0173000, [bootrom.md](bootrom.md)) and the paper tape reader on channel 1 with the read-ahead FIFO of 32 bytes (`NANO9K_BOOT_ROM = 1`, `NANO9K_READER_FIFO_AW = 5`). The PSRAM starts empty (`IMG_WORDS 0`), the CPU starts from the ROM, the loader reads an `.lda` tape that the bridge serves, and the tape starts the program; every reset loads the tape again. The SD slot (`wb_sdio`, with its interrupt) and `wb_timer` are in these targets as before.
+
+```sh
+.venv/bin/python tools/cpu11_mux.py run /dev/ttyUSB1 --baud 921600 --channels 4 --link-dir /tmp/cpu11 --pidfile /tmp/cpu11.pid --lda lib/soc/tst/sdtest_nano.lda
+kill -USR1 $(cat /tmp/cpu11.pid)      # warm reset: the loader loads the tape again and starts it
+# another program: stop the bridge and start it again with another --lda FILE, then the warm reset; no new bitstream
+```
+
+The tapes are made by `lib/soc/tst/build_sd_nano.sh` (same sources as the DE0 tapes with `PHYINIT = 027` for the slow SD start-up clock and `NANO = 1`; start 01000): `sdtest_nano.lda` (2051 bytes), `sdirq_nano.lda` (2359), `sdrawspeed_nano.lda` (2222), `sdls_nano.lda` (4206), `sdspeed_nano.lda` (3509, needs the file `IMG_20~1JPG` of the card).
+
+**Results on the board (2026-12-27, 22.5 MHz, one run each):**
+
+| Check | Result |
+|---|---|
+| builds, all seven `<cpu>_psram_sd_rom_22_5` | 0 failed; Fmax above 22.5 MHz (vm1 39.3, vm2 31.4, vm3 27.0, lsi 33.4, am4 35.7, f11 37.3, t11 31.1 MHz) |
+| `sdtest_nano.lda` on all seven CPUs | `OK`: the card, block 0 with `55AA` at the end, **at the first try on every CPU** (the image targets sometimes printed nothing after a load) |
+| four programs on **one** vm2 bitstream, only the bridge restarted with another tape | `sdtest` OK, `sdirq` OK (`MASK 0000 0001`, `WAIT 0001 0001`, `POLL 0001`), `sdls` OK (the partition, `IMG_20~1 JPG 2579818 630 cl ok`), `sdrawspeed` |
+| raw read speed, `sdrawspeed_nano.lda`, vm2 | divider 2: 11,831,237 clocks for 256 KB = 0.526 s = **499 KB/s**, the same as the image target (498 KB/s): the loader costs nothing at run time. Dividers 3, 4, 6, 8: `CLK` 0x00F667C5, 0x017A2809, 0x0281B909, 0x0389AF81 |
+| BSRAM of the vm2 build | **46 %** (73 % with the 1024 .. 2048 word image in the bitstream): the blocks of the image ROM are free |
+
+Not measured: the time from the reset to the first output (the 10,647 byte tape of the QA7 took 0.65 s with the read-ahead FIFO, [bootrom.md](bootrom.md); these tapes are 2 to 4 KB), repeated resets (10 loads in a row as `board_boot_test.py` does on the QA7), the tapes on other CPUs than the `sdtest` one (`sdirq`, `sdls`, `sdrawspeed` ran on the vm2 only), `sdspeed_nano.lda` (built, not run), 49.5 MHz with a boot ROM target.
+
+**To improve next:**
+1. Run the other tapes (`sdirq`, `sdls`, `sdrawspeed`, `sdspeed`) on all seven CPUs, and repeat the reset 10 times per CPU (the t11 restart problem of [bootloader.md](bootloader.md) is a candidate).
+2. Make the boot ROM the normal way for the PSRAM targets of the 9K (also for the 31.5 .. 49.5 MHz targets, the benchmarks) and retire the `vec` / `jmp` RAM image variants and `sdnano.s`, which exist only because of the image copy; one tape per program then serves all seven CPUs.
+3. A script like `tools/board_boot_test.py` for the 9K that loads the bitstream, starts the bridge with a tape and checks the console (the run scripts used here are scratch files).
+4. With a reader and the loader the 9K can hold bigger programs than the 1024 .. 2048 words of an image, and `sdget` (whole file to the host, `sd_fetch.py`) can use the link instead of the line clock (`ena_timer` is tied low on the 9K); the JPEG transfer with a checksum is still open.
+5. CMD18 multi-block reads, FAT16 and FAT32 (the card has both volumes), the SD clock formula on a scope.
+6. A test with the console interrupts enabled at the same time as the SD interrupt (the priority order of `wb_vic`, [above](#the-interrupt-of-the-controller-2026-12-27)).
+7. About 54 % of the BSRAM blocks are free in the vm2 build now: room for the text console of [vt220-plan.md](vt220-plan.md).

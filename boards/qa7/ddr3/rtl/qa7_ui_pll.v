@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // qa7_ui_pll - the clock of the SoC from ui_clk of the MIG: ui_clk (100 MHz) / DIV * 8 / 8: DIV = 16 gives 50 MHz, DIV = 8 gives 100 MHz, both phases
 //

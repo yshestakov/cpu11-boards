@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 `timescale 1ns/1ps
 // wb_timer: atomic read, clear on write, the bus cycle counter, KHZ
 module wb_timer_tb;

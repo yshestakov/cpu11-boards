@@ -1,3 +1,4 @@
+/ SPDX-License-Identifier: MIT
 / sdls - the root directory of the FAT12 file system on the SD card of the DE0 (wb_sdio, docs/sdcard.md); loaded from a tape by the boot ROM, start address 01000. Read-only.
 /
 / 1. the clock: block 0 is read at the default clock (divider 0xFC) as the reference, then again at the dividers of the table `speeds` (the SD clock falls with n, docs/sdcard.md); a divider passes if the 512 bytes are the same. The program prints "CK <n> <number of different words>" for each and keeps the fastest

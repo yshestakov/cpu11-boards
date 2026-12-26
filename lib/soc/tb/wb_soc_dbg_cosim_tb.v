@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // wb_soc with the debug module on the vm2, driven from outside (tools/dbg_cosim.py): lines on stdin "<cycles> <nbytes> <b0> <b1> ..." (hex bytes)
 // feed the module's receiver, then the simulation runs <cycles> clocks; the bytes the module sends are printed as "TX <hex>", the step ends

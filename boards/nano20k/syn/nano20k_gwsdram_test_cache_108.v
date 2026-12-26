@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Macros of the target gwsdram_test_cache_108: as gwsdram_test_cache_54 at 108 MHz (27 MHz * 4 / 1, VCO 864 MHz), link divisor 117 (923076 baud); the phase of the chip clock is swept
 // by the board test (docs/mem_ctrl.md)
 `define NANO20K_SDRC_GW 1

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // wb_sdio - the SD card (1-bit or 4-bit SD mode) on the 16-bit Wishbone bus of wb_soc: the ZipCPU SDIO host controller (yshestakov:ip:sdio, sdio_top)
 //           behind a bridge from 16-bit words to its 32-bit registers

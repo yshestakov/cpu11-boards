@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // Test bench of the PDP-11 bootstrap loader on wb_soc (MUX = 1, READER = 1).
 //

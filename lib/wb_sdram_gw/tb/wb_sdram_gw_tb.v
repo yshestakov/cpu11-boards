@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // Test bench of wb_sdram_gw against the behavioural model of the Gowin SDRAM controller (lib/gowin_sdrc/tb/gowin_sdrc_model.v; the IP itself is encrypted).
 // The SoC runs on the clock of the controller.

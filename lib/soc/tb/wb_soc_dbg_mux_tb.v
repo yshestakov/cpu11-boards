@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // Test bench of wb_soc with MUX = 1 and DEBUG = 1: the debug module on channel 4 of the serial link, driven like the host does it
 // (bytes of the frames, ESC doubled in the data). The vm2 runs lib/soc/tst/dbg_vm2.mem:

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //______________________________________________________________________________
 //
 // Top module for the Sipeed Tang Nano 20K (Gowin GW2AR-18C) with the generic wb_soc of the cpu11-boards library.

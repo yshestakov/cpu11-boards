@@ -180,6 +180,7 @@ def main():
     files, regions = generate()
     changed = []
     for path, text in sorted(files.items()):
+        text = '// SPDX-License-Identifier: MIT\n' + text if path.endswith('.v') else text
         old = open(HERE + path).read() if os.path.exists(HERE + path) else None
         if old != text:
             changed.append(path)

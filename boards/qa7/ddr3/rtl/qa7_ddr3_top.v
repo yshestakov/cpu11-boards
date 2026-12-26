@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // qa7_ddr3_top - bring-up of the DDR3 of the QMTech QA7 without a CPU
 //

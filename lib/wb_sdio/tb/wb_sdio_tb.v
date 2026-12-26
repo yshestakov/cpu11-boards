@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // wb_sdio_tb - the 16-bit bridge against the SD card model of ZipCPU/sdspi (mdl_sdio, flag sdio_models of yshestakov:ip:sdio)
 //

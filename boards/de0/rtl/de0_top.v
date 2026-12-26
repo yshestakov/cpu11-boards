@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //______________________________________________________________________________
 //
 // Top module for the Terasic DE0 board (Cyclone III EP3C16) with the generic wb_soc of the cpu11-boards library

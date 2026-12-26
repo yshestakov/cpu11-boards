@@ -1,3 +1,4 @@
+/ SPDX-License-Identifier: MIT
 / sdscan - looks for more volumes on the SD card (docs/board-qa7.md); read-only. The program steps through the card in strides of STRIDE sectors (2048 = 1 MB) up to the end of the card (the first read that fails) and for each step
 / - reads the sector and tells whether it is all zero; a line "LBA <hi> <lo> DATA" or "ZERO" is printed only when the state changes (the first sector counts as the zero before it),
 / - reads the next sector and looks for the system ID "DECRT11A" of an RT-11 home block at 0760; "LBA <hi> <lo> HOME <volume id> <system id>" says that a volume starts one block before it.

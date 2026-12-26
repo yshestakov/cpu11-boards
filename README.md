@@ -43,3 +43,12 @@ Cores are named `yshestakov:wb:<component>`; check one with
 
 Build outputs go to `build/` (ignored). Do not run vendor builds in parallel. See `AGENTS.md`
 for the design rules.
+
+## License
+
+MIT, see `LICENSE`. Every `*.v` and `*.s` file that is part of this project starts with `SPDX-License-Identifier: MIT` (`//` in Verilog, `/` in the PDP-11 assembler sources). The files that are **not** covered by it keep their own notice and have no SPDX line:
+
+- `lib/wb_rst/rtl/wb_rst.v`, `lib/wb_uart/rtl/wb_uart.v`, `lib/wb_vic/rtl/wb_vic.v`, `lib/wb_mem/rtl/wb_mem.v`: ports of files of [cpu11](https://github.com/yshestakov/cpu11) (Copyright 2014-2019 by 1801BM1@gmail.com), which is under CC-BY 3.0 (`deps/cpu11/license.md`);
+- `boards/de0/rtl/de0_pll.v`, `boards/de0/rtl/de0_pll_sdram.v` (Altera/Quartus megafunction output), `boards/qa7/rtl/xpll.v` (Xilinx clocking wizard output), `lib/gowin_sdrc/rtl/sdrc_defines.v` (written by the Gowin IP generator).
+
+`deps/` (the cpu11 checkout, the ZipCPU SDIO sources) is not part of this repository and has its own licenses.

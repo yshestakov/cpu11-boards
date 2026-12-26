@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 `timescale 1ns/1ps
 // wb_hostmem against a behavioural Wishbone RAM (64K words, acknowledge after 3 clocks, one fault injectable)
 module wb_hostmem_tb;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // cpu_adapt_lsi - adapts the LSI-11 Wishbone master (lsi_wb) to the internal bus of the library:
 // 22-bit flat byte address, 16-bit data, vector interrupts of wb_vic. The port list is common to

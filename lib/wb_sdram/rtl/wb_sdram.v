@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // wb_sdram - Wishbone slave (16-bit data, byte address) in front of the OpenCores "WISHBONE Advanced Memory Controller" (mc_top, yshestakov:ip:mem_ctrl)
 // with one SDRAM chip on it, for the RAM window of the PDP-11 SoC (wb_soc, MEM_EXT = 1).

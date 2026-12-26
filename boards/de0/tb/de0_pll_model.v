@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // Behavioural stand-in for the PLLs of de0_pll.v (altpll megafunctions that Icarus Verilog cannot simulate), for the
 // simulation of de0_top.v only: a free running clock of the right frequency, its inverse as the 180 degrees phase

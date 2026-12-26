@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //______________________________________________________________________________
 //
 // Clocks of the SDRAM designs of the Tang Nano 20K (Gowin GW2AR-18C): one rPLL, 27 MHz in,

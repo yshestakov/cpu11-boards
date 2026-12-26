@@ -1,3 +1,4 @@
+/ SPDX-License-Identifier: MIT
 / absldr - the absolute loader for .lda tapes, for the boot ROM (wb_bootrom, 0173000).
 /
 / Reads the tape from the PC11 reader (PRS 177550, PRB 177552) and loads the blocks of the DEC absolute format:

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // Test bench of wb_psram: the whole chain (cache, psram_hb, psram_io_gw with models of the Gowin DDR primitives) against hyperram_x8, a model written from the
 // datasheet of the W955D8MBYA. The SoC runs on the clock of the controller (31.5 MHz), clk_p is clk shifted by a quarter of a period.

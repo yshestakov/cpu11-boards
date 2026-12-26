@@ -1,3 +1,4 @@
+/ SPDX-License-Identifier: MIT
 / sdlib.s - the routines of the SD card programs sdtest.s and sdls.s (include it after the code of the program; docs/sdcard.md)
 /
 / The registers of wb_sdio are 32 bits wide, every one takes two words: the low half at +0, the high half at +2 (a write of the high half does the write, a read of the low half

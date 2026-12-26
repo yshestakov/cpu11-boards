@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Macros of the target vm3_gwsdram_mmu_108: the vm3 with the RAM in the embedded SDRAM behind the Gowin SDRAM controller IP and the cache of wb_sdram_gw (docs/mem_ctrl.md),
 // the controller at 108 MHz, the SoC at 54 MHz, link divisor 58. RAM window 2**20 words, 16384 words of the image are copied into the SDRAM: the 22-bit MMU memory test over 64 KB .. 2 MB, the controller at 108 MHz.
 `define NANO20K_SDRAM 1

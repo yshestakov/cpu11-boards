@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Macros of the target psram_test_40_5_n_p0100_a1_o8: 27 MHz * 3 / 2 = 40.5 MHz, VCO 648 MHz, CK of the PSRAM PSDA "0100" (x 22.5 degrees) after the clock, link divisor 43
 `define NANO9K_SYS_CLOCK 40500000
 `define NANO9K_LINK_BAUD 941860

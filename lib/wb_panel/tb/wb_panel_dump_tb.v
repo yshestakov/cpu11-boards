@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // Scripted run of wb_panel that writes the bytes on both directions to files, for tools/test_panel_proto.py
 // (the Python decoder and encoder are checked against the real RTL):

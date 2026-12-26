@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //______________________________________________________________________________
 //
 // nano20k_sdram - bring-up of the SDRAM in the package of the GW2AR-18 without a CPU

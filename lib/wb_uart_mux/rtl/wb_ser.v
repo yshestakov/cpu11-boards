@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // Serial 8N1 receiver and transmitter, BIT_CLKS clocks per bit
 //

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Macros of the target t11_psram_22_5: the t11 at 22.5 MHz (27 MHz * 5 / 6, VCO 1080 MHz) with the RAM in the embedded PSRAM behind wb_psram (lib/wb_psram), CK 90 degrees after the clock,
 // link divisor 24. RAM window 2**15 words, 8192 words of the image are copied into the PSRAM: the test program.
 `define NANO9K_PSRAM 1

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //______________________________________________________________________________
 //
 // Top module for the QMTECH Artix-7 DDR3 core board with the daughter board (QA7)

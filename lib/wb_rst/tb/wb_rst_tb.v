@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // Lock-step comparison of wb_rst against the original wbc_rst (cpu11 wbc_lib)
 // with scaled-down parameters. Any output mismatch (X included) fails the test.

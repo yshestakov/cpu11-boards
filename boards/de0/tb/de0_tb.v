@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // Test bench of the DE0 top (de0_top.v) with the stand-in PLL: the pins of the board as a user sees them.
 // The host side of the multiplexed link is modelled here (serial transmitter/receiver of wb_uart_mux, escape decoder).

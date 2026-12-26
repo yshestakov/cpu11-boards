@@ -1,3 +1,4 @@
+/ SPDX-License-Identifier: MIT
 # Variant of boot_test.s that ends in WAIT instead of BR . (for the t11, see docs/bootloader.md).
 # Assembled by build_boot_test.py for the address where the bootstrap loader puts it
 # (the immediate operands make the size independent of the address).

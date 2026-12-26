@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // Test bench of wb_bootrom: every word of the image reads back, writes change nothing, the acknowledge comes on the first clock after the strobe,
 // nothing happens without a strobe.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // Test bench of wb_pc11r: registers, one request token per read, answers, the bootstrap
 // loader's access pattern (INC @PRS, TSTB @PRS, read PRB) and reset.

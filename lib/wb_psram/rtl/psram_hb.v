@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // psram_hb - HyperBus transaction engine for one x8 HyperRAM / pSRAM die (Winbond W955D8MBYA, 32 Mbit: the die behind each chip select of the
 // embedded PSRAM of the Gowin GW1NR-9). Written from the datasheet (W955D8MBYA rev A01-001: sections 7 "Read/Write Transactions", 9 "Register

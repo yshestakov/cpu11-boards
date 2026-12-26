@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // wb_bootrom - the boot ROM of the SoC: a small read-only Wishbone slave with the absolute loader (sw/absldr.s)
 //

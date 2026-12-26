@@ -1,3 +1,4 @@
+/ SPDX-License-Identifier: MIT
 / memsoak - a soak test of the RAM behind the SDRAM / DDR3 cache for all seven CPUs, loaded from a tape (docs/mem_ctrl.md): 48 KB (020000 .. 0157776) are much
 / more than the 8 KB cache, so every pass is full of line fills and write-backs. A pass writes the word at an address as address + seed, verifies it forward, then backward,
 / and the seed changes after every pass (+0123457). It prints one character per pass on the console: P - all words right, E - at least one bad word. No banner, no input.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // Test bench of wb_soc with MUX = 1: the console of the PDP-11 over the multiplexed serial
 // link. The host side is modelled here (serial receiver/transmitter of wb_uart_mux and the

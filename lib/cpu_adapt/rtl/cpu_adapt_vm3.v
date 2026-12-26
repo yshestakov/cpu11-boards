@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // cpu_adapt_vm3 - adapts the 1801BM3 Wishbone master (vm3_wb) to the internal bus of the library:
 // 22-bit flat byte address, 16-bit data, vector interrupts of wb_vic. The port list is common to

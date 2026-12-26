@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Macros of the target t11_gwsdram_108: the t11 with the RAM in the embedded SDRAM behind the Gowin SDRAM controller IP and the cache of wb_sdram_gw (docs/mem_ctrl.md),
 // the controller at 108 MHz, the SoC at 54 MHz, link divisor 58. RAM window 2**15 words, 8192 words of the image are copied into the SDRAM: the test program, the controller at 108 MHz.
 `define NANO20K_SDRAM 1

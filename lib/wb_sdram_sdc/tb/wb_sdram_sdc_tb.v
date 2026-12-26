@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // Test bench of wb_sdram_sdc with the controller sdram_ctrl and the Micron model of the 4M x 16 SDRAM of the DE0 (mt48lc4m16a2).
 // The SoC runs on the clock of the controller.

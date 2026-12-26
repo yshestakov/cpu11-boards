@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // wb_gpio - two 16-bit output registers (the display registers of wbc_<cpu>)
 //

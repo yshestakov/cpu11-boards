@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Macros of the target vm2_mux_22_5: 27 MHz * 5 / 6 = 22.5 MHz, VCO 1080 MHz, link divisor 24 (937500 baud, +1.73 % from 921600)
 `define NANO9K_SYS_CLOCK 22500000
 `define NANO9K_LINK_BAUD 937500

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Macros of the target lsi_psram_45: the lsi at 45 MHz (27 MHz * 5 / 3, VCO 720 MHz) with the RAM in the embedded PSRAM behind wb_psram (lib/wb_psram), CK 90 degrees after the clock,
 // link divisor 48. RAM window 2**15 words, 8192 words of the image are copied into the PSRAM: the test program (PI).
 `define NANO9K_PSRAM 1

@@ -1,3 +1,4 @@
+/ SPDX-License-Identifier: MIT
 / sdmulti - multi-block read (CMD18, CMD12) of the SD card against single-block reads (CMD17), read-only (docs/board-qa7.md; QA7 target vm2_ddr3_sd4 for the 4-bit part). Console output:
 / 1. "CHK DIFF <the different words of each of the first NCHK sectors> <sum> (32) <sum> (5+3) <sum>": the sectors read one by one (CMD17) and by one readmulti of NCHK sectors, by readmulti of 3 sectors from 5 and of 1 sector from 7, compared word by word (0000: the same);
 / 2. "W1 SPD <divider> CLK <hi> <lo> BUS <hi> <lo> M <chunk>": NSEC sectors read with readmulti in chunks of CHUNK sectors, one data line, at each divider of the table `speeds` (CLK, BUS: the wb_timer counters);

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // wb_pc11r - PC11 high-speed paper tape reader, byte stream side
 //

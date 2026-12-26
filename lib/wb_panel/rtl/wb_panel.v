@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // wb_panel - virtual GPIO panel on a byte stream (one channel of wb_uart_mux)
 //

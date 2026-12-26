@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // Lock-step comparison of wb_uart against the original wbc_uart (cpu11 wbc_lib).
 // The transmitter is looped back to the receiver, bytes are sent through the

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // wb_sdram_gw - Wishbone slave (16-bit data, byte address) with a write-back cache in front of the Gowin SDRAM controller IP for the embedded
 // SDRAM of the GW2AR-18 (SDRAM_controller_top_SIP, "Gowin SDRAM Controller", IPUG279; the IP is not in the repository: see lib/gowin_sdrc),

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // wb_intercon - one Wishbone master, N slaves, address decoder and data mux
 //

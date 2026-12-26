@@ -104,6 +104,78 @@ filesets:
     files:
       - syn/nano9k_psram_test_40_5_n_p0110_a1_o8.v: {file_type: verilogSource}
 
+  defs_psram_test_45:
+    files:
+      - syn/nano9k_psram_test_45.v: {file_type: verilogSource}
+
+  defs_psram_test_49_5:
+    files:
+      - syn/nano9k_psram_test_49_5.v: {file_type: verilogSource}
+
+  defs_psram_test_45_n_p0100_a0_o7:
+    files:
+      - syn/nano9k_psram_test_45_n_p0100_a0_o7.v: {file_type: verilogSource}
+
+  defs_psram_test_45_n_p0100_a1_o7:
+    files:
+      - syn/nano9k_psram_test_45_n_p0100_a1_o7.v: {file_type: verilogSource}
+
+  defs_psram_test_45_n_p0110_a0_o7:
+    files:
+      - syn/nano9k_psram_test_45_n_p0110_a0_o7.v: {file_type: verilogSource}
+
+  defs_psram_test_45_n_p0110_a1_o7:
+    files:
+      - syn/nano9k_psram_test_45_n_p0110_a1_o7.v: {file_type: verilogSource}
+
+  defs_psram_test_45_n_p1000_a0_o7:
+    files:
+      - syn/nano9k_psram_test_45_n_p1000_a0_o7.v: {file_type: verilogSource}
+
+  defs_psram_test_45_n_p1000_a1_o7:
+    files:
+      - syn/nano9k_psram_test_45_n_p1000_a1_o7.v: {file_type: verilogSource}
+
+  defs_psram_test_45_n_p1010_a0_o7:
+    files:
+      - syn/nano9k_psram_test_45_n_p1010_a0_o7.v: {file_type: verilogSource}
+
+  defs_psram_test_45_n_p1010_a1_o7:
+    files:
+      - syn/nano9k_psram_test_45_n_p1010_a1_o7.v: {file_type: verilogSource}
+
+  defs_psram_test_49_5_n_p0100_a0_o7:
+    files:
+      - syn/nano9k_psram_test_49_5_n_p0100_a0_o7.v: {file_type: verilogSource}
+
+  defs_psram_test_49_5_n_p0100_a1_o7:
+    files:
+      - syn/nano9k_psram_test_49_5_n_p0100_a1_o7.v: {file_type: verilogSource}
+
+  defs_psram_test_49_5_n_p0110_a0_o7:
+    files:
+      - syn/nano9k_psram_test_49_5_n_p0110_a0_o7.v: {file_type: verilogSource}
+
+  defs_psram_test_49_5_n_p0110_a1_o7:
+    files:
+      - syn/nano9k_psram_test_49_5_n_p0110_a1_o7.v: {file_type: verilogSource}
+
+  defs_psram_test_49_5_n_p1000_a0_o7:
+    files:
+      - syn/nano9k_psram_test_49_5_n_p1000_a0_o7.v: {file_type: verilogSource}
+
+  defs_psram_test_49_5_n_p1000_a1_o7:
+    files:
+      - syn/nano9k_psram_test_49_5_n_p1000_a1_o7.v: {file_type: verilogSource}
+
+  defs_psram_test_49_5_n_p1010_a0_o7:
+    files:
+      - syn/nano9k_psram_test_49_5_n_p1010_a0_o7.v: {file_type: verilogSource}
+
+  defs_psram_test_49_5_n_p1010_a1_o7:
+    files:
+      - syn/nano9k_psram_test_49_5_n_p1010_a1_o7.v: {file_type: verilogSource}
+
   # psram filesets end
 
   # the CPU with the RAM in the PSRAM (macro NANO9K_PSRAM): wb_psram and the pin wrapper
@@ -315,6 +387,14 @@ filesets:
     files:
       - syn/nano9k_lsi_psram_40_5.v: {file_type: verilogSource}
 
+  defs_lsi_psram_45:
+    files:
+      - syn/nano9k_lsi_psram_45.v: {file_type: verilogSource}
+
+  defs_lsi_psram_49_5:
+    files:
+      - syn/nano9k_lsi_psram_49_5.v: {file_type: verilogSource}
+
   defs_am4_psram_36:
     files:
       - syn/nano9k_am4_psram_36.v: {file_type: verilogSource}
@@ -323,6 +403,14 @@ filesets:
     files:
       - syn/nano9k_am4_psram_40_5.v: {file_type: verilogSource}
 
+  defs_am4_psram_45:
+    files:
+      - syn/nano9k_am4_psram_45.v: {file_type: verilogSource}
+
+  defs_am4_psram_49_5:
+    files:
+      - syn/nano9k_am4_psram_49_5.v: {file_type: verilogSource}
+
   defs_f11_psram_36:
     files:
       - syn/nano9k_f11_psram_36.v: {file_type: verilogSource}
@@ -330,6 +418,14 @@ filesets:
   defs_f11_psram_40_5:
     files:
       - syn/nano9k_f11_psram_40_5.v: {file_type: verilogSource}
+
+  defs_f11_psram_45:
+    files:
+      - syn/nano9k_f11_psram_45.v: {file_type: verilogSource}
+
+  defs_f11_psram_49_5:
+    files:
+      - syn/nano9k_f11_psram_49_5.v: {file_type: verilogSource}
 
   defs_vm1_psram_mem_31_5:
     files:
@@ -498,6 +594,114 @@ targets:
     <<: *default
     description: PSRAM bring-up at 40.5 MHz ("0110"), host memory test over the USB UART (tools/ddr3_test.py --id PS --clock 40.5 --mem-bytes 0x400000)
     filesets: [defs_psram_test_40_5_n_p0110_a1_o8, rtl_psram, constraints]
+    toplevel: nano9k_psram
+
+  psram_test_45:
+    <<: *default
+    description: PSRAM bring-up at 45 MHz ("0110"), host memory test over the USB UART (tools/ddr3_test.py --id PS --clock 45 --mem-bytes 0x400000)
+    filesets: [defs_psram_test_45, rtl_psram, constraints]
+    toplevel: nano9k_psram
+
+  psram_test_49_5:
+    <<: *default
+    description: PSRAM bring-up at 49.5 MHz ("0110"), host memory test over the USB UART (tools/ddr3_test.py --id PS --clock 49.5 --mem-bytes 0x400000)
+    filesets: [defs_psram_test_49_5, rtl_psram, constraints]
+    toplevel: nano9k_psram
+
+  psram_test_45_n_p0100_a0_o7:
+    <<: *default
+    description: PSRAM bring-up at 45 MHz ("0100"), host memory test over the USB UART (tools/ddr3_test.py --id PS --clock 45 --mem-bytes 0x400000)
+    filesets: [defs_psram_test_45_n_p0100_a0_o7, rtl_psram, constraints]
+    toplevel: nano9k_psram
+
+  psram_test_45_n_p0100_a1_o7:
+    <<: *default
+    description: PSRAM bring-up at 45 MHz ("0100"), host memory test over the USB UART (tools/ddr3_test.py --id PS --clock 45 --mem-bytes 0x400000)
+    filesets: [defs_psram_test_45_n_p0100_a1_o7, rtl_psram, constraints]
+    toplevel: nano9k_psram
+
+  psram_test_45_n_p0110_a0_o7:
+    <<: *default
+    description: PSRAM bring-up at 45 MHz ("0110"), host memory test over the USB UART (tools/ddr3_test.py --id PS --clock 45 --mem-bytes 0x400000)
+    filesets: [defs_psram_test_45_n_p0110_a0_o7, rtl_psram, constraints]
+    toplevel: nano9k_psram
+
+  psram_test_45_n_p0110_a1_o7:
+    <<: *default
+    description: PSRAM bring-up at 45 MHz ("0110"), host memory test over the USB UART (tools/ddr3_test.py --id PS --clock 45 --mem-bytes 0x400000)
+    filesets: [defs_psram_test_45_n_p0110_a1_o7, rtl_psram, constraints]
+    toplevel: nano9k_psram
+
+  psram_test_45_n_p1000_a0_o7:
+    <<: *default
+    description: PSRAM bring-up at 45 MHz ("1000"), host memory test over the USB UART (tools/ddr3_test.py --id PS --clock 45 --mem-bytes 0x400000)
+    filesets: [defs_psram_test_45_n_p1000_a0_o7, rtl_psram, constraints]
+    toplevel: nano9k_psram
+
+  psram_test_45_n_p1000_a1_o7:
+    <<: *default
+    description: PSRAM bring-up at 45 MHz ("1000"), host memory test over the USB UART (tools/ddr3_test.py --id PS --clock 45 --mem-bytes 0x400000)
+    filesets: [defs_psram_test_45_n_p1000_a1_o7, rtl_psram, constraints]
+    toplevel: nano9k_psram
+
+  psram_test_45_n_p1010_a0_o7:
+    <<: *default
+    description: PSRAM bring-up at 45 MHz ("1010"), host memory test over the USB UART (tools/ddr3_test.py --id PS --clock 45 --mem-bytes 0x400000)
+    filesets: [defs_psram_test_45_n_p1010_a0_o7, rtl_psram, constraints]
+    toplevel: nano9k_psram
+
+  psram_test_45_n_p1010_a1_o7:
+    <<: *default
+    description: PSRAM bring-up at 45 MHz ("1010"), host memory test over the USB UART (tools/ddr3_test.py --id PS --clock 45 --mem-bytes 0x400000)
+    filesets: [defs_psram_test_45_n_p1010_a1_o7, rtl_psram, constraints]
+    toplevel: nano9k_psram
+
+  psram_test_49_5_n_p0100_a0_o7:
+    <<: *default
+    description: PSRAM bring-up at 49.5 MHz ("0100"), host memory test over the USB UART (tools/ddr3_test.py --id PS --clock 49.5 --mem-bytes 0x400000)
+    filesets: [defs_psram_test_49_5_n_p0100_a0_o7, rtl_psram, constraints]
+    toplevel: nano9k_psram
+
+  psram_test_49_5_n_p0100_a1_o7:
+    <<: *default
+    description: PSRAM bring-up at 49.5 MHz ("0100"), host memory test over the USB UART (tools/ddr3_test.py --id PS --clock 49.5 --mem-bytes 0x400000)
+    filesets: [defs_psram_test_49_5_n_p0100_a1_o7, rtl_psram, constraints]
+    toplevel: nano9k_psram
+
+  psram_test_49_5_n_p0110_a0_o7:
+    <<: *default
+    description: PSRAM bring-up at 49.5 MHz ("0110"), host memory test over the USB UART (tools/ddr3_test.py --id PS --clock 49.5 --mem-bytes 0x400000)
+    filesets: [defs_psram_test_49_5_n_p0110_a0_o7, rtl_psram, constraints]
+    toplevel: nano9k_psram
+
+  psram_test_49_5_n_p0110_a1_o7:
+    <<: *default
+    description: PSRAM bring-up at 49.5 MHz ("0110"), host memory test over the USB UART (tools/ddr3_test.py --id PS --clock 49.5 --mem-bytes 0x400000)
+    filesets: [defs_psram_test_49_5_n_p0110_a1_o7, rtl_psram, constraints]
+    toplevel: nano9k_psram
+
+  psram_test_49_5_n_p1000_a0_o7:
+    <<: *default
+    description: PSRAM bring-up at 49.5 MHz ("1000"), host memory test over the USB UART (tools/ddr3_test.py --id PS --clock 49.5 --mem-bytes 0x400000)
+    filesets: [defs_psram_test_49_5_n_p1000_a0_o7, rtl_psram, constraints]
+    toplevel: nano9k_psram
+
+  psram_test_49_5_n_p1000_a1_o7:
+    <<: *default
+    description: PSRAM bring-up at 49.5 MHz ("1000"), host memory test over the USB UART (tools/ddr3_test.py --id PS --clock 49.5 --mem-bytes 0x400000)
+    filesets: [defs_psram_test_49_5_n_p1000_a1_o7, rtl_psram, constraints]
+    toplevel: nano9k_psram
+
+  psram_test_49_5_n_p1010_a0_o7:
+    <<: *default
+    description: PSRAM bring-up at 49.5 MHz ("1010"), host memory test over the USB UART (tools/ddr3_test.py --id PS --clock 49.5 --mem-bytes 0x400000)
+    filesets: [defs_psram_test_49_5_n_p1010_a0_o7, rtl_psram, constraints]
+    toplevel: nano9k_psram
+
+  psram_test_49_5_n_p1010_a1_o7:
+    <<: *default
+    description: PSRAM bring-up at 49.5 MHz ("1010"), host memory test over the USB UART (tools/ddr3_test.py --id PS --clock 49.5 --mem-bytes 0x400000)
+    filesets: [defs_psram_test_49_5_n_p1010_a1_o7, rtl_psram, constraints]
     toplevel: nano9k_psram
 
   # psram targets end
@@ -810,6 +1014,18 @@ targets:
     filesets: [defs_lsi_psram_40_5, rtl, psram_soc, constraints]
     flags: {cpu_lsi: true, image_lsi: true}
 
+  lsi_psram_45:
+    <<: *default
+    description: LSI SoC at 45 MHz with the RAM in the embedded PSRAM, the test program (PI)
+    filesets: [defs_lsi_psram_45, rtl, psram_soc, constraints]
+    flags: {cpu_lsi: true, image_lsi: true}
+
+  lsi_psram_49_5:
+    <<: *default
+    description: LSI SoC at 49.5 MHz with the RAM in the embedded PSRAM, the test program (PI)
+    filesets: [defs_lsi_psram_49_5, rtl, psram_soc, constraints]
+    flags: {cpu_lsi: true, image_lsi: true}
+
   am4_psram_36:
     <<: *default
     description: AM4 SoC at 36 MHz with the RAM in the embedded PSRAM, the test program (PI)
@@ -822,6 +1038,18 @@ targets:
     filesets: [defs_am4_psram_40_5, rtl, psram_soc, constraints]
     flags: {cpu_am4: true, image_am4: true}
 
+  am4_psram_45:
+    <<: *default
+    description: AM4 SoC at 45 MHz with the RAM in the embedded PSRAM, the test program (PI)
+    filesets: [defs_am4_psram_45, rtl, psram_soc, constraints]
+    flags: {cpu_am4: true, image_am4: true}
+
+  am4_psram_49_5:
+    <<: *default
+    description: AM4 SoC at 49.5 MHz with the RAM in the embedded PSRAM, the test program (PI)
+    filesets: [defs_am4_psram_49_5, rtl, psram_soc, constraints]
+    flags: {cpu_am4: true, image_am4: true}
+
   f11_psram_36:
     <<: *default
     description: F11 SoC at 36 MHz with the RAM in the embedded PSRAM, the test program (PI), a 2 MB RAM window
@@ -832,6 +1060,18 @@ targets:
     <<: *default
     description: F11 SoC at 40.5 MHz with the RAM in the embedded PSRAM, the test program (PI), a 2 MB RAM window
     filesets: [defs_f11_psram_40_5, rtl, psram_soc, constraints]
+    flags: {cpu_f11: true, image_f11: true}
+
+  f11_psram_45:
+    <<: *default
+    description: F11 SoC at 45 MHz with the RAM in the embedded PSRAM, the test program (PI), a 2 MB RAM window
+    filesets: [defs_f11_psram_45, rtl, psram_soc, constraints]
+    flags: {cpu_f11: true, image_f11: true}
+
+  f11_psram_49_5:
+    <<: *default
+    description: F11 SoC at 49.5 MHz with the RAM in the embedded PSRAM, the test program (PI), a 2 MB RAM window
+    filesets: [defs_f11_psram_49_5, rtl, psram_soc, constraints]
     flags: {cpu_f11: true, image_f11: true}
 
   vm1_psram_mem_31_5:

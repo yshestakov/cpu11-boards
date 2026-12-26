@@ -39,7 +39,7 @@ Facts found with a probe design on the board (not kept in the repository) (31.5 
 - an `ODDR` and an `IDDR` on one pin must have the same clock (`CK0012 ... different control net`), so DQ, RWDS and CS# are driven and sampled on `clk` and only CK uses `clk_ps`;
   the sampling point relative to CK is therefore set by the phase of `clk_ps`: 90 and 135 degrees read and write correctly, 180 reads (pairs shifted by a clock), 45, 0 and 270 degrees failed (the 270 degree case, `1100`, was not understood further). 90 is used;
 - the samples come late: the byte that the FPGA itself drives on DQ is seen on the `IDDR` five clocks after the register that holds it. The first byte of a read word is `q1` (falling edge) of a clock,
-  the second `q0` of the next one, the word is complete 7 clocks after the position of its beat (`RD_OFF = 7`; a register read answers one clock earlier); **these values (`PAIR` 1, `RD_OFF` 7, CK 90 degrees) were measured at 22.5 .. 36 MHz and are not constants: at 40.5 MHz the pairing is the other one, see below**;
+  the second `q0` of the next one, the word is complete 7 clocks after the position of its beat (`RD_OFF = 7`; a register read answers one clock earlier); **these values (`PAIR` 1, `RD_OFF` 7, CK 90 degrees) were measured at 22.5 .. 36 MHz and are not constants: from 40.5 MHz up (to 49.5 MHz, the highest tried) the pairing is the other one, see below**;
 - the read of ID0 gives `h005F`, CR0 reads back `h8FEF`, writes and reads of 8-word bursts agree.
 
 The testbench (`--target=sim`, Icarus; `fusesoc` needs `make`, otherwise run `iverilog -g2005 tb/gowin_io_models.v tb/hyperram_x8.v rtl/psram_io_gw.v rtl/psram_hb.v rtl/wb_psram.v tb/wb_psram_tb.v` in `lib/wb_psram`)
@@ -254,7 +254,7 @@ Sweep of the real controller at 40.5 MHz, `psram_test_40_5_n_p<PSDA>_a<PAIR>_o<R
 With `PAIR 0`, `RD_OFF 7` the phases 112.5 (`0101`), 135 (`0110`) and 157.5 degrees (`0111`) pass (0 errors in 65536 words), 90 degrees has 10 % errors and 180 degrees (`1000`) fails: the window is about three steps wide and 135 degrees is its middle.
 So the settings for 40.5 MHz are **`PAIR 0`, `RD_OFF 7`, `PSDA "0110"`** (`PSRAM_HIGH` in `gen_targets.py`; the 22.5 .. 36 MHz targets keep `PAIR 1`, 90 degrees). `psram_test_40_5` (with the ID0 gate) calibrates, its suite is **ALL OK** (spot checks, 1M words
 sequential 9.3 / 9.5 MB/s, strides, top of the memory, 0 errors), **`vm1_psram_40_5` passes the link test 9/9**; `vm1_psram_31_5` and `vm1_psram_36`, rebuilt with the new macros, still pass it (no regression).
-The 36 MHz limit given above was only the limit of what was tried; the clock above 40.5 MHz was not tried (the Fmax of the vm1 builds is 40..43.5 MHz). Other CPUs at 40.5 MHz were not run (their Fmax is 25..37 MHz).
+The 36 MHz limit given above was only the limit of what was tried; for the clocks above 40.5 MHz see the section on 45 and 49.5 MHz below (tried with the lsi, am4 and f11, not with the vm1, whose Fmax is 40..43.5 MHz). Other CPUs at 40.5 MHz were not run (their Fmax is 25..37 MHz).
 
 ### lsi, am4 and f11 at 36 and 40.5 MHz
 
@@ -267,4 +267,26 @@ Targets `<cpu>_psram_36` and `_40_5` (PI program, the 2 MB window of the f11 as 
 | `f11_psram_36` / `_40_5` | 37.2 / 38.5 MHz | 36 / 40.5 MHz | 9/9, 9/9 |
 
 All three run **above the Fmax of their timing report** at 40.5 MHz (lsi 37.0, am4 32.7, f11 38.5), as the vm2, vm3 and t11 do at 31.5 MHz: the report is not a margin. The limit of these CPUs on the 9K was **not found**, the highest clock tried is 40.5 MHz; the PSRAM
-capture was swept only at 40.5 MHz, so a higher clock needs a new sweep (`PSRAM_HIGH` in `gen_targets.py`). The benchmark and the memory test were not repeated at these clocks.
+capture was swept at 40.5 MHz (above it see the next section). The benchmark and the memory test were not repeated at these clocks.
+
+### 45 and 49.5 MHz: the same capture, lsi, am4 and f11 run
+
+Sweep of the read capture with the real controller (`psram_test_<MHz>_n_p<PSDA>_a<PAIR>_o7`, `RD_OFF 7`, ID0 gate off, `test 0 65536`; PSDA 0100/0110/1000/1010 x PAIR 0/1):
+
+| CK phase (PSDA) | PAIR | 45 MHz | 49.5 MHz |
+|---|---|---|---|
+| 90 degrees (`0100`) | 0 | 0 errors | 0 errors |
+| 135 degrees (`0110`) | 0 | 0 errors | 0 errors |
+| 180 (`1000`), 225 degrees (`1010`) | 0 | 65535 errors (reads `ffff`) | 65535 errors |
+| any of the four | 1 | 65536 errors | 65536 errors |
+
+So `PAIR 0` stays right up to 49.5 MHz and the window is at least two steps wide (90 and 135 degrees pass, the 112.5 degree step between them was not run); **135 degrees (`0110`) was taken as at 40.5 MHz**, `PSRAM_HIGH` now covers 40.5, 45 and 49.5 MHz. `RD_OFF` 6 and 8 were not tried (7 works). The gated `psram_test_45` and `psram_test_49_5` calibrate and their suite is **ALL OK**
+(2 MB sequential 10.3 / 10.6 MB/s at 45 MHz and 11.3 / 11.6 MB/s at 49.5 MHz write / read, strides, top of the memory, 0 errors).
+
+| target | Fmax in the report | clock | link test |
+|---|---|---|---|
+| `lsi_psram_45` / `_49_5` | 39.0 / 37.4 MHz | 45 / 49.5 MHz | 9/9, 9/9 |
+| `am4_psram_45` / `_49_5` | 35.1 / 31.8 MHz | 45 / 49.5 MHz | 9/9, 9/9 |
+| `f11_psram_45` / `_49_5` | 39.3 / 30.4 MHz | 45 / 49.5 MHz | 9/9, 9/9 |
+
+Each ran once. All six run well above the Fmax of their reports (up to 1.6 times for the f11 and am4 at 49.5 MHz), so the limit of these CPUs on the 9K was again **not found**; 49.5 MHz is the highest clock with a ratio of the PLL tried here (54 MHz is the next in `RATIO`). The benchmark and the memory test were not run at these clocks.

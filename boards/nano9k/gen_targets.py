@@ -49,9 +49,15 @@ for _psda in ('0100', '0110'):
     for _pair in (0, 1):
         for _off in (6, 7, 8):
             PSRAM_TESTS.append((40.5, '"%s"' % _psda, '_n_p%s_a%d_o%d' % (_psda, _pair, _off), {'PS_PAIR': _pair, 'PS_RDOFF': _off, 'PS_NOGATE': 1}))
+PSRAM_TESTS += [(45, '"0110"', '', {'PS_PAIR': 0}), (49.5, '"0110"', '', {'PS_PAIR': 0})]
+# 45 and 49.5 MHz: the sweep of the read capture (PAIR 0/1 x PSDA, RD_OFF 7), the ID0 gate off
+for _f in (45, 49.5):
+    for _psda in ('0100', '0110', '1000', '1010'):
+        for _pair in (0, 1):
+            PSRAM_TESTS.append((_f, '"%s"' % _psda, '_n_p%s_a%d_o7' % (_psda, _pair), {'PS_PAIR': _pair, 'PS_NOGATE': 1}))
 PSDA = '"0100"'
 # per clock: (PSDA, extra macros) where the 31.5 MHz capture does not work (psram_test sweep, docs/psram.md)
-PSRAM_HIGH = {40.5: ('"0110"', {'PS_PAIR': 0})}
+PSRAM_HIGH = {f: ('"0110"', {'PS_PAIR': 0}) for f in (40.5, 45, 49.5)}
 
 # the CPUs with the RAM in the PSRAM (wb_psram, define NANO9K_PSRAM): (target, cpu, image flag, MEM_AW, IMG_WORDS, description, MHz)
 PSRAM_SOC = [
@@ -106,10 +112,16 @@ PSRAM_SOC = [
     ('t11_psram_dbg_31_5', 't11', 'image_dbg_demo_t11', 15, 8192, 'the debug module wb_dbg on channel 4 and its demo program (fit check)', 31.5),
     ('lsi_psram_36', 'lsi', 'image_lsi', 15, 8192, 'the test program (PI)', 36),
     ('lsi_psram_40_5', 'lsi', 'image_lsi', 15, 8192, 'the test program (PI)', 40.5),
+    ('lsi_psram_45', 'lsi', 'image_lsi', 15, 8192, 'the test program (PI)', 45),
+    ('lsi_psram_49_5', 'lsi', 'image_lsi', 15, 8192, 'the test program (PI)', 49.5),
     ('am4_psram_36', 'am4', 'image_am4', 15, 8192, 'the test program (PI)', 36),
     ('am4_psram_40_5', 'am4', 'image_am4', 15, 8192, 'the test program (PI)', 40.5),
+    ('am4_psram_45', 'am4', 'image_am4', 15, 8192, 'the test program (PI)', 45),
+    ('am4_psram_49_5', 'am4', 'image_am4', 15, 8192, 'the test program (PI)', 49.5),
     ('f11_psram_36', 'f11', 'image_f11', 20, 8192, 'the test program (PI), a 2 MB RAM window', 36),
     ('f11_psram_40_5', 'f11', 'image_f11', 20, 8192, 'the test program (PI), a 2 MB RAM window', 40.5),
+    ('f11_psram_45', 'f11', 'image_f11', 20, 8192, 'the test program (PI), a 2 MB RAM window', 45),
+    ('f11_psram_49_5', 'f11', 'image_f11', 20, 8192, 'the test program (PI), a 2 MB RAM window', 49.5),
     ('vm1_psram_mem_31_5', 'vm1', 'image_vm1_memtest', 15, 8192, 'the memory test (a pattern over 8 KB .. 56 KB)', 31.5),
 ]
 

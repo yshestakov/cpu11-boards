@@ -72,3 +72,57 @@ over the UART) is how the pins, the polarity of the buttons and the PLL settings
 - the other CPUs (vm1 vm3 lsi t11 f11 am4): copy their entries from `boards/nano20k/gen_targets.py`; vm3 and f11 with the 32 KB RAM, the MMU RAMs and `wb_dbg` compete for 26 BSRAM
 - `wb_dbg` targets, the buttons S1 / S2 and the LEDs on the board
 - the PSRAM: other CPUs, the vm2 at 31.5 MHz misses timing in the report but runs; the failing paths are all inside the vm2 (`cpu_0`: reset, `mc_drdy`, `br_iocmd`, `wb_iak`), none in `wb_psram`; the PSRAM logic only makes the placement worse (Fmax 23..24 MHz against 28..33 MHz of the plain vm2). Speed of the PI program from the PSRAM against the BSRAM: not compared
+
+## microSD slot
+
+The board provides a MicroSD slot to extend MicroSD or TF card.
+TF (microSD) card pins are located on Bank 2 (VCCO = 3.3V), so you should
+set `IO_TYPE=LVCMOS33` in your .cst constraints file.
+
+Below table shows the hardware pinout of MicroSD slot (all pins have `IOSTANDARD LVCMOS33`):
+
+| Pin | sdio signal | SPI      | Notes         |
+|-----|-------------|----------|---------------|
+|     | SD_DAT2     |          | not connected |
+| 38  | SD_DAT3     | CS       | |
+| 37  | SD_CMD      | MOSI     | |
+| 36  | SD_CLK      | CLK      | | 
+| 39  | SD_DAT0     | MISO     | |
+|     | SD_DAT1     | | not connected |
+|     | SD_CD       | | not connected |
+
+An example of `*.cst` file for TF card slot wired for SPI mode:
+
+```
+IO_LOC  "tf_sclk" 36;
+IO_PORT "tf_sclk" IO_TYPE=LVCMOS33 PULL_MODE=UP DRIVE=8;
+
+IO_LOC  "tf_mosi" 37;
+IO_PORT "tf_mosi" IO_TYPE=LVCMOS33 PULL_MODE=UP DRIVE=8;
+
+IO_LOC  "tf_cs"   38;
+IO_PORT "tf_cs"   IO_TYPE=LVCMOS33 PULL_MODE=UP DRIVE=8;
+
+IO_LOC  "tf_miso" 39;
+IO_PORT "tf_miso" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+```
+
+_External Pull-Ups._ The board includes external 10kΩ pull-up resistors to 3.3V
+on CS (pin 38), MOSI (pin 37), and MISO (pin 39), while SCLK (pin 36) has a 0Ω
+series resistor. Setting `PULL_MODE=UP` in the .cst file is safe and matches the
+idle high state of SPI/SD lines.
+
+
+In this experiment, we are usinng 64GB Class 10 Micro SDXC card provided by MediaRange.
+The MediaRange 64GB microSDXC Class 10 (model MR955) is rated for sequential
+read speeds up to 60 MB/s and sequential write speeds up to 15 MB/s.
+Workload Fit: Well suited for general storage, Full HD (1080p) recording, and sequential block transfers, but not rated for 4K video or heavy random I/O (no A1/A2 app-performance rating)
+
+The Micro SDXC card meets following key specifications:
+* Speed Class: Class 10 (C10) — 10 MB/s minimum sustained write speed;
+  frequently paired with UHS Speed Class 1 (U1) and Video Speed Class V10 (same 10 MB/s baseline)
+* Bus Interface & Peak Transfer: Commonly UHS-I (up to 104 MB/s theoretical bus max; real-world retail sequential reads are often around 45–100 MB/s depending on the model)
+* Capacities: Typically 64 GB, 128 GB, 256 GB, and 512 GB (SDXC tier; some product lines span both SDHC and SDXC)
+* File System: exFAT by default (supports files larger than 4 GB; requires an SDXC-compatible host).
+* Voltage: Nominal 2.7 V–3.6 V (3.3 V standard signaling; UHS-I modes can negotiate lower signaling voltage on supported hosts)
+

@@ -1,0 +1,11 @@
+// The microSD slot of the Tang Nano 9K for the ports sd_* of nano9k_top.v (macro NANO9K_SDIO): bank 2, 3.3 V (docs/board-nano9k.md, "microSD slot").
+// SD_DAT1, SD_DAT2 and the card detect are not wired: 1-bit SD mode only. The pins are the SPI pins of the example (CLK 36, MOSI = CMD 37, CS = DAT3 38, MISO = DAT0 39).
+// The board has external 10 kOhm pull-ups to 3.3 V on CMD (37), DAT3 (38) and DAT0 (39), and a 0 Ohm series resistor on CLK (36): PULL_MODE=UP is safe and matches the idle level.
+IO_LOC  "sd_clk"  36;
+IO_PORT "sd_clk"  IO_TYPE=LVCMOS33 PULL_MODE=UP DRIVE=8;
+IO_LOC  "sd_cmd"  37;
+IO_PORT "sd_cmd"  IO_TYPE=LVCMOS33 PULL_MODE=UP DRIVE=8;
+IO_LOC  "sd_dat3" 38;
+IO_PORT "sd_dat3" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_LOC  "sd_dat0" 39;
+IO_PORT "sd_dat0" IO_TYPE=LVCMOS33 PULL_MODE=UP DRIVE=8;

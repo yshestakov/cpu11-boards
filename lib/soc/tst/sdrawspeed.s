@@ -12,7 +12,10 @@ start:  mov     $01000, sp
         jsr     pc, sdvec
         mov     $banner, r0
         jsr     pc, puts
-        mov     $0374, r0
+        .ifndef PHYINIT
+        PHYINIT = 0374
+        .endif
+        mov     $PHYINIT, r0
         jsr     pc, setphy
         jsr     pc, sdinit
         mov     $khzmsg, r0
@@ -87,7 +90,11 @@ endmsg: .byte   015, 012
         .asciz  "END"
         .byte   015, 012, 0
         .even
+        .ifdef  NANO
+speeds: .word   1, 2, 3, 4, 6, 010, 0           / the divider counts system clocks of 22.5 .. 49.5 MHz: SD clock = clock / (4 x divider)
+        .else
 speeds: .word   2, 3, 4, 6, 010, 014, 020, 0
+        .endif
 spp:    .word   0
 tstart: .word   0, 0
 bstart: .word   0, 0

@@ -7,13 +7,16 @@
         NSEC    = 01000                 / the sectors read in the speed test: 512 = 256 KB
         USEDIV  = 3                     / the divider for the transfer
 
+        .ifndef PHYINIT
+        PHYINIT = 0374
+        .endif
         .text
         . = 01000
 start:  mov     $01000, sp
         jsr     pc, sdvec
         mov     $banner, r0
         jsr     pc, puts
-        mov     $0374, r0
+        mov     $PHYINIT, r0
         jsr     pc, setphy
         jsr     pc, sdinit
         jsr     pc, mount
@@ -23,6 +26,13 @@ start:  mov     $01000, sp
         jsr     pc, put16
 
         / the file
+        .ifdef  NANO
+        clr     dcl                     / the root: the file of the card of the Nano 9K (a FAT12 volume with IMG_20~1.JPG in the root)
+        mov     $namef, r0
+        jsr     pc, finddir
+        bcc     39f
+        jmp     nofile
+        .else
         clr     dcl                     / the root
         mov     $name1, r0
         jsr     pc, finddir
@@ -40,6 +50,7 @@ start:  mov     $01000, sp
         jsr     pc, finddir
         bcc     39f
         jmp     nofile
+        .endif
 39:
         mov     $filemsg, r0
         jsr     pc, puts
@@ -253,11 +264,16 @@ endmsg: .byte   015, 012
         .asciz  "END"
 nfmsg:  .byte   015, 012
         .asciz  "file not found"
+namef:  .ascii  "IMG_20~1JPG"
 name1:  .ascii  "DCIM       "
 name2:  .ascii  "100_PANA   "
 name3:  .ascii  "P1000001JPG"
         .even
+        .ifdef  NANO
+speeds: .word   2, 3, 4, 6, 010, 0               / the dividers count system clocks of 22.5 .. 49.5 MHz (see sdrawspeed.s)
+        .else
 speeds: .word   2, 3, 4, 6, 010, 014, 020, 0
+        .endif
 spp:    .word   0
 tstart: .word   0, 0
 bstart: .word   0, 0

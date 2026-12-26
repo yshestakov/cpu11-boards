@@ -35,9 +35,15 @@ def main():
     edam = yaml.safe_load(open(a.edam))
     lines = ["set_device %s%s -name %s" % (a.part, " -device_version " + a.device_version if a.device_version else "", a.device_name)]
     incdirs = []
+    csts = []
     # the macros of nano9k_defs.core must be seen by every file (the CPU cores come first in the FuseSoC order and read ROM file
     # names from macros): move its files to the front
-    files = sorted(edam["files"], key=lambda f: 0 if str(f.get("core", "")).startswith("yshestakov:boards:nano9k_defs") else 1)
+    # The files of the ZipCPU SDIO controller (yshestakov:ip:sdio) set `default_nettype none and never restore it, Gowin carries that on to the files that follow
+    # (the ports of wb_bootrom then fail): move them to the end (the order of the modules does not matter in Verilog)
+    def rank(f):
+        c = str(f.get("core", ""))
+        return 0 if c.startswith("yshestakov:boards:nano9k_defs") else 2 if c.startswith("yshestakov:ip:sdio") else 1
+    files = sorted(edam["files"], key=rank)
     for f in files:
         name = f["name"]
         ft = f.get("file_type", "")
@@ -59,12 +65,20 @@ def main():
         if ft in ("verilogSource", "systemVerilogSource"):
             lines.append('add_file -type verilog "%s"' % name)
         elif ft == "CST":
-            lines.append('add_file -type cst "%s"' % name)
+            # Gowin reads only one .cst (the last added): the pins of the board and of an option (nano9k_sd.cst) go into one merged file
+            csts.append(name)
         elif ft == "SDC":
             lines.append('add_file -type sdc "%s"' % name)
         elif ft == "tclSource":
             lines.append('source "%s"' % name)
         # user files (memory images) are copied to the work root by FuseSoC, nothing to add
+    if csts:
+        merged = os.path.abspath("nano9k_pins.cst")
+        with open(merged, "w") as m:
+            for c in csts:
+                m.write("// ---- %s\n" % c)
+                m.write(open(c).read() + "\n")
+        lines.append('add_file -type cst "%s"' % merged)
     if incdirs:
         lines.append('set_option -include_path "%s"' % ";".join(incdirs))
     lines.append("set_option -top_module %s" % edam["toplevel"])

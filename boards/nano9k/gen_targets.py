@@ -122,9 +122,25 @@ PSRAM_SOC = [
     ('f11_psram_40_5', 'f11', 'image_f11', 20, 8192, 'the test program (PI), a 2 MB RAM window', 40.5),
     ('f11_psram_45', 'f11', 'image_f11', 20, 8192, 'the test program (PI), a 2 MB RAM window', 45),
     ('f11_psram_49_5', 'f11', 'image_f11', 20, 8192, 'the test program (PI), a 2 MB RAM window', 49.5),
-    ('vm1_psram_mem_31_5', 'vm1', 'image_vm1_memtest', 15, 8192, 'the memory test (a pattern over 8 KB .. 56 KB)', 31.5),
-]
 
+    # the SD card (wb_sdio, the microSD slot) with the program sdtest from the PSRAM image (tst/sdnano.s)
+    ('vm1_psram_sd_22_5', 'vm1', 'image_sdnano_jmp', 15, 1024, 'the SD card test (sdtest, wb_sdio at 17777400)', 22.5),
+    ('vm2_psram_sd_22_5', 'vm2', 'image_sdnano_vec', 15, 1024, 'the SD card test (sdtest, wb_sdio at 17777400)', 22.5),
+    ('vm3_psram_sd_22_5', 'vm3', 'image_sdnano_vec', 15, 1024, 'the SD card test (sdtest, wb_sdio at 17777400)', 22.5),
+    ('lsi_psram_sd_22_5', 'lsi', 'image_sdnano_vec', 15, 1024, 'the SD card test (sdtest, wb_sdio at 17777400)', 22.5),
+    ('am4_psram_sd_22_5', 'am4', 'image_sdnano_vec', 15, 1024, 'the SD card test (sdtest, wb_sdio at 17777400)', 22.5),
+    ('f11_psram_sd_22_5', 'f11', 'image_sdnano_vec', 15, 1024, 'the SD card test (sdtest, wb_sdio at 17777400)', 22.5),
+    ('t11_psram_sd_22_5', 't11', 'image_sdnano_jmp', 15, 1024, 'the SD card test (sdtest, wb_sdio at 17777400)', 22.5),    ('vm1_psram_mem_31_5', 'vm1', 'image_vm1_memtest', 15, 8192, 'the memory test (a pattern over 8 KB .. 56 KB)', 31.5),
+
+    # the speed of the card (sdrawspeed through wb_timer), the SD clock is the system clock / (4 x divider)
+    ('vm2_psram_sd_speed_22_5', 'vm2', 'image_sdspeed_vec', 15, 1280, 'the raw read speed of the SD card (sdrawspeed, wb_timer)', 22.5),
+    ('lsi_psram_sd_speed_22_5', 'lsi', 'image_sdspeed_vec', 15, 1280, 'the raw read speed of the SD card (sdrawspeed, wb_timer)', 22.5),
+    ('lsi_psram_sd_speed_49_5', 'lsi', 'image_sdspeed_vec', 15, 1280, 'the raw read speed of the SD card (sdrawspeed, wb_timer)', 49.5),
+    # the FAT12 volume of the card: the root directory (sdls) and the speed of reading a file (sdspeed, wb_timer)
+    ('vm2_psram_sd_ls_22_5', 'vm2', 'image_sdls_vec', 15, 2048, 'the root directory of the first partition of the SD card (sdls)', 22.5),
+    ('vm2_psram_sd_fspeed_22_5', 'vm2', 'image_sdfspeed_vec', 15, 2048, 'the read speed of a file of the SD card (sdspeed, wb_timer)', 22.5),
+    ('lsi_psram_sd_ls_49_5', 'lsi', 'image_sdls_vec', 15, 2048, 'the root directory of the first partition of the SD card (sdls)', 49.5),
+    ('lsi_psram_sd_fspeed_49_5', 'lsi', 'image_sdfspeed_vec', 15, 2048, 'the read speed of a file of the SD card (sdspeed, wb_timer)', 49.5),]
 
 def name(f):
     return ('%g' % f).replace('.', '_')
@@ -195,13 +211,16 @@ def generate():
         extra = dict(extra, **PSRAM_HIGH.get(f, (PSDA, {}))[1])
         if '_dbg_' in tname:
             extra = dict(extra, DEBUG=1)
-        if img.endswith('psrambench'):
+        if img.endswith('psrambench') or 'sdspeed' in img or 'sdfspeed' in img:
             extra = dict(extra, TIMER=1)
+        sd = '_psram_sd_' in tname
+        if sd:
+            extra = dict(extra, SDIO=1)
         lines += ["`define NANO9K_%s %s" % (k, v) for k, v in extra.items()]
         files['syn/nano9k_%s.v' % tname] = '\n'.join(lines) + '\n'
         regions['psram_soc'][0] += "  defs_%s:\n    files:\n      - syn/nano9k_%s.v: {file_type: verilogSource}\n\n" % (tname, tname)
         regions['psram_soc'][1] += ("  %s:\n    <<: *default\n    description: %s SoC at %g MHz with the RAM in the embedded PSRAM, %s\n"
-                                    "    filesets: [defs_%s, rtl, psram_soc, constraints]\n    flags: {%s: true, %s: true}\n\n" % (tname, cpu.upper(), f, what, tname, 'cpu_' + cpu, img))
+                                    "    filesets: [defs_%s, %srtl, psram_soc, constraints]\n    flags: {%s: true, %s: true}\n\n" % (tname, cpu.upper(), f, what, tname, 'sdio, ' if sd else '', 'cpu_' + cpu, img))
     return files, regions
 
 

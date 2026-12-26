@@ -1,3 +1,4 @@
+/ SPDX-License-Identifier: MIT
 # Test program for the PDP-11 bootstrap loader: print LOADED and the stop mark '@' on the console.
 # Assembled by build_boot_test.py for the address where the bootstrap loader puts it
 # (the immediate operands make the size independent of the address).

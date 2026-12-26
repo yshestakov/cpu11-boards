@@ -1,3 +1,4 @@
+/ SPDX-License-Identifier: MIT
 / sdget - reads a file of the FAT12 volume on the SD card of the DE0 (wb_sdio, docs/sdcard.md) and sends it to the host on the console; measures the speed. Start address 01000.
 /
 / The file is /DCIM/100_PANA/P1000001.JPG (names2 .. name3 below, 11 characters: 8 of the name, 3 of the extension, blanks at the end). Read-only.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // cpu_adapt_f11 - adapts the F11 (DEC PDP-11/23 chipset replica) Wishbone master (f11_wb) to the
 // internal bus of the library: 22-bit flat byte address, 16-bit data, vector interrupts of wb_vic.

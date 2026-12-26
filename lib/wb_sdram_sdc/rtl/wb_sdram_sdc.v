@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // wb_sdram_sdc - Wishbone slave (16-bit data, byte address) with a write-back cache in front of sdram_ctrl (core yshestakov:ip:sdram_controller,
 // github.com/yshestakov/sdram_controller) with the 4M x 16 SDRAM chip of the Terasic DE0 (IS42S16400), for the RAM window of the PDP-11 SoC

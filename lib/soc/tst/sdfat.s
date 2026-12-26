@@ -1,3 +1,4 @@
+/ SPDX-License-Identifier: MIT
 / sdfat.s - FAT12 on the SD card, for sdls.s and sdget.s (include it before sdlib.s; the program defines BUF = a sector buffer of 512 bytes)
 /
 / mount      reads the MBR (block 0) and the boot sector of the first partition, sets the geometry of the volume: spc (sectors per cluster), the first sector of the FATs

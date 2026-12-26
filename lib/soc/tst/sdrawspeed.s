@@ -1,3 +1,4 @@
+/ SPDX-License-Identifier: MIT
 / sdrawspeed - the speed of the SD card on any card (no file system needed), measured with the counters wb_timer: for each divider of the table `speeds` the first NSEC sectors (512 bytes) of the card are read
 / one by one (CMD17) and thrown away; "SPD <divider> CLK <hi> <lo> BUS <hi> <lo>" is the time in clock cycles and the bus cycles of the CPU. KHZ is the clock of the counters in kHz.
 / Loaded from a tape by the boot ROM, start address 01000.

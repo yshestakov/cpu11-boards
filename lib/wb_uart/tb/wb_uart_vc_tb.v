@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // Test bench of wb_uart_vc: register behaviour against wb_uart (reset state and
 // the read/write bits), then the stream side - transmit pacing, receive, overrun,

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // cpu_adapt_am4 - adapts the AM4 (Am9080-style "M4" microprogrammed LSI-11 replica) Wishbone master
 // (am4_wb) to the internal bus of the library: 22-bit flat byte address, 16-bit data, vector

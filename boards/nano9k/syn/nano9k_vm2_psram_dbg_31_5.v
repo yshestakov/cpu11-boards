@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Macros of the target vm2_psram_dbg_31_5: the vm2 at 31.5 MHz (27 MHz * 7 / 6, VCO 1008 MHz) with the RAM in the embedded PSRAM behind wb_psram (lib/wb_psram), CK 90 degrees after the clock,
 // link divisor 34. RAM window 2**15 words, 8192 words of the image are copied into the PSRAM: the debug module wb_dbg on channel 4 and its demo program (fit check).
 `define NANO9K_PSRAM 1

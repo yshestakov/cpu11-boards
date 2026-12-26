@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 `timescale 1ns/1ps
 //
 // Behavioural model of one x8 HyperRAM die of 32 Mbit (Winbond W955D8MBYA), written from the datasheet (rev A01-001) for the testbench of psram_hb /

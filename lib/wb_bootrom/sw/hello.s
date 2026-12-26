@@ -1,3 +1,4 @@
+/ SPDX-License-Identifier: MIT
 / hello - the test program of the boot ROM tests: prints LOADED CR LF @ on the console (the SoC UART, 177564/177566) and stops in a loop.
 / Linked at 0400 (ld takes -Ttext in hex: 0x100), loaded from a .lda tape by the absolute loader (mkhello.py makes the tape).
 

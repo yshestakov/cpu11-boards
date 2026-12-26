@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // wb_uart_mux - carries N_CH byte-stream channels over one serial link (8N1)
 //

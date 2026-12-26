@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // Testbench of wb_soc, the same environment as xen/lib/fusesoc/wbc_tb.v for the old SoCs:
 // characters written by the test program to the console data register are printed,

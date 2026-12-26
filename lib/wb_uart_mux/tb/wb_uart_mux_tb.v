@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // Test bench of wb_uart_mux. The host side is modelled here: a serial transmitter and
 // receiver with the escape framing encoder/decoder, the channels are driven and

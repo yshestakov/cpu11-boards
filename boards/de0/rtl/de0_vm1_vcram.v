@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // vm1_vcram for Quartus II: the register file RAM of the vm1 (64 x 16 bit, two ports) with the behaviour of the generic one
 // of the vm1 core (hdl/syn/rtl/vm1_simlib.v): ASYNCHRONOUS read of both ports, synchronous write, port A with byte enables.
 //

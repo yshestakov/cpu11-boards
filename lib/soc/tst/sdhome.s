@@ -1,3 +1,4 @@
+/ SPDX-License-Identifier: MIT
 / sdhome - the fine pass after sdscan: steps through the whole card in strides of STRIDE sectors (32 = 16 KB), reads the sector after each step only and looks for the system ID "DECRT11A" of an RT-11 home block
 / at 0760; "LBA <hi> <lo> HOME <volume id> <system id>" says that a volume starts at that LBA (the home block is block 1 of the volume). A volume that does not start at a multiple of STRIDE sectors is not seen.
 / The end of the card is the first read that fails. Loaded from a tape by the boot ROM, start address 01000.

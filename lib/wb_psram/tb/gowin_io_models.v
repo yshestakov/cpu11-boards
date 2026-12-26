@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 `timescale 1ns/1ps
 // Behavioural models of the Gowin DDR I/O primitives that psram_io_gw uses (the semantics of the library: ODDR takes D0 and D1 at the rising edge of CLK and sends D0 at
 // once and D1 half a clock later, TX is registered on the rising edge; IDDR delivers the value of D at the rising edge on Q0 and at the falling edge on Q1).

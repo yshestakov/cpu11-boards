@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // wb_ddr3_mig - the DDR3 of the QMTech QA7: Xilinx MIG 7-series (boards/qa7/ddr3/create_mig.tcl, 256 MB, 16 bit, DDR3-800,
 // user interface clock 100 MHz) and the Wishbone bridge wb_ddr3 (lib/wb_ddr3) in the clock of the user interface.

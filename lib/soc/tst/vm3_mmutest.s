@@ -1,3 +1,4 @@
+/ SPDX-License-Identifier: MIT
 / vm3_mmutest - the vm3 with the MMU in 22-bit mode writes and verifies a pattern over the physical memory 64 KB .. 2 MB
 / (the RAM window of the DDR3 target, QA7_MEM_AW = 20) through a window (kernel page 5), prints the result on the console
 /

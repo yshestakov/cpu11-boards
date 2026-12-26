@@ -1,3 +1,4 @@
+/ SPDX-License-Identifier: MIT
 / sdirq - the interrupt of wb_sdio (vector 0200, BR5, XIRQ of wb_soc; docs/sdcard.md): RAM image of the Tang Nano 9K targets <cpu>_psram_sd_irq_<MHz> (built by build_sd_nano.sh with --defsym IRQ=1).
 / The card is initialised by polling (the PSW priority is 7 then), the rest runs with an interrupt handler at 0200 (PSW 0240: BR5 and below are masked inside it).
 / Tests (console output, every count is a 16 bit hex number):

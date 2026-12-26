@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // Test bench of wb_panel. The same sequence runs on two instances with different sizes and ID parameters:
 //   8 LEDs / 5 keys, CPU 2, PLL 95 MHz, block RAM 16 KB in the memory record (partial last nibble)

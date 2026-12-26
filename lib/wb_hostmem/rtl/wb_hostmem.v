@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // wb_hostmem - the host reads, writes and tests the memory behind a Wishbone slave over a byte stream channel
 //

@@ -1,3 +1,4 @@
+/ SPDX-License-Identifier: MIT
 / sd4speed - the 4-bit SD mode against the 1-bit mode (docs/board-qa7.md; needs wb_sdio with NUMIO = 4: the QA7 target vm2_ddr3_sd4) on the first sectors of the card; read-only. Console output:
 / 1. "W1 SPD <divider> CLK <hi> <lo> BUS <hi> <lo>" for each divider of the table `speeds`: NSEC sectors read one by one (CMD17) with one data line (CLK, BUS: the counters of wb_timer, clock cycles and bus cycles of the CPU);
 / 2. "SUM1 <x> SUM4 <y> SAME" (or "DIFF"): a checksum of the first NCHK sectors read with one line and with four (ACMD6 and the PHY register in between); the bytes must be the same;

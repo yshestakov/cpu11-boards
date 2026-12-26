@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //______________________________________________________________________________
 //
 // wb_dbg - debug module of the PDP-11 SoCs, stage 2 (docs/wb-dbg.md, docs/gdb-plan.md)

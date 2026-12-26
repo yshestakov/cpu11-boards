@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // Test bench of wb_soc with MUX = 1 and PANEL = 1: the virtual GPIO panel on channel 3 of the link
 // (the host side of the multiplexer is modelled here as in wb_soc_mux_tb.v).

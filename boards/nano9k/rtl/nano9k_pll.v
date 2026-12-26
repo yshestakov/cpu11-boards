@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //______________________________________________________________________________
 //
 // System clock of the Sipeed Tang Nano 9K (Gowin GW1NR-9C, speed grade C6/I5): the rPLL primitive makes the system clock;

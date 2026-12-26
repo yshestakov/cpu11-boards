@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // wb_soc - generic PDP-11 SoC of the cpu11 Wishbone library
 //

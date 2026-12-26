@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // cpu_adapt_vm2 - adapts the 1801BM2 Wishbone master (vm2_wb) to the internal
 // bus of the library: 22-bit flat byte address, 16-bit data, vector interrupts

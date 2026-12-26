@@ -1,3 +1,4 @@
+/ SPDX-License-Identifier: MIT
 / vm1_psrambench (and vm2_psrambench, the same program with --defsym VM2=1, see build_bench.sh) - the speed of the RAM behind the cache measured with the counters wb_timer (docs/psram.md). Same start as vm1_memtest.s (jmp @#start at address 0).
 / Needs the SoC parameter TIMER = 1 (wb_timer at 0177500: CLK_L, CLK_H, BUS_L, BUS_H, KHZ).
 /

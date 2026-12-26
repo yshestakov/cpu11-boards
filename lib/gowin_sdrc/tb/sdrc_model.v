@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // SDRAM_controller_top_SIP (model) - a behavioural stand-in, with the module name and the ports of the IP, for the user interface of the Gowin SDRAM controller for the embedded SDRAM of the GW2AR-18
 // (SDRAM_controller_top_SIP, Gowin IP: encrypted, not part of this repository), for simulation. It copies the behaviour that was observed on a

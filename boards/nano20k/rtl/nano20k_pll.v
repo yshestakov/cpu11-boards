@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //______________________________________________________________________________
 //
 // System clock of the Sipeed Tang Nano 20K (Gowin GW2AR-18C): the rPLL primitive makes the system clock and

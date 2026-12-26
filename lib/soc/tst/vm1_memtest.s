@@ -1,3 +1,4 @@
+/ SPDX-License-Identifier: MIT
 / vm1_memtest - the vm1 variant of vm2_memtest.s (only the start differs). vm2_memtest - the vm2 (no MMU, 16-bit address space) writes and verifies a pattern over 8 KB .. 56 KB (020000 .. 0157776),
 / the RAM that is behind the DDR3 on the QA7 target vm2_ddr3_mem (the image itself and the stack are below 8 KB)
 /

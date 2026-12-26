@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // wb_timer - free-running 32-bit counters for measuring time (Wishbone B4 classic slave, 16-bit, answers in the same cycle)
 //

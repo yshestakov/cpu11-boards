@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // wb_ddr3 - Wishbone slave (16-bit data, byte address) in front of the user interface of a Xilinx MIG 7-series DDR3 controller
 //

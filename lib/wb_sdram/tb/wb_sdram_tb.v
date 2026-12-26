@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // Test bench of wb_sdram against the Micron models of the controller's own bench (mt48lc4m16a2: one 16-bit chip, WIDE = 0; mt48lc2m32b2: a 32-bit chip,
 // WIDE = 1). wb_clk is 2x the clock of the SoC, the memory clock is the SoC clock (the controller wants it so).

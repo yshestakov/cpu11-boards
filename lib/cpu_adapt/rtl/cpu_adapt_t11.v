@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // cpu_adapt_t11 - adapts the T-11 (1807BM1 style, DEC DC310) Wishbone master (t11_wb, a wrapper of the
 // pin-level t11 core) to the internal bus of the library: 22-bit flat byte address, 16-bit data,

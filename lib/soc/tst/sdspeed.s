@@ -1,3 +1,4 @@
+/ SPDX-License-Identifier: MIT
 / sdspeed - the speed of the SD card measured with the counters wb_timer (docs/sdcard.md): for each divider of the table `speeds` the first NSEC sectors of /DCIM/100_PANA/P1000001.JPG are read
 / and thrown away; the line "SPD <divider> CLK <hi> <lo> BUS <hi> <lo>" shows the time in clock cycles (20 ns at 50 MHz) and the bus cycles of the CPU. No line clock is needed.
 / The first line shows KHZ (the clock of the counters in kHz). Loaded from a tape by the boot ROM, start address 01000.

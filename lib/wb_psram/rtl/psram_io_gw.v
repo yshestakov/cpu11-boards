@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //______________________________________________________________________________
 //
 // psram_io_gw: pins of the embedded PSRAM of the Gowin GW1NR-9 (Tang Nano 9K, GW1NR-9C, two x8 dies of 32 Mbit, W955D8MBYA) for psram_hb (lib/wb_psram).

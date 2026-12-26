@@ -1,3 +1,4 @@
+/ SPDX-License-Identifier: MIT
 / sdblk1 - reads block 1 (LBA 1, `LBA` below) of the SD card on the DE0 (wb_sdio, docs/sdcard.md) and prints all of its 512 bytes on the console; loaded from a tape by the boot ROM, start address 01000.
 / It is read-only: nothing is written to the card. The routines are in sdlib.s (the sequence CMD0, CMD8, CMD55 + ACMD41, CMD2, CMD3, CMD7, CMD17).
 /

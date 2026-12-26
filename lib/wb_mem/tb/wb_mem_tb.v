@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 `timescale 1ns / 1ps
 //
 // wb_mem_tb - wb_mem against a behavioural model: random reads and writes with random byte enables, a Wishbone

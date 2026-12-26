@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // Testbench of wb_soc with the debug module (DEBUG = 1) on the vm2: a host that speaks the frames of docs/wb-dbg.md drives the module
 // while the test program (lib/soc/tst/dbg_vm2.mem) runs: enable, wait for the BPT, registers, memory, step, resume to the next BPT.

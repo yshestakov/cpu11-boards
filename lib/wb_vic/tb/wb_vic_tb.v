@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // Lock-step comparison of wb_vic against the original wbc_vic (cpu11 wbc_lib)
 // for N=2 and N=5 with constrained-random stimulus: interrupt requests come and

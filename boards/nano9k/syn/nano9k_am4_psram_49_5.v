@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Macros of the target am4_psram_49_5: the am4 at 49.5 MHz (27 MHz * 11 / 6, VCO 792 MHz) with the RAM in the embedded PSRAM behind wb_psram (lib/wb_psram), CK 90 degrees after the clock,
 // link divisor 53. RAM window 2**15 words, 8192 words of the image are copied into the PSRAM: the test program (PI).
 `define NANO9K_PSRAM 1

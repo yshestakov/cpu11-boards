@@ -1,3 +1,4 @@
+/ SPDX-License-Identifier: MIT
 / tickt - does the line clock (vector 0100, 50 Hz with the key SW0) interrupt the CPU? Prints the number of ticks after a delay loop, eight times; start address 01000.
 / A second run with the priority left at 7 (the loader's) shows whether the interrupt is only masked.
         .text

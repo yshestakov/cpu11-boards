@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // wb_byte_fifo - synchronous byte FIFO, 2**AW entries, first word fall through
 //

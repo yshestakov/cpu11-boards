@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Macros of the target sdram_test_cache_54: as sdram_test_54 (clk_wb 54 MHz, memory clock 27 MHz, link divisor 58) and the write-back cache of wb_sdram:
 // 512 lines of 4 words of 32 bits (16 bytes) = 8 KB
 `define NANO20K_SYS_CLOCK 54000000

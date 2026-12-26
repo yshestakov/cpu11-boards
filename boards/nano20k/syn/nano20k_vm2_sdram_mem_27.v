@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Macros of the target vm2_sdram_mem_27: the vm2 with the RAM in the SDRAM (docs/mem_ctrl.md), the SoC on the memory clock: the controller (wb_clk) runs at 54 MHz, the memory clock and the SoC at
 // 27 MHz, link divisor 29 (931034 baud). RAM window 2**15 words, 8192 words of the image are copied into the SDRAM: the memory test (a pattern over 8 KB .. 56 KB).
 `define NANO20K_SDRAM 1

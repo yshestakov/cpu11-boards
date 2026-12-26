@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // wb_uart_vc - virtual console channel, DL11-compatible registers, byte stream side
 //

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Macros of the target f11_psram_40_5: the f11 at 40.5 MHz (27 MHz * 3 / 2, VCO 648 MHz) with the RAM in the embedded PSRAM behind wb_psram (lib/wb_psram), CK 90 degrees after the clock,
 // link divisor 43. RAM window 2**20 words, 8192 words of the image are copied into the PSRAM: the test program (PI), a 2 MB RAM window.
 `define NANO9K_PSRAM 1

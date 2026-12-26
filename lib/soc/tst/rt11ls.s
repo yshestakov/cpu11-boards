@@ -1,3 +1,4 @@
+/ SPDX-License-Identifier: MIT
 / rt11ls - lists the files of an RT-11 volume on the SD card (docs/sdcard.md, docs/board-qa7.md); read-only, nothing is written to the card. The volume starts at block 0 of the card:
 / block 1 is the home block (volume ID at 0730, system ID at 0760, the first directory segment at the word 0724), the directory is a chain of segments of 2 blocks, 512 words each:
 / a header of 5 words (the number of segments, the next segment (0: the last), the highest segment in use, the bytes of extra data per entry, the block where the files of the segment begin)

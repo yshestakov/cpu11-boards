@@ -1,3 +1,4 @@
+/ SPDX-License-Identifier: MIT
 / sdhomes - prints the home block area (the words 0720 .. 0776, the volume ID at 0730 and the system ID at 0760) of the sector after each LBA of the table `lbas` (the boot block is at the LBA, the home block follows);
 / read-only. For the volumes that sdscan / sdmap found with a boot block but sdhome did not recognise. Loaded from a tape by the boot ROM, start address 01000.
 

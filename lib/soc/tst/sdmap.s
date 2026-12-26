@@ -1,3 +1,4 @@
+/ SPDX-License-Identifier: MIT
 / sdmap - a map of the SD card (docs/board-qa7.md); read-only: steps through the card in strides of STRIDE sectors (32 = 16 KB) up to the first read that fails, reads the sector of each step and prints
 / "LBA <hi> <lo> DATA <the first 8 words of the sector>" when the sector is not all zero and the one before was, "LBA <hi> <lo> ZERO" for the opposite. A run of data shorter than STRIDE between two zero steps is not seen.
 / Loaded from a tape by the boot ROM, start address 01000.

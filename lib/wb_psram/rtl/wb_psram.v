@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 //
 // wb_psram - Wishbone slave (16-bit data, byte address) with a write-back cache in front of one x8 HyperRAM die (psram_hb): the RAM window of the PDP-11
 // SoC (wb_soc, MEM_EXT = 1) on boards with a HyperRAM / pSRAM (the embedded PSRAM of the Tang Nano 9K: boards/nano9k). A die of 32 Mbit holds 4 MB, the

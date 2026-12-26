@@ -390,6 +390,7 @@ The tapes are made by `lib/soc/tst/build_sd_nano.sh` (same sources as the DE0 ta
 | **all five tapes on all seven CPUs** (35 runs, one bitstream per CPU, only the tape changed) | **35 of 35 pass**: `sdtest` OK (block 0, `55AA`); `sdirq` OK (`MASK 0000 0001`, `WAIT 0001 0001`, `POLL 0001`); `sdls` OK (`PART 0000 0800 ...`, `IMG_20~1 JPG 2579818 630 cl ok`, `FILES 0001`, the clock test passes all dividers, `USE 0003`); `sdrawspeed` and `sdspeed` print the five or six dividers and `END` |
 | raw read speed, `sdrawspeed_nano.lda`, vm2 | divider 2: 11,831,237 clocks for 256 KB = 0.526 s = **499 KB/s**, the same as the image target (498 KB/s): the loader costs nothing at run time. Dividers 3, 4, 6, 8: `CLK` 0x00F667C5, 0x017A2809, 0x0281B909, 0x0389AF81 |
 | **lsi at 49.5 MHz**, `lsi_psram_sd_rom_49_5` (build: 0 failed, Fmax 35.9 MHz in the report, it runs above it as the earlier lsi 49.5 builds) | all five tapes pass; raw read, dividers 2 / 3 / 4 / 6 / 8: **736** / 591 / 424 / 271 / 199 KB/s; file read: **577** / 465 / 336 / 216 / 159 KB/s (the same figures as with the RAM images, 22 % below raw) |
+| **10 warm resets in a row per CPU**, `sdtest_nano.lda`, 25 s apart, one bitstream per CPU (2026-12-27) | **70 of 70**: after every reset the loader loaded the tape again and `sdtest` printed `OK`, on all seven CPUs including the t11 (the console showed exactly one `OK` per reset); power resets (`ESC FD`) were not tried |
 | BSRAM of the vm2 build | **46 %** (73 % with the 1024 .. 2048 word image in the bitstream): the blocks of the image ROM are free |
 
 
@@ -410,7 +411,7 @@ The vm2 and lsi figures are the same as with the RAM images (498 / 385 raw, 389 
 Not measured: the time from the reset to the first output (the 10,647 byte tape of the QA7 took 0.65 s with the read-ahead FIFO, [bootrom.md](bootrom.md); these tapes are 2 to 4 KB), repeated resets (10 loads in a row as `board_boot_test.py` does on the QA7).
 
 **To improve next:**
-1. Repeat the reset 10 times per CPU and check that every load works (the t11 restart problem of [bootloader.md](bootloader.md) is a candidate).
+1. Power resets (`kill -USR2`, `ESC FD`) and longer series of resets (the t11 restart problem of [bootloader.md](bootloader.md) did not show up in 10 warm resets).
 2. Make the boot ROM the normal way for the other PSRAM targets of the 9K as well (the 31.5 .. 49.5 MHz targets, the benchmarks, the link tests): their images (`image_<cpu>`, PI) can be tapes too (`mem2lda.py`). The RAM image variants of the SD programs are removed already.
 3. A script like `tools/board_boot_test.py` for the 9K that loads the bitstream, starts the bridge with a tape and checks the console (the run scripts used here are scratch files).
 4. With a reader and the loader the 9K can hold bigger programs than the 1024 .. 2048 words of an image, and `sdget` (whole file to the host, `sd_fetch.py`) can use the link instead of the line clock (`ena_timer` is tied low on the 9K); the JPEG transfer with a checksum is still open.

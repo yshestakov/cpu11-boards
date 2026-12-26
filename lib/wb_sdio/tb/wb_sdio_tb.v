@@ -4,6 +4,7 @@
 //
 // Does what a PDP-11 driver does: 16-bit accesses (low half first), SD initialisation of an SDSC card (CMD0, CMD8, ACMD41, CMD2, CMD3, CMD7),
 // writes a block of 512 bytes through FIFOA (CMD24), reads it back (CMD17) and compares. Ends with PASS or FAIL.
+// With CSR = 1 it checks the control and status word (register 15: INT, IE, the pulse irq_o, init_i, no interference with a FIFO read).
 //
 `timescale 1ns/1ps
 module wb_sdio_tb;
@@ -13,7 +14,10 @@ localparam [31:0] R1 = 32'h100, R2 = 32'h200, R1B = 32'h300, CMD = 32'h40, WRITE
 localparam [31:0] SECTOR_512B = 32'h0900_0000, CK_12MHZ = 32'h4;
 localparam R_CMD = 0, R_ARG = 1, R_FIFOA = 2, R_FIFOB = 3, R_PHY = 4;
 
-reg         clk = 0, rst = 1;
+localparam R_CSR = 15;
+reg         clk = 0, rst = 1, init = 0;
+integer     irqs = 0;                              // pulses of irq_o
+wire        irq;
 reg  [21:0] adr = 0;
 reg  [15:0] dat_i = 0;
 wire [15:0] dat_o;
@@ -27,12 +31,14 @@ tri1  [3:0] sd_dat;
 
 always #10 clk = ~clk;                        // 50 MHz
 
-wb_sdio #(.ADDR_W(22), .LGFIFO(10), .NUMIO(4)) dut
+wb_sdio #(.ADDR_W(22), .LGFIFO(10), .NUMIO(4), .CSR(1)) dut
 (
    .wb_clk_i(clk), .wb_rst_i(rst), .wb_adr_i(adr), .wb_dat_i(dat_i), .wb_dat_o(dat_o),
    .wb_cyc_i(cyc), .wb_stb_i(stb), .wb_we_i(we), .wb_sel_i(sel), .wb_ack_o(ack),
-   .sd_clk_o(sd_clk), .sd_cmd_io(sd_cmd), .sd_dat_io(sd_dat), .irq_o()
+   .sd_clk_o(sd_clk), .sd_cmd_io(sd_cmd), .sd_dat_io(sd_dat), .irq_o(irq), .init_i(init)
 );
+
+always @(posedge clk) if (irq === 1'b1) irqs = irqs + 1;
 
 mdl_sdio #(.LGMEMSZ(16), .OPT_HIGH_CAPACITY(1'b0)) card (.sd_clk(sd_clk), .sd_cmd(sd_cmd), .sd_dat(sd_dat), .i_1p8v(1'b0));
 
@@ -105,6 +111,9 @@ initial begin
    rst <= 0;
    repeat (10) @(posedge clk);
 
+   // the CSR after the reset: INT = 0, IE = 0; the high word reads 0
+   rd16(R_CSR * 4, v[15:0]);
+   if (v[15:0] !== 16'h0000) begin $display("FAIL: CSR after reset %h", v[15:0]); errors = errors + 1; end
    // the bridge: ARG is a plain 32-bit register
    wr32(R_ARG, 32'h1234_5678);
    rd32(R_ARG, v);
@@ -114,13 +123,58 @@ initial begin
    rd32(R_ARG, v);
    if (v !== 32'hCAFE_5678) begin $display("FAIL: lone high write, ARG = %h", v); errors = errors + 1; end
 
+   // an access to the CSR between the low and the high half of a 32-bit read does not disturb the read (the high half comes from the latch of the low read);
+   // a CSR write between the two halves of a 32-bit write does not disturb the write either
+   wr32(R_ARG, 32'hA5A5_5A5A);
+   rd16(R_ARG * 4, v[15:0]);
+   rd16(R_CSR * 4, st[15:0]);
+   rd16(R_ARG * 4 + 2, v[31:16]);
+   if (v !== 32'hA5A5_5A5A) begin $display("FAIL: a CSR read between the halves changed the read: %h", v); errors = errors + 1; end
+   wr16(R_ARG * 4,     16'h1111, 2'b11);
+   wr16(R_CSR * 4,     16'h0000, 2'b01);
+   wr16(R_ARG * 4 + 2, 16'h2222, 2'b11);
+   rd32(R_ARG, v);
+   if (v !== 32'h2222_1111) begin $display("FAIL: a CSR write between the halves changed the write: %h", v); errors = errors + 1; end
+
    wr32(R_PHY, SECTOR_512B | 32'h3000 | CK_12MHZ);   // push-pull CMD and DAT, as sdtest.s does
    rd32(R_PHY, v);
    $display("PHY = %h", v);
 
    command(CMD | SDIO_ERR, 0, st, rsp);                                  // CMD0
    if (st & SDIO_ERR) begin $display("FAIL: CMD0 %h", st); errors = errors + 1; end
+   // CSR: CMD0 ended, the controller gave a pulse: INT is set, IE is 0, so irq_o stayed low
+   rd16(R_CSR * 4, v[15:0]);
+   $display("CSR after CMD0: %h, irq pulses %0d", v[15:0], irqs);
+   if (v[15:0] !== 16'h0080) begin $display("FAIL: CSR after CMD0 %h (INT without IE expected)", v[15:0]); errors = errors + 1; end
+   if (irqs !== 0) begin $display("FAIL: irq_o with IE = 0 (%0d pulses)", irqs); errors = errors + 1; end
+   // the high word of the slot is 0 and a write to it changes nothing; a write of the high byte only (sel 10) does not reach IE
+   rd16(R_CSR * 4 + 2, v[15:0]);
+   if (v[15:0] !== 16'h0000) begin $display("FAIL: CSR high word %h", v[15:0]); errors = errors + 1; end
+   wr16(R_CSR * 4 + 2, 16'h00C0, 2'b11);
+   wr16(R_CSR * 4,     16'h00C0, 2'b10);
+   rd16(R_CSR * 4, v[15:0]);
+   if (v[15:0] !== 16'h0080) begin $display("FAIL: CSR changed by a write that must be ignored: %h", v[15:0]); errors = errors + 1; end
+   // IE while INT is pending: a pulse at once, INT stays set until cleared (write 80 only clears; 40 alone sets IE and leaves INT)
+   wr16(R_CSR * 4, 16'h0040, 2'b01);
+   repeat (4) @(posedge clk);
+   rd16(R_CSR * 4, v[15:0]);
+   if (v[15:0] !== 16'h00C0 || irqs !== 1) begin $display("FAIL: IE with INT pending: CSR %h, %0d pulses (0 0C0, 1 expected)", v[15:0], irqs); errors = errors + 1; end
+   repeat (20) @(posedge clk);
+   if (irqs !== 1) begin $display("FAIL: irq_o is not a single pulse (%0d)", irqs); errors = errors + 1; end
+   // write 1 to INT clears it, IE stays
+   wr16(R_CSR * 4, 16'h00C0, 2'b01);
+   rd16(R_CSR * 4, v[15:0]);
+   if (v[15:0] !== 16'h0040) begin $display("FAIL: INT not cleared: CSR %h", v[15:0]); errors = errors + 1; end
+   // a command with IE = 1: one pulse at the end of the command
    command((CMD | R1 | SDIO_ERR) + 8, 32'h1AA, st, rsp);                 // CMD8
+   repeat (20) @(posedge clk);
+   rd16(R_CSR * 4, v[15:0]);
+   $display("CSR after CMD8: %h, irq pulses %0d", v[15:0], irqs);
+   if (v[15:0] !== 16'h00C0 || irqs < 2) begin $display("FAIL: CMD8 with IE = 1: CSR %h, %0d pulses", v[15:0], irqs); errors = errors + 1; end
+   // the CSR is inside the bridge: the INIT clears IE and INT
+   @(posedge clk); init <= 1; @(posedge clk); init <= 0; @(posedge clk);
+   rd16(R_CSR * 4, v[15:0]);
+   if (v[15:0] !== 16'h0000) begin $display("FAIL: CSR after INIT %h", v[15:0]); errors = errors + 1; end
    $display("CMD8: cmd %h reply %h", st, rsp);
    if (st & SDIO_ERR || rsp[11:0] !== 12'h1AA) begin $display("FAIL: CMD8"); errors = errors + 1; end
    rsp = 0;

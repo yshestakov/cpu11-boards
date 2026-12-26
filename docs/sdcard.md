@@ -361,13 +361,57 @@ The programs are `sdls.s` and `sdspeed.s` (`NANO = 1`, tapes `sdls_nano.lda` and
 
 ### The interrupt of the controller (2026-12-27)
 
-`wb_sdio` gives `irq_o`, a pulse of one clock (command done, a block received or sent, an error, the card is not busy any more). `wb_soc` with `XIRQ = 1` (the Nano 9K SD targets) latches it until the CPU takes the vector and feeds it to `wb_vic` as one more source: **vector 0200, priority BR5** (`X_VEC`, `X_PRIO`). `wb_vic` takes the lowest index among the pending requests whatever their priority, so the order in `wb_soc` follows the priority: debug (7), console receiver and transmitter (7), the peripheral (5) last; a masked request of a lower level cannot hide a console request. The peripheral has no CSR with an interrupt enable bit: the PSW of the CPU is the mask, the program clears the cause by reading the status of the command, and a request that nobody takes stays pending until the PSW priority drops. A reset (DCLO) clears it.
+`wb_sdio` gives `irq_o`, a pulse of one clock (command done, a block received or sent, an error, the card is not busy any more). `wb_soc` with `XIRQ = 1` (the Nano 9K SD targets) latches it until the CPU takes the vector and feeds it to `wb_vic` as one more source: **vector 0200, priority BR5** (`X_VEC`, `X_PRIO`). `wb_vic` takes the lowest index among the pending requests whatever their priority, so the order in `wb_soc` follows the priority: debug (7), console receiver and transmitter (7), the peripheral (5) last; a masked request of a lower level cannot hide a console request. Without an enable bit (the first version) the PSW of the CPU was the only mask: a request that nobody took stayed pending and was taken at the first drop of the priority, with a vector nobody had set up. The bridge has an enable bit now, see [the CSR](#the-control-and-status-word-of-wb_sdio-csr--1-2026-12-27) below. A reset (DCLO) or the INIT of the CPU clears the request.
 
 The four CPUs with a single request line (vm1, vm2, lsi, am4) see the levels 7 and 5 of `wb_vic` as the same request (`irq_i[7] | irq_i[5]` in `cpu_adapt_*`, the PSW bit 7 masks it); vm3, f11 and t11 have the four levels.
 
 **Test `sdirq.s`** (first run as the RAM image of the removed targets `<cpu>_psram_sd_irq_<MHz>`; now the tape `sdirq_nano.lda`): after the initialisation (polled, PSW 0340) it installs the handler at 0200 and runs three CMD17 reads: *MASK* at the PSW priority 7 (the counter of the handler must stay 0000, then at priority 0 the pending request is taken at once: 0001), *WAIT* (priority 0, the CPU sleeps in `WAIT` until the interrupt ends it) and *POLL* (the library routine `readsec` polls, the handler counts the interrupt as well). Result on the board, one run each, **`OK` on all seven CPUs** (vm1, vm2, vm3, am4, f11, t11 at 22.5 MHz, lsi at 49.5 MHz): `MASK 0000 0001`, `WAIT 0001 0001`, `POLL 0001`. The vm2 ran an earlier build (the SD source was not yet the last source of the VIC); the others ran the final RTL.
 
 Two things that cost time: (1) the PSW is changed with an `RTI` (`psw0`, `psw7` in `sdirq.s`) because the PSW is not addressable on every CPU (the effect of a direct write to 177776 on the vm2 was not isolated); (2) `sdvec` overwrites the vectors 4 .. 0374 with an RTI, including the start vector 024 of vm3, lsi, f11 and am4, and `wb_psram` copies the image only after the power-up, not at a warm reset: a warm reset then starts the CPU at the RTI and nothing is printed (the "first run after a load prints nothing" of the other runs may have the same cause, not checked). `sdirq.s` writes the start vector back after `sdvec`.
+
+### The control and status word of `wb_sdio` (`CSR = 1`, 2026-12-27)
+
+The question was whether a driver needs a CSR with an interrupt enable (it does not need it to work, but without it a request that arrives before the driver exists is delivered to a vector nobody has set up, and a handler cannot tell its own completion from a stray request). The map below is a **proposal** (the register map of the bridge was not designed before: change it if the driver wants something else).
+
+| What | Value |
+|---|---|
+| address | **17777474**, register 15 of the 16 of the window (the controller has 0 .. 4, 8, 9, and 5 .. 7 for the DMA (off here); 10 .. 15 read 0 and ignore writes, checked in `sdaxil.v`). The window stays 64 bytes at 17777400, nothing else in the I/O page moves (a window of 128 bytes would overlap the timer 17777500, the reader 17777550 and the console 17777560). The word at 17777476 reads 0 |
+| bit 7 `INT` (0200) | an interrupt of the controller happened since the bit was cleared (command done, block done, error, card not busy); **set with IE = 0 too**, so a polling program can use it. Write 1 clears it (a pulse of the controller in the same clock wins) |
+| bit 6 `IE` (0100) | interrupt enable, read / write, **0 after the reset and after the INIT** (RESET instruction) of the CPU |
+| other bits | read 0, not stored. A write needs the byte select of the low byte (a byte write to 17777475 does nothing) |
+| `irq_o` | one clock pulse on the rising edge of (INT and IE): the event that sets INT with IE = 1, or the write that sets IE while INT is 1 (the usual DEC behaviour: IE with the request pending interrupts at once). `wb_soc` latches it until the CPU takes the vector |
+
+- The CSR is served inside the bridge, in one cycle: it never reaches the controller and does not touch the latches of the 32-bit sequence (low half, high half). An interrupt handler may read the CSR, even CMD, between the two halves of a FIFO read of the main program only if it leaves the latch alone: **the CSR is safe, a read of any register of the controller is not** (it replaces the latch of the interrupted sequence).
+- Write the CSR with `MOV` / `MOVB`, never `BIS` / `BIC`: the read-modify-write writes bit 7 back as 1 and clears an INT that came between the read and the write. Enable: `MOV #100,@#CSR`; handler: `MOV #300,@#CSR` clears INT and keeps IE; disable: `CLR @#CSR` (the request that `wb_soc` already latched is still delivered: the handler must tolerate one more call).
+- `wb_soc` has the new output `x_init_o` (INIT of the CPU) for it; it also drops the latched request at the INIT. `CSR` is a parameter of `wb_sdio` (default 0: `irq_o` is the plain pulse and register 15 goes to the controller, as before): the Nano 9K sets it, the DE0 and the QA7 do not use `irq_o` and tie `init_i` low.
+- **Tests:** `wb_sdio_tb` (`--target=sim`; INT without IE gives no pulse, a write to the high word or to the high byte changes nothing, IE with INT pending gives exactly one pulse, write 1 clears INT, a command with IE gives a pulse at its end, `init_i` clears both, a CSR read or write between the halves of a 32-bit read or write does not disturb them): `PASS`. `sdirq.s` has the tests *GATE* (IE = 0: no interrupt at priority 0, `0000 0080`) and *INIT* (IE set, then `RESET`: the CSR reads 0000) besides MASK, WAIT and POLL; its handler writes `0300` to clear INT.
+- **On the board** (2026-12-27, the targets `<cpu>_psram_sd_rom_22_5` rebuilt with the CSR, SRAM loads, one bitstream per CPU): `sdirq` prints `GATE 0000 0080`, `MASK 0000 0001`, `WAIT 0001 0001`, `POLL 0001`, `INIT 0000`, `OK` on **all seven CPUs**; the other four tapes (`sdtest`, `sdls`, `sdrawspeed`, `sdspeed`) pass on all seven as before (the CSR costs nothing: the same tapes, the same results). The builds: 0 failed, Fmax 23.6 (vm3) to 39.2 MHz (vm1) against 22.5. The **vm3 build did not route** with the default options (`PR0004`, 1 unrouted net, 7451 LUTs): the sweep gave place 0 / route 2 (`gw_batch.sh --sweep`, 23.58 MHz), that bitstream ran. The first run after a load of vm1 printed nothing for `sdtest` once (the known first-run problem of the bridge after a load, not the CSR: the same tape passed on the next load).
+
+### Errors: from the controller to the RT-11 driver and the program (design, not implemented)
+
+No handler exists yet; this is what the hardware gives and how a handler would pass it on (from the controller documentation and from the DEC handler `RK.MAC` of the RT-11 skill; not tried on a running RT-11).
+
+**What the controller reports** (the CMD register, read after the interrupt; `o_int` also fires on every command error, so the handler always gets control):
+
+| CMD bit | Meaning |
+|---|---|
+| 15 `ERR` | summary: command error, transfer error, DMA error. While it is set the controller **ignores new commands**: every command word carries the ERR bit, which clears it (the library does so), or the handler writes 1 to it first |
+| 14 / 13 / 11 | command busy / DMA busy / memory transfer busy |
+| 21 `Ec` | the command failed: the reply did not come or is bad |
+| 17:16 | command error code: 00 timeout (no reply), 01 OK, 10 bad CRC, 11 framing error. The R3 reply of ACMD41 has no CRC and always latches code 10: expected, not an error |
+| 22 `Et` and 23 | a data transfer failed (22); 23 = 0 timeout (nothing came, or no ACK token), 1 = bad CRC or a negative acknowledgment |
+| 20 / 19 / 18 | card busy / card **not** present / card removed (sticky, cleared by writing 1 to it) |
+
+A card that does not answer shows as code 00 with `ERR` set; a removed card as bit 18 (there is no card-detect pin on the 9K: `OPT_CARD_DETECT = 0`, so bits 18 and 19 never change there).
+
+**The path to RT-11** (`BIS #HDERR$,@-(R5)` of `RK.MAC`, the manual of `.READ` / `.WAIT`):
+1. The interrupt routine reads CMD. If ERR is clear, it takes the data and completes the request (`.DRFIN`).
+2. If ERR is set it clears it (write 1) and retries a few times (the counter `RETRY` of RK): timeouts and CRC errors of the data are often transient, a removed card is not.
+3. After the last retry it takes the queue element (`MOV xxCQE,R5`), sets the hard error bit in the channel status word (`BIS #HDERR$,@-(R5)`) and calls `.DRFIN`.
+4. The program sees the error at its next `.WAIT`, or at `.READW` / `.WRITW` directly: carry set and **ERRBYT (byte 52) = 1, "hard error on the channel"**. That is all the program gets; the cause (timeout, CRC, removed) does not reach it. Two ways to carry more: (a) the handler logs it in the error logger (`$ELPTR`, as RK does, shown by `ERRLOG`); (b) a `.SPFUN` function that returns the last CMD status word to the program (a handler convention, not a standard one: it has to be designed).
+5. "No card" is better caught at `.LOOKUP` or at the first access (the handler checks bit 19 or the answer to CMD0 / CMD8 and fails with the hard error), not in the middle of a transfer.
+
+To improve: (1) the handler itself (`.DRDEF` / `.DRBEG` / `.DRAST` at BR5, vector 0200, CSR 17777474 for IE, the registers at 17777400), (2) a card-detect pin on a board that has one, (3) an `ERR` bit in the CSR (a latch of the controller's error that the bridge sees without reading CMD: needs a new port of `sdio_top`; the ZipCPU sources are a dependency that this repository does not edit).
 
 ### Boot ROM and `.lda` tapes on the Nano 9K (2026-12-27)
 

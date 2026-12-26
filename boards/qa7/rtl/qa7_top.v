@@ -386,7 +386,7 @@ wb_sdio #(.ADDR_W(22), .LGFIFO(10), .NUMIO(4)) sdcard
    .wb_clk_i(sys_clk_p), .wb_rst_i(sys_rst),
    .wb_adr_i(x_adr), .wb_dat_i(x_dat_w), .wb_dat_o(x_dat_r),
    .wb_cyc_i(x_cyc), .wb_stb_i(x_stb), .wb_we_i(x_we), .wb_sel_i(x_sel), .wb_ack_o(x_ack),
-   .sd_clk_o(qa7_sd_clk), .sd_cmd_io(qa7_sd_cmd), .sd_dat_io({qa7_sd_dat3, qa7_sd_dat2, qa7_sd_dat1, qa7_sd_dat0}), .irq_o()
+   .sd_clk_o(qa7_sd_clk), .sd_cmd_io(qa7_sd_cmd), .sd_dat_io({qa7_sd_dat3, qa7_sd_dat2, qa7_sd_dat1, qa7_sd_dat0}), .irq_o(), .init_i(1'b0)
 );
 `else
 wb_sdio #(.ADDR_W(22), .LGFIFO(10)) sdcard
@@ -394,7 +394,7 @@ wb_sdio #(.ADDR_W(22), .LGFIFO(10)) sdcard
    .wb_clk_i(sys_clk_p), .wb_rst_i(sys_rst),
    .wb_adr_i(x_adr), .wb_dat_i(x_dat_w), .wb_dat_o(x_dat_r),
    .wb_cyc_i(x_cyc), .wb_stb_i(x_stb), .wb_we_i(x_we), .wb_sel_i(x_sel), .wb_ack_o(x_ack),
-   .sd_clk_o(qa7_sd_clk), .sd_cmd_io(qa7_sd_cmd), .sd_dat_io(qa7_sd_dat0), .irq_o()
+   .sd_clk_o(qa7_sd_clk), .sd_cmd_io(qa7_sd_cmd), .sd_dat_io(qa7_sd_dat0), .irq_o(), .init_i(1'b0)
 );
 `endif
 `endif

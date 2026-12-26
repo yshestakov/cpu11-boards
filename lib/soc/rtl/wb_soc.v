@@ -164,6 +164,7 @@ module wb_soc #(
    output   [1:0] x_sel_o,
    input          x_ack_i,
    input          x_irq_i,
+   output         x_init_o,           // INIT of the CPU (RESET instruction, reset): resets the peripheral (wb_sdio CSR = 1 clears IE and INT)
 
    // MEM_EXT = 1: the Wishbone master port of the RAM window (MEM_AW), in the clock of the SoC; zero and unused otherwise
    output  [21:0] mem_adr_o,
@@ -709,7 +710,7 @@ wire              x_iack;
 // vm2 and f11 read their start address from the VIC with the unaddressed tag, vm3, lsi, am4 from the memory
 always @(posedge wb_clk or posedge vm_dclo)
    if (vm_dclo)             x_pend <= 1'b0;
-   else if (x_iack)         x_pend <= 1'b0;
+   else if (x_iack | sys_init) x_pend <= 1'b0;
    else if (NX != 0 && x_irq_i) x_pend <= 1'b1;
 
 // index of the sources in the VIC: wb_vic takes the LOWEST index among the pending requests whatever their priority, so the order follows the priority:
@@ -769,6 +770,7 @@ assign leds[2]  = ext_halt;
 assign leds[3]  = vm_aclo;
 assign leds[4]  = vm_dclo;
 assign leds[5]  = sys_rst;
+assign x_init_o = sys_init;
 assign leds[6]  = pwr_rst;
 assign leds[7]  = vm_virq[7];
 

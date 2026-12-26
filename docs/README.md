@@ -22,6 +22,7 @@ Wishbone peripheral library and board support for the PDP-11 CPU replicas of
 | [de0-notes.md](de0-notes.md) | notes for continuing on the DE0: what carries over from the QA7 work (tools, lessons, clocks), the differences, first steps on the new machine |
 | [board-nano20k.md](board-nano20k.md) | the Sipeed Tang Nano 20K board core (Gowin GW2AR-18C): vm2 on the USB UART of the BL616, the Gowin build flow, the clock ladder of the vm2 and what was checked |
 | [psram.md](psram.md) | the embedded HyperRAM PSRAM of the Tang Nano 9K: controller written from the datasheet (`lib/wb_psram`), board findings and results |
+| [vt220-plan.md](vt220-plan.md) | idea, not built: a VT220-style text terminal on the HDMI output of the Tang Nano 9K (notes for review) |
 | [board-nano9k.md](board-nano9k.md) | the Sipeed Tang Nano 9K board core (Gowin GW1NR-9C): vm2 on the USB UART of the BL702, differences from the Nano 20K, the clock ladder and what was checked |
 | [panel.md](panel.md) | `wb_panel`: LEDs and keys over the serial link, protocol, `tools/cpu11_panel.py` |
 | [board-qa7.md](board-qa7.md) | the QA7 board core: pins, clock, build result, how to run |

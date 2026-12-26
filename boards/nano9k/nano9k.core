@@ -427,9 +427,65 @@ filesets:
     files:
       - syn/nano9k_f11_psram_49_5.v: {file_type: verilogSource}
 
+  defs_vm1_psram_sd_22_5:
+    files:
+      - syn/nano9k_vm1_psram_sd_22_5.v: {file_type: verilogSource}
+
+  defs_vm2_psram_sd_22_5:
+    files:
+      - syn/nano9k_vm2_psram_sd_22_5.v: {file_type: verilogSource}
+
+  defs_vm3_psram_sd_22_5:
+    files:
+      - syn/nano9k_vm3_psram_sd_22_5.v: {file_type: verilogSource}
+
+  defs_lsi_psram_sd_22_5:
+    files:
+      - syn/nano9k_lsi_psram_sd_22_5.v: {file_type: verilogSource}
+
+  defs_am4_psram_sd_22_5:
+    files:
+      - syn/nano9k_am4_psram_sd_22_5.v: {file_type: verilogSource}
+
+  defs_f11_psram_sd_22_5:
+    files:
+      - syn/nano9k_f11_psram_sd_22_5.v: {file_type: verilogSource}
+
+  defs_t11_psram_sd_22_5:
+    files:
+      - syn/nano9k_t11_psram_sd_22_5.v: {file_type: verilogSource}
+
   defs_vm1_psram_mem_31_5:
     files:
       - syn/nano9k_vm1_psram_mem_31_5.v: {file_type: verilogSource}
+
+  defs_vm2_psram_sd_speed_22_5:
+    files:
+      - syn/nano9k_vm2_psram_sd_speed_22_5.v: {file_type: verilogSource}
+
+  defs_lsi_psram_sd_speed_22_5:
+    files:
+      - syn/nano9k_lsi_psram_sd_speed_22_5.v: {file_type: verilogSource}
+
+  defs_lsi_psram_sd_speed_49_5:
+    files:
+      - syn/nano9k_lsi_psram_sd_speed_49_5.v: {file_type: verilogSource}
+
+  defs_vm2_psram_sd_ls_22_5:
+    files:
+      - syn/nano9k_vm2_psram_sd_ls_22_5.v: {file_type: verilogSource}
+
+  defs_vm2_psram_sd_fspeed_22_5:
+    files:
+      - syn/nano9k_vm2_psram_sd_fspeed_22_5.v: {file_type: verilogSource}
+
+  defs_lsi_psram_sd_ls_49_5:
+    files:
+      - syn/nano9k_lsi_psram_sd_ls_49_5.v: {file_type: verilogSource}
+
+  defs_lsi_psram_sd_fspeed_49_5:
+    files:
+      - syn/nano9k_lsi_psram_sd_fspeed_49_5.v: {file_type: verilogSource}
 
   # psram_soc filesets end
 
@@ -480,6 +536,12 @@ filesets:
     files:
       - syn/nano9k.cst: {file_type: CST}
       - syn/nano9k.sdc: {file_type: SDC}
+
+  # the microSD slot (macro NANO9K_SDIO): the pins and the wb_sdio bridge with the ZipCPU SDIO controller (docs/sdcard.md)
+  sdio:
+    files:
+      - syn/nano9k_sd.cst: {file_type: CST}
+    depend: ["yshestakov:wb:wb_sdio"]
 
 targets:
   default: &default
@@ -1074,11 +1136,95 @@ targets:
     filesets: [defs_f11_psram_49_5, rtl, psram_soc, constraints]
     flags: {cpu_f11: true, image_f11: true}
 
+  vm1_psram_sd_22_5:
+    <<: *default
+    description: VM1 SoC at 22.5 MHz with the RAM in the embedded PSRAM, the SD card test (sdtest, wb_sdio at 17777400)
+    filesets: [defs_vm1_psram_sd_22_5, sdio, rtl, psram_soc, constraints]
+    flags: {cpu_vm1: true, image_sdnano_jmp: true}
+
+  vm2_psram_sd_22_5:
+    <<: *default
+    description: VM2 SoC at 22.5 MHz with the RAM in the embedded PSRAM, the SD card test (sdtest, wb_sdio at 17777400)
+    filesets: [defs_vm2_psram_sd_22_5, sdio, rtl, psram_soc, constraints]
+    flags: {cpu_vm2: true, image_sdnano_vec: true}
+
+  vm3_psram_sd_22_5:
+    <<: *default
+    description: VM3 SoC at 22.5 MHz with the RAM in the embedded PSRAM, the SD card test (sdtest, wb_sdio at 17777400)
+    filesets: [defs_vm3_psram_sd_22_5, sdio, rtl, psram_soc, constraints]
+    flags: {cpu_vm3: true, image_sdnano_vec: true}
+
+  lsi_psram_sd_22_5:
+    <<: *default
+    description: LSI SoC at 22.5 MHz with the RAM in the embedded PSRAM, the SD card test (sdtest, wb_sdio at 17777400)
+    filesets: [defs_lsi_psram_sd_22_5, sdio, rtl, psram_soc, constraints]
+    flags: {cpu_lsi: true, image_sdnano_vec: true}
+
+  am4_psram_sd_22_5:
+    <<: *default
+    description: AM4 SoC at 22.5 MHz with the RAM in the embedded PSRAM, the SD card test (sdtest, wb_sdio at 17777400)
+    filesets: [defs_am4_psram_sd_22_5, sdio, rtl, psram_soc, constraints]
+    flags: {cpu_am4: true, image_sdnano_vec: true}
+
+  f11_psram_sd_22_5:
+    <<: *default
+    description: F11 SoC at 22.5 MHz with the RAM in the embedded PSRAM, the SD card test (sdtest, wb_sdio at 17777400)
+    filesets: [defs_f11_psram_sd_22_5, sdio, rtl, psram_soc, constraints]
+    flags: {cpu_f11: true, image_sdnano_vec: true}
+
+  t11_psram_sd_22_5:
+    <<: *default
+    description: T11 SoC at 22.5 MHz with the RAM in the embedded PSRAM, the SD card test (sdtest, wb_sdio at 17777400)
+    filesets: [defs_t11_psram_sd_22_5, sdio, rtl, psram_soc, constraints]
+    flags: {cpu_t11: true, image_sdnano_jmp: true}
+
   vm1_psram_mem_31_5:
     <<: *default
     description: VM1 SoC at 31.5 MHz with the RAM in the embedded PSRAM, the memory test (a pattern over 8 KB .. 56 KB)
     filesets: [defs_vm1_psram_mem_31_5, rtl, psram_soc, constraints]
     flags: {cpu_vm1: true, image_vm1_memtest: true}
+
+  vm2_psram_sd_speed_22_5:
+    <<: *default
+    description: VM2 SoC at 22.5 MHz with the RAM in the embedded PSRAM, the raw read speed of the SD card (sdrawspeed, wb_timer)
+    filesets: [defs_vm2_psram_sd_speed_22_5, sdio, rtl, psram_soc, constraints]
+    flags: {cpu_vm2: true, image_sdspeed_vec: true}
+
+  lsi_psram_sd_speed_22_5:
+    <<: *default
+    description: LSI SoC at 22.5 MHz with the RAM in the embedded PSRAM, the raw read speed of the SD card (sdrawspeed, wb_timer)
+    filesets: [defs_lsi_psram_sd_speed_22_5, sdio, rtl, psram_soc, constraints]
+    flags: {cpu_lsi: true, image_sdspeed_vec: true}
+
+  lsi_psram_sd_speed_49_5:
+    <<: *default
+    description: LSI SoC at 49.5 MHz with the RAM in the embedded PSRAM, the raw read speed of the SD card (sdrawspeed, wb_timer)
+    filesets: [defs_lsi_psram_sd_speed_49_5, sdio, rtl, psram_soc, constraints]
+    flags: {cpu_lsi: true, image_sdspeed_vec: true}
+
+  vm2_psram_sd_ls_22_5:
+    <<: *default
+    description: VM2 SoC at 22.5 MHz with the RAM in the embedded PSRAM, the root directory of the first partition of the SD card (sdls)
+    filesets: [defs_vm2_psram_sd_ls_22_5, sdio, rtl, psram_soc, constraints]
+    flags: {cpu_vm2: true, image_sdls_vec: true}
+
+  vm2_psram_sd_fspeed_22_5:
+    <<: *default
+    description: VM2 SoC at 22.5 MHz with the RAM in the embedded PSRAM, the read speed of a file of the SD card (sdspeed, wb_timer)
+    filesets: [defs_vm2_psram_sd_fspeed_22_5, sdio, rtl, psram_soc, constraints]
+    flags: {cpu_vm2: true, image_sdfspeed_vec: true}
+
+  lsi_psram_sd_ls_49_5:
+    <<: *default
+    description: LSI SoC at 49.5 MHz with the RAM in the embedded PSRAM, the root directory of the first partition of the SD card (sdls)
+    filesets: [defs_lsi_psram_sd_ls_49_5, sdio, rtl, psram_soc, constraints]
+    flags: {cpu_lsi: true, image_sdls_vec: true}
+
+  lsi_psram_sd_fspeed_49_5:
+    <<: *default
+    description: LSI SoC at 49.5 MHz with the RAM in the embedded PSRAM, the read speed of a file of the SD card (sdspeed, wb_timer)
+    filesets: [defs_lsi_psram_sd_fspeed_49_5, sdio, rtl, psram_soc, constraints]
+    flags: {cpu_lsi: true, image_sdfspeed_vec: true}
 
   # psram_soc targets end
 

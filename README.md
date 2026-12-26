@@ -29,7 +29,7 @@ modules `wbc_mem` / `wbc_mem_32k`.
     boards/qa7/                 QA7 board (Artix-7): top, PLL, pins, target vm2_mux (tested on the board)
     boards/de0/                 Terasic DE0 (Cyclone III): all seven CPUs, plain and with wb_dbg (tested on the board)
     boards/nano20k/             Sipeed Tang Nano 20K (Gowin GW2AR-18C): all seven CPUs, plain and with wb_dbg (tested on the board)
-    boards/nano9k/              Sipeed Tang Nano 9K (Gowin GW1NR-9C): vm2 with the RAM in the BSRAM or in the embedded PSRAM (`lib/wb_psram`), both tested on the board; from the PSRAM all seven CPUs run at 22.5 and 31.5 MHz, lsi, am4 and f11 up to 49.5 MHz
+    boards/nano9k/              Sipeed Tang Nano 9K (Gowin GW1NR-9C): vm2 with the RAM in the BSRAM or in the embedded PSRAM (`lib/wb_psram`), both tested on the board; from the PSRAM all seven CPUs run at 22.5 and 31.5 MHz, lsi, am4 and f11 up to 49.5 MHz; the microSD slot (`wb_sdio`, 1-bit SD mode) works with all seven CPUs
     boards/<board>/             board core, rtl/ (top, PLL, RAM), syn/ (constraints)
     sim/  tst/  docs/
 

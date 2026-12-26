@@ -13,7 +13,10 @@ start:  mov     $01000, sp
         jsr     pc, sdvec
         mov     $banner, r0
         jsr     pc, puts
-        mov     $0374, r0               / the default clock of the controller
+        .ifndef PHYINIT
+        PHYINIT = 0374
+        .endif
+        mov     $PHYINIT, r0            / the default clock of the controller (0374; sdnano.s sets another divider for a slower system clock)
         jsr     pc, setphy
         jsr     pc, sdinit
 

@@ -77,16 +77,20 @@ sdinit: mov     $060, stage
         mov     $0652, r1               / 0x1AA
         clr     r2
         jsr     pc, cmd
-
+        mov     $0377, hcsh             / the high half of the ACMD41 argument: the voltage window
+        bit     $ERR, r4
+        bne     7f
+        mov     $040377, hcsh           / CMD8 was answered (an SD 2.0 card): HCS, bit 30, so that a high capacity card (SDHC, SDXC) leaves the busy state
+7:
         mov     $0101, stage
         mov     $01750, tries
 3:      mov     $ERR+CMDB+R1+067, r0    / CMD55 (APP_CMD), RCA 0
         clr     r1
         clr     r2
         jsr     pc, cmd
-        mov     $ERR+CMDB+R1+051, r0    / ACMD41: the OCR is 0xFF8000 (2.7 .. 3.6 V), no HCS (cards of 2 GB or less)
+        mov     $ERR+CMDB+R1+051, r0    / ACMD41: the OCR is 0xFF8000 (2.7 .. 3.6 V), HCS only if CMD8 was answered (a card of 2 GB or less ignores it)
         mov     $0100000, r1
-        mov     $0377, r2
+        mov     hcsh, r2
         jsr     pc, cmd
         tst     r2                      / bit 31 of the reply: the card is ready
         blt     4f
@@ -441,6 +445,7 @@ pow10:
 pow10end:
 stage:  .word   0
 tries:  .word   0
+hcsh:   .word   0
 ocrl:   .word   0
 ocrh:   .word   0
 rca:    .word   0

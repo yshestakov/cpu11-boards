@@ -15,13 +15,16 @@
         BUF3    = 024000                / a sector of a file that is dumped
         DUMPMAX = 04000                 / files of this size (2048 bytes) or less are dumped
 
+        .ifndef PHYINIT
+        PHYINIT = 0374
+        .endif
         .text
         . = 01000
 start:  mov     $01000, sp
         jsr     pc, sdvec
         mov     $banner, r0
         jsr     pc, puts
-        mov     $0374, r0
+        mov     $PHYINIT, r0
         jsr     pc, setphy
         jsr     pc, sdinit
 
@@ -69,7 +72,7 @@ start:  mov     $01000, sp
 7:      jsr     pc, crlf
         add     $2, spp
         br      2b
-9:      mov     $0374, r0
+9:      mov     $PHYINIT, r0
         tst     best
         beq     10f
         mov     best, r0
@@ -403,7 +406,11 @@ enddmsg:.byte   015, 012
         .asciz  "END"
         .byte   015, 012, 0
         .even
+        .ifdef  NANO
+speeds: .word   2, 3, 4, 6, 010, 0               / the dividers count system clocks of 22.5 .. 49.5 MHz (see sdrawspeed.s)
+        .else
 speeds: .word   2, 3, 4, 6, 010, 014, 020, 0
+        .endif
 spp:    .word   0
 best:   .word   0
 nent:   .word   0

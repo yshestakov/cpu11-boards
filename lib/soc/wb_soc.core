@@ -247,6 +247,41 @@ filesets:
     files:
       - tst/vm1_psrambench.mem: {file_type: mem, copyto: test.mem}
 
+  # the SD card test (tst/sdnano.s = sdtest.s, tst/build_sd_nano.sh) as a RAM image of the Tang Nano 9K: start through the vectors / the words 0 and 2 (vm2 vm3 lsi f11 am4), or jmp at address 0 (vm1 t11)
+  image_sdnano_vec:
+    files:
+      - tst/sdnano_vec.mem: {file_type: mem, copyto: test.mem}
+
+  image_sdnano_jmp:
+    files:
+      - tst/sdnano_jmp.mem: {file_type: mem, copyto: test.mem}
+
+  # the raw read speed of the SD card (tst/sdrawspeed.s through sdnano.s with SPEED = 1; needs TIMER = 1)
+  image_sdspeed_vec:
+    files:
+      - tst/sdspeed_vec.mem: {file_type: mem, copyto: test.mem}
+
+  image_sdspeed_jmp:
+    files:
+      - tst/sdspeed_jmp.mem: {file_type: mem, copyto: test.mem}
+
+  # the root directory of the first partition (FAT12, tst/sdls.s) and the speed of reading a file (tst/sdspeed.s, needs TIMER = 1), through sdnano.s
+  image_sdls_vec:
+    files:
+      - tst/sdls_vec.mem: {file_type: mem, copyto: test.mem}
+
+  image_sdls_jmp:
+    files:
+      - tst/sdls_jmp.mem: {file_type: mem, copyto: test.mem}
+
+  image_sdfspeed_vec:
+    files:
+      - tst/sdfspeed_vec.mem: {file_type: mem, copyto: test.mem}
+
+  image_sdfspeed_jmp:
+    files:
+      - tst/sdfspeed_jmp.mem: {file_type: mem, copyto: test.mem}
+
   # the same for the vm2 (starts through the words 0 and 2)
   image_vm2_psrambench:
     files:
@@ -271,7 +306,7 @@ filesets:
 targets:
   default:
     filesets: [rtl]
-    filesets_append: ["image_vm2? (image_vm2)", "image_vm2_memtest? (image_vm2_memtest)", "image_vm1_memtest? (image_vm1_memtest)", "image_vm1_psrambench? (image_vm1_psrambench)", "image_vm2_psrambench? (image_vm2_psrambench)", "image_none? (image_none)", "image_vm3_mmutest? (image_vm3_mmutest)", "image_vm1? (image_vm1)", "image_dbg_demo_vm2? (image_dbg_demo_vm2)", "image_dbg_demo_vm3? (image_dbg_demo_vm3)", "image_dbg_demo_t11? (image_dbg_demo_t11)", "image_dbg_demo_vm1? (image_dbg_demo_vm1)", "image_boot_vm2? (image_boot_vm2)", "image_vm3? (image_vm3)", "image_am4? (image_am4)", "image_lsi? (image_lsi)", "image_boot_vm3? (image_boot_vm3)", "image_boot_am4? (image_boot_am4)", "image_f11? (image_f11)", "image_t11? (image_t11)", "image_boot_f11? (image_boot_f11)", "image_boot_t11? (image_boot_t11)"]
+    filesets_append: ["image_vm2? (image_vm2)", "image_vm2_memtest? (image_vm2_memtest)", "image_vm1_memtest? (image_vm1_memtest)", "image_vm1_psrambench? (image_vm1_psrambench)", "image_vm2_psrambench? (image_vm2_psrambench)", "image_sdnano_vec? (image_sdnano_vec)", "image_sdnano_jmp? (image_sdnano_jmp)", "image_sdspeed_vec? (image_sdspeed_vec)", "image_sdspeed_jmp? (image_sdspeed_jmp)", "image_sdls_vec? (image_sdls_vec)", "image_sdls_jmp? (image_sdls_jmp)", "image_sdfspeed_vec? (image_sdfspeed_vec)", "image_sdfspeed_jmp? (image_sdfspeed_jmp)", "image_none? (image_none)", "image_vm3_mmutest? (image_vm3_mmutest)", "image_vm1? (image_vm1)", "image_dbg_demo_vm2? (image_dbg_demo_vm2)", "image_dbg_demo_vm3? (image_dbg_demo_vm3)", "image_dbg_demo_t11? (image_dbg_demo_t11)", "image_dbg_demo_vm1? (image_dbg_demo_vm1)", "image_boot_vm2? (image_boot_vm2)", "image_vm3? (image_vm3)", "image_am4? (image_am4)", "image_lsi? (image_lsi)", "image_boot_vm3? (image_boot_vm3)", "image_boot_am4? (image_boot_am4)", "image_f11? (image_f11)", "image_t11? (image_t11)", "image_boot_f11? (image_boot_f11)", "image_boot_t11? (image_boot_t11)"]
     toplevel: wb_soc
     parameters: [WB_SOC_CPU]
 

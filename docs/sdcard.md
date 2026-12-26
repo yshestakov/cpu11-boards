@@ -272,3 +272,86 @@ On every CPU the card initialised on the first attempt, the CID, RCA and OCR are
 identical on all six (the same checksum of the printed text as the first `vm2` run). What this does **not** show: `sdls`/`sdget`/`sdspeed` were not run on the other CPUs (only the register-level path of `sdtest`), the
 CPUs were not compared at other SD clock dividers, and the MMU-on memory (vm3, f11 above 64 KB) is not exercised by the SD programs. `vm3` was programmed from a build whose log lost its final "make exit" line
 (the files are complete, its fit and timing summaries exist); the other five finished with exit 0.
+
+## Tang Nano 9K (2026-12-27)
+
+The microSD slot of the Nano 9K (pins in [board-nano9k.md](board-nano9k.md), "microSD slot": CLK 36, CMD 37, DAT3 38, DAT0 39, bank 2, 3.3 V; external 10 kOhm pull-ups on CMD, DAT3 and DAT0, a 0 Ohm series resistor on CLK; DAT1, DAT2 and the card detect are not wired) is
+**1-bit SD mode**, the same `wb_sdio` as on the DE0 (`NUMIO = 1`, `LGFIFO = 10`) at 17777400 on the `x_*` port of `wb_soc`. Macro `NANO9K_SDIO` of `nano9k_top.v` (ports `sd_clk sd_cmd sd_dat0 sd_dat3`), pins in `boards/nano9k/syn/nano9k_sd.cst`, fileset `sdio` of `nano9k.core`.
+Targets `<cpu>_psram_sd_22_5` (all seven CPUs, RAM in the PSRAM, 22.5 MHz).
+
+Differences from the DE0 and the QA7:
+
+- **No boot ROM and no tape reader** on the 9K: the program is a RAM image that `wb_psram` copies into the PSRAM after the reset (`lib/soc/tst/sdnano.s` = `sdtest.s` with the start words, `build_sd_nano.sh` makes `sdnano_vec.mem` for vm2 vm3 lsi f11 am4 and `sdnano_jmp.mem` for vm1 t11; flags `image_sdnano_vec` / `image_sdnano_jmp` of `wb_soc`).
+- **The SD clock** is the system clock / (4 x divider) (the PHY divider of the controller counts system clocks): at 22.5 MHz the divider 0xFC of the DE0 would give 22 kHz, so the image sets 023 octal (about 240 kHz, `PHYINIT` of `sdtest.s`; the other builds of `sdtest.s` keep 0374).
+- **SDHC / SDXC**: the card of this board is a 64 GB microSDXC. `sdlib.s` sent ACMD41 without HCS (written for cards of 2 GB or less), which leaves a high capacity card busy for ever; it now sets HCS (bit 30) when CMD8 was answered by the card (the error bit of the CMD8 status is clear: the card answered; a card that does not answer, an SD 1.x card, is initialised as before). On the 9K card the OCR is `C0FF8000` (ready and CCS: high capacity). **The DE0 and QA7 programs and tapes were not rebuilt or re-run with this change** (the committed `.lda` files are the old ones).
+- **Gowin**: see "FuseSoC conventions" in `AGENTS.md` (one `.cst`, the `default_nettype` leak of the controller files).
+
+### Results on the Nano 9K (2026-12-27)
+
+The card in the slot is a 64 GB microSDXC (MBR with one partition of type 07, an exFAT volume from LBA 0x8000; CID `FE34 3253 4400 0000 2000 0002 5201 A5E7`, RCA 1, **OCR `C0FF8000`**: ready, CCS = high capacity, block addressed).
+
+**`sdtest` (init, CMD17 of block 0) on all seven CPUs**, targets `<cpu>_psram_sd_22_5` (RAM in the PSRAM, 22.5 MHz, one run each, the card in the slot all the time): vm1, vm2, vm3, lsi, am4, f11 and t11 print the same CID, RCA and OCR and
+the same block 0 (the MBR, `LAST 55AA`) and `OK`.
+
+| CPU | logic elements | Fmax in the report | `sdtest` |
+|---|---|---|---|
+| vm1 | 5,288 | 37.8 MHz | OK |
+| vm2 | 5,528 | 30.6 MHz | OK |
+| vm3 | 7,215 | 27.0 MHz | OK |
+| lsi | 5,171 | 34.3 MHz | OK |
+| am4 | 4,462 | 35.1 MHz | OK |
+| f11 | 6,804 | 35.3 MHz | OK |
+| t11 | 5,132 | 32.3 MHz | OK |
+
+(the logic element counts are the `LUT,ALU,ROM16` lines of the reports of the builds). These numbers are what the program printed, not a comparison of the CPUs.
+
+**Raw read speed** (`sdrawspeed.s` through `sdnano.s`, `SPEED = 1`, targets `<cpu>_psram_sd_speed_<MHz>`, `wb_timer` counters): the first 512 sectors (256 KB) read one by one with CMD17 into the RAM (the PSRAM) and thrown away, 1-bit SD mode, for each divider of the PHY register (the SD clock is
+derived from the system clock by the divider; **dividers 1 and 2 take the same time**, so the fastest clock is that of the divider 2 (the formula was not checked on a scope: the times scale roughly with the divider and the system clock). One run each.
+
+| CPU, clock | divider | time for 256 KB | KB/s | ms per sector | bus cycles per sector |
+|---|---|---|---|---|---|
+| vm2, 22.5 MHz | 1 / 2 | 0.526 s | 498 | 1.03 | 4,343 |
+| | 3 | 0.718 s | 365 | 1.40 | 5,954 |
+| | 4 | 1.102 s | 238 | 2.15 | 9,178 |
+| | 6 | 1.869 s | 140 | 3.65 | 15,627 |
+| | 8 | 2.638 s | 99 | 5.15 | 22,087 |
+| lsi, 22.5 MHz | 1 / 2 | 0.681 s | 385 | 1.33 | 3,270 |
+| | 3 | 0.873 s | 300 | 1.71 | 4,238 |
+| | 4 | 1.258 s | 208 | 2.46 | 6,174 |
+| | 6 | 2.027 s | 129 | 3.96 | 10,046 |
+| lsi, 49.5 MHz | 1 / 2 | 0.356 s | 736 | 0.70 | 3,789 |
+| | 3 | 0.444 s | 591 | 0.87 | 4,755 |
+| | 4 | 0.618 s | 424 | 1.21 | 6,687 |
+| | 6 | 0.967 s | 271 | 1.89 | 10,553 |
+| | 8 | 1.316 s | 199 | 2.57 | 14,424 |
+
+The speed grows with the system clock because the SD clock is derived from it (no DDR, no SERDES): **a faster card clock needs a faster system clock or a different front end** (the card and the slot allow 25 MHz and 4 bits; this slot has only DAT0, 1-bit). At the fastest clock the transfer is
+the SD clock plus the copy by the CPU (128 words with 2 bridge accesses each), see the DE0 numbers above; the vm2 is faster than the lsi at the same clock in this test (the lsi needs more bus cycles for the copy loop? **not investigated**). The multi-block read (CMD18) and files from a FAT volume were not run on the 9K.
+
+The first run of `lsi_psram_sd_speed_22_5` and `_49_5` after a bitstream load printed nothing twice (the banner too) and ran on the repeat, the known transient of the first bridge after a load.
+
+### The FAT12 volume of the card (2026-12-27)
+
+The card was partitioned with three entries: 1: type 0E, LBA 2048 (0x800), 28,672 sectors (14 MB), **FAT12** (the BPB says so; this one holds the JPEG); 2: type 0E, LBA 0x7800, 496,624 sectors (242 MB), FAT16; 3: type 0C, LBA 0x81800, about 60 GB, FAT32. `sdfat.s` (FAT12 only) mounts the **first** partition.
+
+**`sdls` (root directory), `<cpu>_psram_sd_ls_<MHz>`** on the vm2 at 22.5 MHz: `PART 0000 0800 SPC 0008 FATS 0002 0010 ROOT 0000 0828 0200` (the partition at LBA 0x800, 8 sectors per cluster, 2 FATs of 16 sectors, 512 root entries), one file: `IMG_20~1 JPG 2579818` (2,579,818 bytes, 630 clusters, the chain is followed to its end: `ok`).
+The clock test of `sdls` (block 0 read again at the dividers 2 .. 8) passed all five, so `USE 0003`.
+
+**Read speed of that file, `<cpu>_psram_sd_fspeed_<MHz>`** (`sdspeed.s` with `NANO = 1`: the file in the root, the first 512 sectors = 256 KB read through the chain of clusters and thrown away, `wb_timer`, one run each):
+
+| CPU, clock | divider | time for 256 KB | KB/s | ms per sector | bus cycles per sector |
+|---|---|---|---|---|---|
+| vm2, 22.5 MHz | 2 | 0.674 s | 389 | 1.32 | 5,505 |
+| | 3 | 0.913 s | 287 | 1.78 | 7,514 |
+| | 4 | 1.391 s | 188 | 2.72 | 11,531 |
+| | 6 | 2.348 s | 112 | 4.59 | 19,572 |
+| | 8 | 3.306 s | 79 | 6.46 | 27,617 |
+| lsi, 49.5 MHz | 2 | 0.454 s | 577 | 0.89 | 4,809 |
+| | 3 | 0.563 s | 465 | 1.10 | 6,014 |
+| | 4 | 0.781 s | 336 | 1.53 | 8,425 |
+| | 6 | 1.216 s | 216 | 2.37 | 13,244 |
+| | 8 | 1.651 s | 159 | 3.22 | 18,062 |
+
+Reading through the file system is 22 to 28 % slower than the raw sectors of the table above (498 and 736 KB/s at the divider 2): one lookup of the FAT per cluster of 8 sectors, and the clusters are not read with CMD18.
+Not done on the 9K: the transfer of the whole file to the host (`sdget.s` needs the line clock, which these targets do not have, and `ena_timer` is tied low), the FAT16 and FAT32 volumes, CMD18 reads. The first run of `lsi_psram_sd_fspeed_49_5` printed nothing twice before the third run worked (the known transient after a load).
+The programs are `sdls.s` and `sdspeed.s` through `sdnano.s` (`LS = 1`, `FSPEED = 1`, `NANO = 1`, built by `build_sd_nano.sh`); the file name `IMG_20~1JPG` is in `sdspeed.s` (`namef`).

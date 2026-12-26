@@ -41,6 +41,12 @@
 `ifndef NANO9K_PS_PAIR
 `define NANO9K_PS_PAIR 1
 `endif
+`ifndef NANO9K_SDIO_BASE
+`define NANO9K_SDIO_BASE 22'o17777400  // the SD card: 16 registers of 4 bytes
+`endif
+`ifndef NANO9K_SDIO_MASK
+`define NANO9K_SDIO_MASK 22'o17777700
+`endif
 `ifndef NANO9K_DEBUG
 `define NANO9K_DEBUG 0
 `endif
@@ -87,6 +93,13 @@ module nano9k
    inout   [15:0] IO_psram_dq,
    output   [1:0] O_psram_reset_n,
    output   [1:0] O_psram_cs_n
+`endif
+`ifdef NANO9K_SDIO
+ ,
+   output         sd_clk,           // the microSD slot (1-bit SD mode: DAT1 and DAT2 are not wired, no card detect)
+   inout          sd_cmd,
+   inout          sd_dat0,
+   input          sd_dat3
 `endif
 );
 
@@ -211,6 +224,11 @@ wb_soc #(
 `ifdef NANO9K_TIMER
    .TIMER(1),                               // wb_timer at 17777500: clock and bus cycle counters
 `endif
+`ifdef NANO9K_SDIO
+   .XSLV(1),                                // wb_sdio on the x_* port: 16 registers of 4 bytes at 17777400
+   .XSLV_BASE(`NANO9K_SDIO_BASE),
+   .XSLV_MASK(`NANO9K_SDIO_MASK),
+`endif
    .LINK_BAUD(`NANO9K_LINK_BAUD)
 ) soc
 (
@@ -283,7 +301,32 @@ wb_soc #(
    .mem_we_o(mem_we),
    .mem_sel_o(mem_sel),
    .mem_ack_i(mem_ack)
+`ifdef NANO9K_SDIO
+   ,
+   .x_adr_o(x_adr), .x_dat_o(x_dat_w), .x_dat_i(x_dat_r), .x_cyc_o(x_cyc), .x_stb_o(x_stb),
+   .x_we_o(x_we), .x_sel_o(x_sel), .x_ack_i(x_ack)
+`endif
 );
+
+`ifdef NANO9K_SDIO
+//______________________________________________________________________________
+//
+// The microSD slot: wb_sdio (the ZipCPU SDIO controller behind a 16/32 bit bridge, docs/sdcard.md), 1-bit SD mode. The SD clock is the system clock / 4 at most,
+// the PHY divider of the controller is relative to 100 MHz (at 22.5 MHz the divider values are 4.4 times slower). SD_DAT3 is only an input with a pull-up.
+//
+wire [21:0] x_adr;
+wire [15:0] x_dat_w, x_dat_r;
+wire        x_cyc, x_stb, x_we, x_ack;
+wire  [1:0] x_sel;
+
+wb_sdio #(.ADDR_W(22), .LGFIFO(10)) sdcard
+(
+   .wb_clk_i(sys_clk_p), .wb_rst_i(sys_rst),
+   .wb_adr_i(x_adr), .wb_dat_i(x_dat_w), .wb_dat_o(x_dat_r),
+   .wb_cyc_i(x_cyc), .wb_stb_i(x_stb), .wb_we_i(x_we), .wb_sel_i(x_sel), .wb_ack_o(x_ack),
+   .sd_clk_o(sd_clk), .sd_cmd_io(sd_cmd), .sd_dat_io(sd_dat0), .irq_o()
+);
+`endif
 
 assign led = ~leds[5:0];
 

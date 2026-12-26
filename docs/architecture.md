@@ -101,7 +101,7 @@ with bit 0 = 1 register 1 (`seg_hex2/3`), both take the whole data bus, reads re
 ### Interrupts
 
 The console interrupt requests go through `wb_vic` with priority 7 (`UART_PRIO`), the vectors are 060
-(receiver) and 064 (transmitter). The vm2 has one vectored request input (priority 7). Simplified flow:
+(receiver) and 064 (transmitter). The vm2 has one vectored request input (priority 7; the adapters of vm1, vm2, lsi and am4 feed it with `irq_i[7] | irq_i[5]`). With `XIRQ = 1` a board peripheral is one more source (`x_irq_i`, `X_VEC` 0200, `X_PRIO` BR5: the SD card of the Nano 9K, docs/sdcard.md). Simplified flow:
 
 ```mermaid
 sequenceDiagram

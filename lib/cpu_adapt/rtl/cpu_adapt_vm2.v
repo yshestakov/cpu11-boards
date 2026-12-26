@@ -8,8 +8,8 @@
 //    ios = 1:  {9'b111111111, adr[12:0]}     I/O page, 17760000 .. 17777777
 //    ios = 0:  {6'b000000,    adr[15:0]}     memory space, 0 .. 177777
 //
-// Interrupts: the vm2 takes one vectored request (VIRQ), the one of priority 7
-// (irq_i[7]). The vector comes from wb_vic through wbi_dat_i, handshaked by
+// Interrupts: the vm2 takes one vectored request (VIRQ) from irq_i[7] | irq_i[5]: the CPU masks it by the PSW bit 7 only, so the levels 7 and 5 of wb_vic
+// (the console and the SD card) are the same request for it, 4 and 6 are not wired. The vector comes from wb_vic through wbi_dat_i, handshaked by
 // wbi_stb_o/wbi_ack_i, wbi_una_o marks the unaddressed (start address) read.
 //
 // start_i / boot_i: start_i: unaddressed-read word, [15:8] start address, [7] FIS control; the CPU gets it through the vector
@@ -76,7 +76,7 @@ vm2_wb #(.VM2_CORE_FIX_PREFETCH(FIX_PREFETCH)) cpu
    .vm_aclo(aclo_i),
    .vm_halt(halt_i),
    .vm_evnt(evnt_i),
-   .vm_virq(irq_i[7]),
+   .vm_virq(irq_i[7] | irq_i[5]),
 
    .wbm_gnt_i(bus_gnt_i),
    .wbm_ios_o(ios),

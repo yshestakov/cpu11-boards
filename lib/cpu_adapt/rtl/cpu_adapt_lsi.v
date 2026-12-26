@@ -7,7 +7,7 @@
 //    ios = 1:  {9'b111111111, adr[12:0]}     I/O page, 17760000 .. 17777777
 //    ios = 0:  {6'b000000,    adr[15:0]}     memory space, 0 .. 177777
 //
-// Interrupts: one vectored request (VIRQ) from irq_i[7], the halt request halt_i and the timer
+// Interrupts: one vectored request (VIRQ) from irq_i[7] | irq_i[5] (the PSW bit 7 masks it: the levels 7 and 5 of wb_vic are the same request, 4 and 6 are not wired), the halt request halt_i and the timer
 // event evnt_i go straight to the CPU.
 //
 // start_i is not used. boot_i is the boot mode selector of the CPU (vm_bsel): 00/01 start from
@@ -77,7 +77,7 @@ lsi_wb #(.LSI11_ORIGINAL_MICROM(ORIGINAL_MICROM)) cpu
    .vm_aclo(aclo_i),
    .vm_halt(halt_i),
    .vm_evnt(evnt_i),
-   .vm_virq(irq_i[7]),
+   .vm_virq(irq_i[7] | irq_i[5]),
    .vm_bsel(boot_i),
 
    .wbm_gnt_i(bus_gnt_i),

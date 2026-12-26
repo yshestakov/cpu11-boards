@@ -515,6 +515,34 @@ filesets:
     files:
       - syn/nano9k_f11_psram_sd_irq_22_5.v: {file_type: verilogSource}
 
+  defs_vm1_psram_sd_rom_22_5:
+    files:
+      - syn/nano9k_vm1_psram_sd_rom_22_5.v: {file_type: verilogSource}
+
+  defs_vm2_psram_sd_rom_22_5:
+    files:
+      - syn/nano9k_vm2_psram_sd_rom_22_5.v: {file_type: verilogSource}
+
+  defs_vm3_psram_sd_rom_22_5:
+    files:
+      - syn/nano9k_vm3_psram_sd_rom_22_5.v: {file_type: verilogSource}
+
+  defs_lsi_psram_sd_rom_22_5:
+    files:
+      - syn/nano9k_lsi_psram_sd_rom_22_5.v: {file_type: verilogSource}
+
+  defs_am4_psram_sd_rom_22_5:
+    files:
+      - syn/nano9k_am4_psram_sd_rom_22_5.v: {file_type: verilogSource}
+
+  defs_f11_psram_sd_rom_22_5:
+    files:
+      - syn/nano9k_f11_psram_sd_rom_22_5.v: {file_type: verilogSource}
+
+  defs_t11_psram_sd_rom_22_5:
+    files:
+      - syn/nano9k_t11_psram_sd_rom_22_5.v: {file_type: verilogSource}
+
   # psram_soc filesets end
 
   # ladder filesets begin
@@ -1295,6 +1323,48 @@ targets:
     description: F11 SoC at 22.5 MHz with the RAM in the embedded PSRAM, the interrupt of the SD controller, vector 0200 BR5 (sdirq)
     filesets: [defs_f11_psram_sd_irq_22_5, sdio, rtl, psram_soc, constraints]
     flags: {cpu_f11: true, image_sdirq_vec: true}
+
+  vm1_psram_sd_rom_22_5:
+    <<: *default
+    description: VM1 SoC at 22.5 MHz with the RAM in the embedded PSRAM, the boot ROM and the paper tape reader, the program is an .lda tape (the SD card tests)
+    filesets: [defs_vm1_psram_sd_rom_22_5, sdio, rtl, psram_soc, constraints]
+    flags: {cpu_vm1: true, image_none: true}
+
+  vm2_psram_sd_rom_22_5:
+    <<: *default
+    description: VM2 SoC at 22.5 MHz with the RAM in the embedded PSRAM, the boot ROM and the paper tape reader, the program is an .lda tape (the SD card tests)
+    filesets: [defs_vm2_psram_sd_rom_22_5, sdio, rtl, psram_soc, constraints]
+    flags: {cpu_vm2: true, image_none: true}
+
+  vm3_psram_sd_rom_22_5:
+    <<: *default
+    description: VM3 SoC at 22.5 MHz with the RAM in the embedded PSRAM, the boot ROM and the paper tape reader, the program is an .lda tape (the SD card tests)
+    filesets: [defs_vm3_psram_sd_rom_22_5, sdio, rtl, psram_soc, constraints]
+    flags: {cpu_vm3: true, image_none: true}
+
+  lsi_psram_sd_rom_22_5:
+    <<: *default
+    description: LSI SoC at 22.5 MHz with the RAM in the embedded PSRAM, the boot ROM and the paper tape reader, the program is an .lda tape (the SD card tests)
+    filesets: [defs_lsi_psram_sd_rom_22_5, sdio, rtl, psram_soc, constraints]
+    flags: {cpu_lsi: true, image_none: true}
+
+  am4_psram_sd_rom_22_5:
+    <<: *default
+    description: AM4 SoC at 22.5 MHz with the RAM in the embedded PSRAM, the boot ROM and the paper tape reader, the program is an .lda tape (the SD card tests)
+    filesets: [defs_am4_psram_sd_rom_22_5, sdio, rtl, psram_soc, constraints]
+    flags: {cpu_am4: true, image_none: true}
+
+  f11_psram_sd_rom_22_5:
+    <<: *default
+    description: F11 SoC at 22.5 MHz with the RAM in the embedded PSRAM, the boot ROM and the paper tape reader, the program is an .lda tape (the SD card tests)
+    filesets: [defs_f11_psram_sd_rom_22_5, sdio, rtl, psram_soc, constraints]
+    flags: {cpu_f11: true, image_none: true}
+
+  t11_psram_sd_rom_22_5:
+    <<: *default
+    description: T11 SoC at 22.5 MHz with the RAM in the embedded PSRAM, the boot ROM and the paper tape reader, the program is an .lda tape (the SD card tests)
+    filesets: [defs_t11_psram_sd_rom_22_5, sdio, rtl, psram_soc, constraints]
+    flags: {cpu_t11: true, image_none: true}
 
   # psram_soc targets end
 

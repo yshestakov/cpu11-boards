@@ -148,7 +148,15 @@ PSRAM_SOC = [
     ('vm1_psram_sd_irq_22_5', 'vm1', 'image_sdirq_jmp', 15, 1280, 'the interrupt of the SD controller, vector 0200 BR5 (sdirq)', 22.5),
     ('t11_psram_sd_irq_22_5', 't11', 'image_sdirq_jmp', 15, 1280, 'the interrupt of the SD controller, vector 0200 BR5 (sdirq)', 22.5),
     ('am4_psram_sd_irq_22_5', 'am4', 'image_sdirq_vec', 15, 1280, 'the interrupt of the SD controller, vector 0200 BR5 (sdirq)', 22.5),
-    ('f11_psram_sd_irq_22_5', 'f11', 'image_sdirq_vec', 15, 1280, 'the interrupt of the SD controller, vector 0200 BR5 (sdirq)', 22.5),]
+    ('f11_psram_sd_irq_22_5', 'f11', 'image_sdirq_vec', 15, 1280, 'the interrupt of the SD controller, vector 0200 BR5 (sdirq)', 22.5),
+    # the boot ROM (absolute loader at 0173000) instead of an image: the .lda tapes of lib/soc/tst/*_nano.lda are loaded over the link, the SD slot and wb_timer are there
+    ('vm1_psram_sd_rom_22_5', 'vm1', 'image_none', 15, 0, 'the boot ROM and the paper tape reader, the program is an .lda tape (the SD card tests)', 22.5),
+    ('vm2_psram_sd_rom_22_5', 'vm2', 'image_none', 15, 0, 'the boot ROM and the paper tape reader, the program is an .lda tape (the SD card tests)', 22.5),
+    ('vm3_psram_sd_rom_22_5', 'vm3', 'image_none', 15, 0, 'the boot ROM and the paper tape reader, the program is an .lda tape (the SD card tests)', 22.5),
+    ('lsi_psram_sd_rom_22_5', 'lsi', 'image_none', 15, 0, 'the boot ROM and the paper tape reader, the program is an .lda tape (the SD card tests)', 22.5),
+    ('am4_psram_sd_rom_22_5', 'am4', 'image_none', 15, 0, 'the boot ROM and the paper tape reader, the program is an .lda tape (the SD card tests)', 22.5),
+    ('f11_psram_sd_rom_22_5', 'f11', 'image_none', 15, 0, 'the boot ROM and the paper tape reader, the program is an .lda tape (the SD card tests)', 22.5),
+    ('t11_psram_sd_rom_22_5', 't11', 'image_none', 15, 0, 'the boot ROM and the paper tape reader, the program is an .lda tape (the SD card tests)', 22.5),]
 
 def name(f):
     return ('%g' % f).replace('.', '_')
@@ -221,6 +229,8 @@ def generate():
             extra = dict(extra, DEBUG=1)
         if img.endswith('psrambench') or 'sdspeed' in img or 'sdfspeed' in img:
             extra = dict(extra, TIMER=1)
+        if '_rom_' in tname:   # the boot ROM and the reader on channel 1: the PSRAM is empty (no image), the program is an .lda tape served by cpu11_mux.py --lda (docs/bootrom.md, docs/sdcard.md)
+            extra = dict(extra, BOOT_ROM=1, TIMER=1)
         sd = '_psram_sd_' in tname
         if sd:
             extra = dict(extra, SDIO=1)

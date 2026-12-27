@@ -457,7 +457,7 @@ kill -USR1 $(cat /tmp/cpu11.pid)      # warm reset: the loader loads the tape ag
 # another program: stop the bridge and start it again with another --lda FILE, then the warm reset; no new bitstream
 ```
 
-The tapes are made by `lib/soc/tst/build_sd_nano.sh` (same sources as the DE0 tapes with `PHYINIT = 027` for the slow SD start-up clock and `NANO = 1`; start 01000): `sdtest_nano.lda` (2051 bytes), `sdirq_nano.lda` (2359), `sdrawspeed_nano.lda` (2222), `sdls_nano.lda` (4206), `sdspeed_nano.lda` (3509, needs the file `IMG_20~1JPG` of the card).
+The tapes are made by `lib/soc/tst/build_sd_nano.sh` (same sources as the DE0 tapes with `PHYINIT = 027` for the slow SD start-up clock and `NANO = 1`; start 01000): `sdtest_nano.lda` (2051 bytes), `sdirq_nano.lda` (2359), `sdrawspeed_nano.lda` (2222), `sdls_nano.lda` (4206), `sdspeed_nano.lda` (3509, needs the file `IMG_20~1JPG` of the card). `sdboot_nano.lda` (2258) boots RT-11 from the card ([rt11_sd.md](rt11_sd.md) section 8; reads only; run in SIMH, not yet on the board).
 
 **Results on the board (2026-12-27, 22.5 MHz, one run each):**
 

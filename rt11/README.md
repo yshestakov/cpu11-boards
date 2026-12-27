@@ -15,11 +15,14 @@
 | Special functions `373` (size), `200` SETTBL, `201` GETTBL, `202` SETHI, `203` RAWRD, `204` LASTST | done, run on the model (373 is what `INITIALIZE` / `DIRECTORY` use) |
 | Errors: hard error and `EOF$`, retries (3 for a read, 1 for a write, per sector), read-only and unmapped units | done, run on the model with injected failures |
 | Card initialisation at the first request (polled, at fork level) | done on the model; **the same sequence as `sdtest.s`, but the handler itself has not been run on the board** |
-| `.DRSET` options (CSR, vector), `.DRBOT` and the boot unit from sector 1, the XM monitor | not done |
+| `.DRBOT` (the primary boot of the SD volume) and the boot unit of SD0: from the record in sector 1 | done, run on the model: RT-11FB and RT-11SJ V05.03 boot from the card image with `lib/soc/tst/sdboot.s` (`tools/simh/boot_test.sh`); not run on the board |
+| `.DRSET` options (CSR, vector), the XM monitor | not done |
 | `SDSCAN.SAV` (`SD_SCAN` of docs/rt11_sd.md: an RT-11 name has no underscore; `SDSCAN.MAC`, loads the table from `RT11SDIO.INI`) | done, run on the model: 18 cases against `tools/rt11sd_map.py` (`tools/simh/scan_cases.py`); not run on the board or on a real card |
 
 Rules that cost time: a handler is loaded anywhere, so every address of a label is PC-relative (`MOV PC,R2` / `ADD #LABEL-.,R2`; `MOV #LABEL,R2` writes at the link address
 into the system); a source line longer than about 130 columns (tabs as 8) breaks MACRO's parse silently; MACRO keeps six characters of a symbol; the unit is in bits 0..2 of `Q$UNIT`.
+
+Boot: `COPY/BOOT:SD SD0:RT11FB.SYS SD0:` writes the bootstrap (the volume needs `SD.SYS` and the monitor); `rt11sd_map.py write` puts the boot record into sector 1; the tape `lib/soc/tst/sdboot_nano.lda` boots. The handler fills SD0: from the record at its first read or write; `SETTBL` (`SDSCAN`) then keeps that entry.
 
 Tests: `rt11/test/SDT.MAC`, `rt11/test/SDSET.MAC`, run by `tools/simh/sd_test.sh` (see `tools/simh/README.md`); `SDSCAN`: `sd_test.sh scan` (one card) and `tools/simh/scan_cases.py` (18 cards). Run `INSTALL SD`, `LOAD SD`, then `RUN SDSCAN`. It maps all or nothing: the INI is parsed completely first; a file that cannot be mapped (fragmented, missing) is printed and stays unmapped.
 

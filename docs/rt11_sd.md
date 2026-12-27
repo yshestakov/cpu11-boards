@@ -188,7 +188,7 @@ flowchart TD
 
 Details that matter:
 
-- **Boot sector** (offsets in bytes, from the exFAT specification, to be checked against it and against `mkfs.exfat` output when the code is written): `FileSystemName` `EXFAT   ` at 3, `PartitionOffset` 64 (u64), `FatOffset` 80 and `FatLength` 84, `ClusterHeapOffset` 88, `ClusterCount` 92, `FirstClusterOfRootDirectory` 96 (u32 each, in sectors from the start of the partition), `BytesPerSectorShift` 108, `SectorsPerClusterShift` 109, `NumberOfFats` 110. Cluster `c` starts at sector `part + ClusterHeapOffset + ((c - 2) << SectorsPerClusterShift)`.
+- **Boot sector** (offsets in bytes, from the exFAT specification; **checked 2026-12-27 against the output of `mkfs.exfat` of exfatprogs 1.2.2 and accepted by its `fsck.exfat`**: `tools/test_rt11sd_map.py`): `FileSystemName` `EXFAT   ` at 3, `PartitionOffset` 64 (u64), `FatOffset` 80 and `FatLength` 84, `ClusterHeapOffset` 88, `ClusterCount` 92, `FirstClusterOfRootDirectory` 96 (u32 each, in sectors from the start of the partition), `BytesPerSectorShift` 108, `SectorsPerClusterShift` 109, `NumberOfFats` 110. Cluster `c` starts at sector `part + ClusterHeapOffset + ((c - 2) << SectorsPerClusterShift)`.
 - **Directory entries** are 32 bytes. A file is an **entry set**: `85` File (byte 1 = secondary count), `C0` Stream Extension, then one or more `C1` File Name entries (15 UTF-16 characters each at bytes 2..31). Stream entry: flags at 1 (bit 0 allocation possible, **bit 1 `NoFatChain`**), `NameLength` at 3, `ValidDataLength` at 8 (u64), `FirstCluster` at 20 (u32), `DataLength` at 24 (u64). Types `81` bitmap, `82` up-case table, `83` label are skipped; an entry with bit 7 clear is deleted; type `00` ends the directory. The root directory has no stream entry: it is always a FAT chain. **`RT11SDIO.INI` and the volume files have a stream entry and may carry `NoFatChain`: for such a file the FAT entries are undefined, so every read of a file (the INI too) must honour the flag** (consecutive clusters from `FirstCluster`), and follow the FAT only when it is clear.
 - **Contiguous** means: `NoFatChain` is set (the clusters are consecutive and the FAT is not used for the file), or, without the flag, the FAT chain (32-bit entries, end of chain `>= FFFFFFF8`) has `ceil(DataLength / cluster bytes)` clusters and each one is the previous `+ 1`. Reading the FAT is rare then; a 32 MB file on 128 KB clusters is 256 clusters, 2 FAT sectors.
 - Only the low 32 bits of `DataLength` are used; a file over 4 GB is skipped (it is not a RT-11 volume).
@@ -254,12 +254,14 @@ Pure Python 3, standard library only (the same file as the reference scanner of 
 
 ```
 rt11sd_map.py show   <device-or-image>
-rt11sd_map.py write  <device-or-image> --volume RT11A.DSK      # finds the file in the exFAT root, checks contiguity, writes sector 1
+rt11sd_map.py write  <device-or-image> --volume RT11A.DSK [--read-only]   # finds the file in the exFAT root, checks contiguity, writes sector 1
 rt11sd_map.py clear  <device-or-image>
+rt11sd_map.py scan   <device-or-image> [--ini FILE]      # the mapping of section 9
+rt11sd_map.py make-ini <device-or-image>                 # an RT11SDIO.INI for the *.DSK files of the root
 ```
 
 - It finds START and SIZE itself with the algorithm of `SD_SCAN`, so the record cannot disagree with the scan.
-- **Safety rules** (the target is a raw device with the user's data): it writes **only sector 1**; it first prints the device name, size and the partition table and **asks for confirmation** (`--yes` for scripts); it refuses when sector 0 has no MBR signature, when partition 1 starts below sector 2 (sector 1 would belong to the partition), when sector 1 is not zero and not an earlier record (`--force` overrides), when the volume file is not contiguous; `--dry-run` reads only; `--image` works on a file and is the mode of the tests.
+- **Safety rules** (the target is a raw device with the user's data): it writes **only sector 1**; it first prints the device name, size and the partition table and **asks for confirmation** (`--yes` for scripts); it refuses when sector 0 has no MBR signature, when partition 1 starts below sector 2 (sector 1 would belong to the partition), when sector 1 is not zero and not an earlier record (`--force` overrides), when the volume file is not contiguous; `--dry-run` reads only; a regular file (an image, the mode of the tests) needs no confirmation.
 - Devices: Linux `/dev/sdX` (unmount first, needs root or the `disk` group); macOS `/dev/rdiskN` (`diskutil unmountDisk`, needs `sudo`); Windows `\\.\PhysicalDriveN` from an administrator prompt (the volume must be locked or dismounted); WSL2 sees a card reader only after `usbipd` attach or `wsl --mount \\.\PHYSICALDRIVEN --bare`. **None of this was tried here.**
 - Cards made by the SD Association format (partition at sector 32768) and by common tools (2048, 8192) leave sector 1 free. A card without an MBR (an exFAT boot sector at sector 0, sector 1 is part of it) is **refused**: sector 1 is not available there.
 - Not covered: a record per several boot volumes (one system volume only), a boot menu.
@@ -272,7 +274,7 @@ rt11sd_map.py clear  <device-or-image>
 
 ## 9. Host tool and tests
 
-- `tools/rt11sd_map.py`: the same algorithm in Python (reads a card image or device, prints the mapping, checks the contiguity; `--make-ini`). It is the golden reference for `SD_SCAN`: both are run on the same FAT32 images (made with `mkfs.exfat` on a loop file; a fragmented case is made by writing the files in an order that leaves holes, and by deleting one to leave a gap).
+- `tools/rt11sd_map.py` (**done 2026-12-27**, `tools/test_rt11sd_map.py`, 22 tests; standard library only): the same algorithm in Python (reads a card image or device, prints the mapping, checks the contiguity; `make-ini`, and the boot record commands of section 8.3). The tests build exFAT partitions with `mkfs.exfat`, put files in with a builder that does what a host does (entry sets with checksum and name hash, allocation bitmap, FAT chain or `NoFatChain`, scattered clusters, entry sets that cross a cluster boundary, a root directory of several clusters) and run `fsck.exfat` on every image, so the builder is checked by a third party; the reader is checked against the data (the sector it names holds the file's first bytes). Three mutations of the reader were run and each is caught: ignoring `NoFatChain` (11 of 22 tests fail), not checking that a FAT chain is consecutive (3 fail), not clamping to 65535 blocks (1 fails). Not covered: the Linux exfat driver's own allocator (no mount without root here): whether it sets `NoFatChain` for files written by `cp` / `dd` is still unconfirmed, the tool handles both cases. It is the golden reference for `SD_SCAN`: both are run on the same FAT32 images (made with `mkfs.exfat` on a loop file; a fragmented case is made by writing the files in an order that leaves holes, and by deleting one to leave a gap).
 - `wb_sdio_tb`: the ERR bit (section 6). `sdirq`: the error path of the ISR on the board.
 - Handler: SIMH run (read and write of 64 blocks, a wrong block, `RO`, an unmapped unit, an injected ERR with retry and with failure), then the board.
 - Cases for `SD_SCAN`: no MBR, FAT32 (refused), 4 KB and 128 KB clusters, `NoFatChain` set and not set, fragmented file, valid length below data length, file too large, missing INI, syntax error, long names (several `C1` entries), deleted entries, a root directory that spans several clusters.
@@ -283,7 +285,7 @@ rt11sd_map.py clear  <device-or-image>
 |---|---------|-------|
 | 0 | **Write test** (`lib/soc/tst/sdwr.s`, `build_sdwr.sh`; done on all seven CPUs): a tape that writes sectors with CMD24 and reads them back, and checks the busy phase and INT timing | **a scratch area of the card only: the user's card holds their data, write only to a sector range they name** |
 | 1 | ERR in the CSR: `sdspi` `o_err` (merged, PR #1, `4e5858d`), `wb_sdio`, `wb_sdio_tb` and the `sdirq` case (merged, #46): **done, simulation and all seven CPUs on the board** | nothing |
-| 2 | `tools/rt11sd_map.py` and exFAT test images | none |
+| 2 | `tools/rt11sd_map.py` and exFAT test images: **done** (22 tests, `fsck.exfat` clean) | none |
 | 3 | `SD.SYS` in SIMH with a register model | the RT-11 handler macros (skill `rt11-prog`), `macro11` |
 | 4 | `SD_SCAN.SAV` | package 2 for the reference |
 | 5 | Boot record tool (`boot-record` of `rt11sd_map.py`), boot ROM entry, `.DRBOT` of `SD.SYS` (section 8) | package 2; **the card's sector 1 is written: ask the owner before the first write** |

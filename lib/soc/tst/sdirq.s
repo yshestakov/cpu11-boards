@@ -7,8 +7,10 @@
 /   MASK  a CMD17 with the PSW priority 7: the request must stay pending (counter 0000), the command ends (polled); then the PSW goes to 0: the interrupt is taken at once (counter 0001)
 /   WAIT  a CMD17 with the PSW priority 0 and WAIT: the interrupt ends the WAIT, the handler counts it; the number of interrupts of the whole command is printed (at least 0001)
 /   POLL  the CMD17 of readsec at priority 0 (the library polls): the handler counts the interrupt too
+/   ERR   a CMD13 with the RCA 0 (no card has it: no answer, timeout) sets ERR: the CSR reads 0240 (INT + ERR, IE = 0, printed 00A0), bit 15 of CMD is set, a CSR write does
+/         not clear ERR, a good command (its word carries the ERR bit) does
 /   INIT  IE is set, then the RESET instruction (INIT of the CPU): the CSR reads 0000
-/ then "OK" if GATE gave 0000 / 0080, MASK 0000 / 0001, WAIT at least 1, POLL at least 1 and INIT 0000, else "FAIL IRQ".
+/ then "OK" if GATE gave 0000 / 0080, MASK 0000 / 0001, WAIT at least 1, POLL at least 1, ERR as above and INIT 0000, else "FAIL IRQ".
         .text
         . = 01000
 start:  mov     $01000, sp
@@ -80,6 +82,22 @@ start:  mov     $01000, sp
         mov     $BUF, r0
         jsr     pc, readsec
         mov     icnt, poll1
+        / ERR: the controller error shows in the CSR (bit 5, read only, the level of bit 15 of CMD)
+        jsr     pc, psw7
+        mov     $0200, *$CSR            / clear INT, IE = 0: this test is polled
+        mov     $ERR+CMDB+R1+015, r0    / CMD13 with the RCA 0: the card ignores it, the controller times out
+        clr     r1
+        clr     r2
+        jsr     pc, cmd
+        mov     *$CSR, err1             / 0240: INT and ERR
+        mov     *$CMDR, err2            / bit 15 (ERR) of the CMD word
+        clr     *$CSR                   / a write to the CSR must not clear ERR (and IE stays 0)
+        mov     *$CSR, err3             / ERR still set
+        clr     lbal
+        clr     lbah
+        mov     $BUF, r0
+        jsr     pc, readsec             / a good command: its word carries the ERR bit, which clears the error
+        mov     *$CSR, err4             / ERR clear
         / INIT: the RESET instruction clears IE and INT (INIT of the CPU)
         jsr     pc, psw7
         mov     $0100, *$CSR
@@ -117,6 +135,23 @@ start:  mov     $01000, sp
         mov     poll1, r0
         jsr     pc, put16
         jsr     pc, crlf
+        mov     $errm, r0
+        jsr     pc, puts
+        mov     err1, r0
+        jsr     pc, put16
+        mov     $040, r3
+        jsr     pc, putc
+        mov     err2, r0
+        jsr     pc, put16
+        mov     $040, r3
+        jsr     pc, putc
+        mov     err3, r0
+        jsr     pc, put16
+        mov     $040, r3
+        jsr     pc, putc
+        mov     err4, r0
+        jsr     pc, put16
+        jsr     pc, crlf
         mov     $initm, r0
         jsr     pc, puts
         mov     init1, r0
@@ -136,6 +171,14 @@ start:  mov     $01000, sp
         beq     9f
         tst     poll1
         beq     9f
+        cmp     err1, $0240
+        bne     9f
+        bit     $0100000, err2
+        beq     9f
+        bit     $040, err3
+        beq     9f
+        bit     $040, err4
+        bne     9f
         mov     $okmsg, r0
         jsr     pc, puts
 halt1:  br      halt1
@@ -182,6 +225,10 @@ mask2:  .word   0
 wait1:  .word   0
 wait2:  .word   0
 poll1:  .word   0
+err1:   .word   0
+err2:   .word   0
+err3:   .word   0
+err4:   .word   0
 banner: .byte   015, 012
         .asciz  "SD interrupt"
 gatem:  .byte   015, 012
@@ -190,6 +237,7 @@ maskm:  .asciz  "MASK "
 initm:  .asciz  "INIT "
 waitm:  .asciz  "WAIT "
 pollm:  .asciz  "POLL "
+errm:   .asciz  "ERR "
 irqfail:.byte   015, 012
         .asciz  "FAIL IRQ"
         .byte   015, 012, 0

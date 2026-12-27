@@ -415,6 +415,28 @@ A card that does not answer shows as code 00 with `ERR` set; a removed card as b
 
 To improve: (1) the handler itself (`.DRDEF` / `.DRBEG` / `.DRAST` at BR5, vector 0200, CSR 17777474 for IE, the registers at 17777400), (2) a card-detect pin on a board that has one, (3) the `ERR` bit of the CSR is done (bit 5, see the table above; simulation and the `sdirq` tape on all seven CPUs).
 
+### Writing a block: the CMD24 test `sdwr.s` (2026-12-27, vm1 on the Nano 9K)
+
+Until now the SD programs only read; the testbench ran CMD24, the board did not. `lib/soc/tst/sdwr.s` (`build_sdwr.sh LBA [COUNT [WEN [OUTDIR]]]`) writes. **It writes to the card**, only to the sectors that the person who builds the tape names (no default; the build refuses the sectors 0, the MBR, and 1, reserved for the boot record of [rt11_sd.md](rt11_sd.md); at most 8 sectors). The tapes go to a directory outside the repository (they hold the sector numbers of one card). `WEN = 0` (default) is a probe: it reads the range and prints `Z` (all zero) or `D` for each sector. `WEN = 1` refuses to start unless every sector is zero (`WFORCE=1` overrides), saves the range in RAM, writes a pattern that differs per sector (CMD24, the FIFO filled in the order of the read path: the low half of a double word first, `swab` of each word), reads it back (CMD17) and compares, repeats the comparison, checks that the sector before and the sector after the range did not change, writes once more with IE = 1 and waits in `WAIT` for the interrupt, then writes the saved content back and compares. `WTRACE=1` (with `WEN = 1`) builds a variant that writes the first sector once, polled, and prints CMD and CSR as they change.
+
+**Run (vm1, `vm1_psram_sd_rom_22_5` with ERR, SRAM load, 64 GB SDXC card, the sectors 16384 .. 16387 in the gap before the exFAT partition at 32768):** probe `S0 Z .. S3 Z`; write: `WR 0000 0000` (every sector read back equal, twice), `ADJ 0000` (the neighbours did not change), `IRQ 0001 0118 0401 0040` (one interrupt, with the card busy bit already clear), `IRQV 0000`, `REST 0000`, `OK`. The other six CPUs have not been run.
+
+**The card busy phase (the trace tape, one write of one sector, polled, INT cleared first; sample number, CMD low, CMD high, CSR, all hex):**
+
+| Sample | CMD low | CMD high | CSR | |
+|---|---|---|---|---|
+| 0000 | 4D58 | 0400 | 0000 | command running |
+| 001D | 0D18 | 0411 | 0000 | command done, memory busy, **card busy (bit 20, 0010 in the high half) set** |
+| 04B1 | 0518 | 0411 | 0000 | memory idle, card still busy |
+| 04C7 | 0118 | 0411 | 0000 | write flag cleared, card still busy |
+| 04E4 | 0118 | 0401 | **0080** | **card released and INT set together** |
+
+(1484 samples; the content was restored, `REST 0000`.) What follows for a driver, and it agrees with the simulation (`wb_sdio_tb` and the `sdwb.v` source: the "block sent" interrupt is suppressed while the card is busy, `card_was_busy && !w_card_busy` raises one):
+- The card busy bit is set from the first sample after the command is accepted until the card is released; there is no gap.
+- **The "controller idle" bits (command, DMA, memory busy; bits 14, 13, 11) clear before the card is released** (about 50 samples earlier here). A poll must also test bit 20.
+- **INT comes once per write, when the card is released**, so an interrupt-driven driver can end the request on it; no second interrupt follows and no extra READY bit is needed (it would only save reading the high half of CMD).
+- An earlier reading of the first run ("the interrupt comes before the busy phase") was wrong: the `W1` line is hex, and its INT bit was left over from an earlier command.
+
 ### Boot ROM and `.lda` tapes on the Nano 9K (2026-12-27)
 
 The first SD targets of the 9K carried the program as a RAM image (`<cpu>_psram_sd_<MHz>`, `sdnano.s`; removed): every change of a program is a new bitstream (4 to 8 minutes), and a warm reset does not copy the image again (see the start vector of `sdirq.s` above). The targets **`<cpu>_psram_sd_rom_22_5`** (all seven CPUs) use what the QA7 and the DE0 have: the boot ROM (`wb_bootrom`, the absolute loader at 0173000, [bootrom.md](bootrom.md)) and the paper tape reader on channel 1 with the read-ahead FIFO of 32 bytes (`NANO9K_BOOT_ROM = 1`, `NANO9K_READER_FIFO_AW = 5`). The PSRAM starts empty (`IMG_WORDS 0`), the CPU starts from the ROM, the loader reads an `.lda` tape that the bridge serves, and the tape starts the program; every reset loads the tape again. The SD slot (`wb_sdio`, with its interrupt) and `wb_timer` are in these targets as before.

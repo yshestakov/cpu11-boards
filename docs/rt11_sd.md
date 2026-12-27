@@ -46,6 +46,7 @@ so the sector number is the block address). The handler does not know the file s
 ## 3. Prerequisites and limits (read this before preparing a card)
 
 - **exFAT** (what a 64 GB SDXC card is formatted with at the factory; the SD Association format: MBR, partition 1 of type 07, cluster 128 KB at this size). FAT32 and GPT are **refused with a message** (FAT32 can be added later: its contiguity test is the cluster-chain walk, which the exFAT code needs anyway when a file has no "no FAT chain" flag).
+- **The partition type byte is not trusted:** the exFAT boot sector (`EXFAT   ` at byte 3, signature `55AA`) decides. The test card, re-formatted for this project (2026-12-27), has type **0C** on an exFAT volume; `rt11sd_map.py` accepts any non-empty partition 1 with an exFAT boot sector and prints a warning for a type other than 07, and `SD_SCAN` must do the same.
 - The test card of [sdcard.md](sdcard.md) carries FAT16/FAT32 partitions; it has to be re-partitioned and formatted exFAT (its present content is erased: **ask the owner first**). The existing tape `sdls` reads FAT only, not exFAT.
 - Sector size 512 (`BytesPerSectorShift` = 9; a card with another shift is refused).
 - Root directory only, no sub-directories in the first version. File names are UTF-16 in the directory; **the INI names are ASCII**, compared case-insensitively against the ASCII range of the name (no up-case table is read), at most 30 characters. There is no 8.3 limit.
@@ -162,7 +163,7 @@ A plain MACRO-11 program (RT-11 SJ/FB), about 500 lines. It reads sectors throug
 ```mermaid
 flowchart TD
   A[start: .FETCH or check SD loaded, .LOOKUP SD channel] --> B[sector 0: MBR 55AA?]
-  B --> C[partition 1: type 07, start LBA at offset 1C6]
+  B --> C[partition 1: start LBA at offset 1C6, type 07 usual but not required]
   C --> D[boot sector of the partition: EXFAT string at 3, shifts at 108 and 109, FAT and heap offsets, root cluster]
   D -- not exFAT or sector size not 512 --> X1[print: not exFAT, stop]
   D --> E[heap start = part + ClusterHeapOffset]

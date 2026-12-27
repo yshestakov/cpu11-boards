@@ -109,6 +109,7 @@ class ExFat:
         if not 2 <= self.root < self.clusters + 2:
             raise MapError('the root directory cluster %d is outside the volume' % self.root)
         self._fat_cache = {}
+        self.warnings = []
 
     def cluster_lba(self, c):
         return self.base + self.heap_off + ((c - 2) << self.spc_shift)
@@ -213,16 +214,20 @@ def ascii_key(name):
 
 
 def open_volume(card):
-    """(partition 1, ExFat) of a card; every refusal is a MapError with the reason."""
+    """(partitions, ExFat) of a card; every refusal is a MapError with the reason. The boot sector decides, not the type byte of
+    the MBR: 07 is the usual type of exFAT, but some tools write 0C (seen on a card formatted for this project); any other
+    type with an exFAT boot sector is accepted and noted in vol.warnings."""
     parts = mbr_partitions(card.read(0))
     ptype, start, size = parts[0]
     if ptype == 0 or size == 0:
         raise MapError('partition 1 of the MBR is empty')
-    if ptype != 0x07:
-        raise MapError('partition 1 has type %02X, not 07 (exFAT)' % ptype)
     if start < 2:
         raise MapError('partition 1 starts at sector %d: sector 1 would belong to it' % start)
-    return parts, ExFat(card, start)
+    vol = ExFat(card, start)
+    vol.warnings = []
+    if ptype != 0x07:
+        vol.warnings.append('partition 1 has type %02X (07 is usual for exFAT); its boot sector is exFAT, so it is used' % ptype)
+    return parts, vol
 
 
 def parse_ini(text):
@@ -331,6 +336,8 @@ def describe_card(card):
 def cmd_scan(a):
     card = Card(a.target)
     parts, vol = open_volume(card)
+    for w in vol.warnings:
+        print('warning:', w)
     if a.ini:
         text = open(a.ini, encoding='ascii', errors='replace').read()
     else:
@@ -399,6 +406,8 @@ def parse_record_quiet(sector):
 def cmd_write(a):
     card = Card(a.target, writable=not a.dry_run)
     parts, vol = open_volume(card)
+    for w in vol.warnings:
+        print('warning:', w)
     f = vol.find(a.volume)
     if f is None:
         raise MapError('%s not found in the root directory' % a.volume)

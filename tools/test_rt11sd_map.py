@@ -392,12 +392,24 @@ class ExFatCases(unittest.TestCase):
         rc, out, err = run_cli('scan', card)
         self.assertEqual(rc, 2)
         self.assertIn('RT11SDIO.INI not found', err)
-        with open(card, 'r+b') as f:                     # a FAT32 type: refused
+        with open(card, 'r+b') as f:                     # type 0C on an exFAT volume (as formatted by some tools): used, with a warning
             f.seek(446 + 4)
             f.write(b'\x0c')
+        rc, out, err = run_cli('scan', card, '--ini', os.path.join(self.d, 'x.ini')) if self.ini_file('SD0=A.DSK') else (None, '', '')
+        self.assertEqual(rc, 0, out + err)
+        self.assertIn('type 0C', out)
+        self.assertIn('SD0: A.DSK', out)
+        with open(card, 'r+b') as f:                     # a partition that is not exFAT at all: refused
+            f.seek(self.START * SEC + 3)
+            f.write(b'NTFS    ')
         rc, out, err = run_cli('scan', card)
         self.assertEqual(rc, 2)
-        self.assertIn('type 0C', err)
+        self.assertIn('not exFAT', err)
+
+    def ini_file(self, text):
+        with open(os.path.join(self.d, 'x.ini'), 'w') as f:
+            f.write(text)
+        return True
 
     def test_no_mbr_and_partition_at_sector_1(self):
         card = self.image(files=[('A.DSK', 8192)], ini='SD0=A.DSK')

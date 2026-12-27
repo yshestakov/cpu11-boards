@@ -17,6 +17,8 @@ localparam R_CMD = 0, R_ARG = 1, R_FIFOA = 2, R_FIFOB = 3, R_PHY = 4;
 localparam R_CSR = 15;
 reg         clk = 0, rst = 1, init = 0;
 integer     irqs = 0;                              // pulses of irq_o
+integer     err1 = 0, err0 = 0;                     // commands that ended with ERR set / clear (the CSR bit 5 must equal bit 15 of the CMD word)
+reg  [15:0] csrv;
 wire        irq;
 reg  [21:0] adr = 0;
 reg  [15:0] dat_i = 0;
@@ -94,6 +96,9 @@ begin
    wr32(R_ARG, arg);
    wr32(R_CMD, c);
    wait_idle(st);
+   rd16(R_CSR * 4, csrv);                                  // ERR of the CSR is the level of bit 15 of the CMD word
+   if (csrv[5] !== st[15] || (csrv & 16'h1F) !== 0) begin $display("FAIL: CSR %h, CMD %h (ERR bit 5 must equal bit 15, bits 4..0 read 0)", csrv, st); errors = errors + 1; end
+   if (st[15]) err1 = err1 + 1; else err0 = err0 + 1;
    rd32(R_ARG, rsp);
 end
 endtask
@@ -184,6 +189,15 @@ initial begin
    end
    $display("ACMD41: cmd %h OCR %h after %0d tries", st, rsp, tries);
    if (!rsp[31]) begin $display("FAIL: the card did not become ready"); errors = errors + 1; end
+   // ERR is read only: a write that tries to clear it (bit 5 = 0, and bit 5 = 1 too) changes nothing; only the CMD word clears it
+   if (st[15]) begin
+      wr16(R_CSR * 4, 16'h0000, 2'b01);
+      rd16(R_CSR * 4, v[15:0]);
+      if (v[5] !== 1'b1) begin $display("FAIL: a CSR write cleared ERR: %h", v[15:0]); errors = errors + 1; end
+      wr16(R_CSR * 4, 16'h0020, 2'b11);
+      rd16(R_CSR * 4, v[15:0]);
+      if (v[5] !== 1'b1 || v[6] !== 1'b0) begin $display("FAIL: a CSR write changed ERR or IE: %h", v[15:0]); errors = errors + 1; end
+   end
 
    command((CMD | R2 | SDIO_ERR) + 2, 0, st, rsp);                       // CMD2: the CID in FIFOA
    $display("CMD2: cmd %h", st);
@@ -282,6 +296,8 @@ initial begin
    $display("CMD12: cmd %h", st);
    if (st & SDIO_ERR) begin $display("FAIL: CMD12"); errors = errors + 1; end
 
+   $display("CSR ERR checked after %0d commands: %0d with ERR set, %0d clear", err1 + err0, err1, err0);
+   if (err1 == 0 || err0 == 0) begin $display("FAIL: the ERR check is vacuous (both levels must occur)"); errors = errors + 1; end
    $display("%0d bridge accesses, %0d errors", accesses, errors);
    if (errors == 0) $display("PASS"); else $display("FAIL");
    $finish;

@@ -28,11 +28,14 @@
 //    bit 7  INT  an interrupt of the controller (o_int: command done, block done, error, card not busy) happened since it was cleared; set also with
 //                IE = 0 (a polling program may use it). Read: the state. Write 1 clears it (a pulse of the controller in the same clock wins).
 //    bit 6  IE   interrupt enable, read / write, 0 after the reset and after the INIT (RESET instruction) of the CPU
+//    bit 5  ERR  read only: the level of bit 15 of the controller's CMD word (a command or transfer error is latched; the controller refuses new commands until
+//                it is cleared by a write of 1 to bit 15 of the CMD word, which every command word may carry). A write to this bit is ignored. One 16-bit read
+//                of the CSR then tells "done" from "error" without the 32-bit read of CMD. INT is also set by the pulse that an error gives
 //    others read 0, are not stored; a write needs the byte select of the low byte
 //
 // irq_o is one clock pulse on the rising edge of (INT and IE): the pulse that sets INT while IE = 1, or the write that sets IE while INT = 1
 // (wb_soc latches it until the CPU takes the vector). Write the CSR with MOV / MOVB, not BIS / BIC: the 1 that a read-modify-write writes back
-// into bit 7 would clear an INT that came between the read and the write. The error state is in the CMD register, not here (docs/sdcard.md).
+// into bit 7 would clear an INT that came between the read and the write.
 // The SD clock is at most wb_clk_i / 4 (no DDR, no SERDES): the clock divider of the PHY register is relative to a 100 MHz clock, see wb_clk_i
 // in the header of sdio_top.v; at 50 MHz the divider values are half as fast.
 //
@@ -77,6 +80,7 @@ wire        req   = wb_cyc_i & wb_stb_i & ~wb_ack_o & (state == S_IDLE);
 wire        local_acc = hi ? ~wb_we_i : wb_we_i;      // read of the high half, write of the low half: no controller access
 wire        csr_sel   = (CSR != 0) && (wb_adr_i[5:2] == 4'd15);
 wire        o_int;                                    // the pulse of the controller
+wire        o_err;                                    // ERR of the controller (bit 15 of its CMD word), a level
 reg         csr_ie, csr_int, csr_q;
 wire        csr_wr    = req & csr_sel & wb_we_i & ~hi & wb_sel_i[0];
 
@@ -101,7 +105,7 @@ begin
       begin
          if (csr_sel)                            // the CSR: answered here, nothing of the 32-bit sequence is touched
          begin
-            if (!wb_we_i) wb_dat_o <= hi ? 16'h0000 : {8'h00, csr_int, csr_ie, 6'h00};
+            if (!wb_we_i) wb_dat_o <= hi ? 16'h0000 : {8'h00, csr_int, csr_ie, o_err, 5'h00};
             wb_ack_o <= 1'b1;
          end
          else if (local_acc)
@@ -188,6 +192,6 @@ sdio_top #(
    .o_ck(sd_clk_o), .i_ds(1'b0),
    .io_cmd(sd_cmd_io), .io_dat(sd_dat_io),
    .i_card_detect(1'b1), .o_hwreset_n(hwreset_unused), .o_1p8v(v1p8_unused), .i_1p8v(1'b0),
-   .o_int(o_int), .o_debug(dbg_unused)
+   .o_int(o_int), .o_err(o_err), .o_debug(dbg_unused)
 );
 endmodule

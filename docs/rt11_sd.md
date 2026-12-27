@@ -281,7 +281,7 @@ rt11sd_map.py clear  <device-or-image>
 
 | # | Package | Needs |
 |---|---------|-------|
-| 0 | **Write test** (`lib/soc/tst/sdwr.s`, `build_sdwr.sh`; done on vm1, t11 and vm3; vm2, lsi, am4, f11 not run): a tape that writes sectors with CMD24 and reads them back, and checks the busy phase and INT timing | **a scratch area of the card only: the user's card holds their data, write only to a sector range they name** |
+| 0 | **Write test** (`lib/soc/tst/sdwr.s`, `build_sdwr.sh`; done on all seven CPUs): a tape that writes sectors with CMD24 and reads them back, and checks the busy phase and INT timing | **a scratch area of the card only: the user's card holds their data, write only to a sector range they name** |
 | 1 | ERR in the CSR: `sdspi` `o_err` (merged, PR #1, `4e5858d`), `wb_sdio`, `wb_sdio_tb` and the `sdirq` case (merged, #46): **done, simulation and all seven CPUs on the board** | nothing |
 | 2 | `tools/rt11sd_map.py` and exFAT test images | none |
 | 3 | `SD.SYS` in SIMH with a register model | the RT-11 handler macros (skill `rt11-prog`), `macro11` |
@@ -307,7 +307,7 @@ Review by the advisor model of the first draft, 2026-12-27. Status of each point
 | 1 | Mermaid: `;`, quotes and `<` in labels break the parser (rendered later, see the state) | fixed; **all four diagrams render** with `mermaidx` 2026-12-27 (the `mmdc` 0.7.0 package could not load its Mermaid.js in QuickJS: `SyntaxError: invalid property name`, so GitHub's own renderer was not run; sequence and error flowchart were checked as images) |
 | 2 | An exact 32 MiB file is 65536 blocks | fixed: clamp to 65535 with a warning (section 3) |
 | 3 | Stale INT from the polled init interrupts at once when IE is set | fixed in section 5.2 (`MOV #0300` before the command) |
-| 4 | Write path missing; CMD24 never run on the board | described; INT comes once, at the release of the card (checked in simulation and on the board, vm1); CMD24 and read-back ran on vm1, t11 and vm3 (`sdwr.s`, sectors in the gap before the partition); vm2, lsi, am4, f11 are not run |
+| 4 | Write path missing; CMD24 never run on the board | described; INT comes once, at the release of the card (checked in simulation and on the board, vm1); CMD24 and read-back ran on all seven CPUs (`sdwr.s`, sectors in the gap before the partition) |
 | 5 | ERR export condition; octal and hex mixed | fixed in section 6: bit 15 is exported (a superset of the gate by `w_boot_err` only, unused here); the simulation uses the ACMD41 latch, the board tape a CMD13 to the RCA 0 (timeout) |
 | 6 | `.SPFUN` dispatch order, custom codes, no raw write | fixed in section 5.2; **open**: how DUP/DIR get the size of a variable-size unit |
 | 7 | `SY:` as an SD unit: `SETTBL` must not change it; boot block LBA | text added; **open**: the boot ROM handover |

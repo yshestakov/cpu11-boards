@@ -18,6 +18,7 @@ Wishbone peripheral library and board support for the PDP-11 CPU replicas of
 | [board-de0.md](board-de0.md) | the Terasic DE0 board core: RS-232 link, switches and buttons as panel keys, the seven CPUs compiled with Quartus 13.0sp1 and tested on the board, with and without the debug module (done at another machine) |
 | [mem_ctrl.md](mem_ctrl.md) | SDR SDRAM behind the SoC: the OpenCores `mem_ctrl` made a FuseSoC core, the bridge `wb_sdram` with its write-back cache, the Gowin and DE0 controllers, the results on the Tang Nano 20K and the DE0 (done at other machines) |
 | [bootrom.md](bootrom.md) | The boot ROM `wb_bootrom` at 0173000 with an absolute (.lda) loader that does not modify itself, how each of the seven CPUs is started from it, the tests |
+| [rt11_sd.md](rt11_sd.md) | Design (not implemented): RT-11 handler `SD.SYS` and `SD_SCAN.SAV`, volumes as contiguous files on the FAT32 partition of the SD card (`RT11SDIO.INI`), the ERR bit of the CSR, the error path, tests, work packages |
 | [ddr3.md](ddr3.md) | DDR3 on the QA7: the MIG configuration, the Wishbone bridge `wb_ddr3` (write-back cache) and its xsim simulation against the real MIG and DDR3 model, milestones |
 | [de0-notes.md](de0-notes.md) | notes for continuing on the DE0: what carries over from the QA7 work (tools, lessons, clocks), the differences, first steps on the new machine |
 | [board-nano20k.md](board-nano20k.md) | the Sipeed Tang Nano 20K board core (Gowin GW2AR-18C): vm2 on the USB UART of the BL616, the Gowin build flow, the clock ladder of the vm2 and what was checked |

@@ -5,3 +5,4 @@ deps/
 *.jou
 __pycache__/
 .venv/
+.resume

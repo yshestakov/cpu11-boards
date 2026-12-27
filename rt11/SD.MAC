@@ -54,7 +54,15 @@ TRIES	= 1750			; ACMD41 polls
 	.DRBEG	SD
 ; ---- initiation: the monitor calls here at priority 7 with the queue element in SDCQE ----
 	MOV	SDCQE,R5
-	MOVB	Q$UNIT(R5),R4		; the unit is in bits 0..2 of the byte
+	TST	SDBTD
+	BNE	SDI0			; the boot record was looked at (or the card did not start)
+	TSTB	Q$FUNC(R5)
+	BNE	SDI0			; a special function: the table may be loaded first (SETTBL)
+	.FORK	SDFBLK
+; ---- fork level, the first read or write: sector 1 of the card may name the volume of SD0: ----
+	JSR	PC,SDBREC
+	MOV	SDCQE,R5
+SDI0:	MOVB	Q$UNIT(R5),R4		; the unit is in bits 0..2 of the byte
 	BIC	#^C7,R4
 	ASL	R4
 	ASL	R4
@@ -131,6 +139,11 @@ SPSIZ:	MOV	4(R4),(R1)
 SPSET:	MOV	PC,R2
 	ADD	#UNTBL-.,R2
 	MOV	#32.,R3
+	TST	SDBTF
+	BEQ	1$
+	ADD	#10,R2			; entry 0 came from the boot record of the card: it is the system volume, keep it
+	ADD	#10,R1
+	SUB	#4,R3
 1$:	MOV	(R1)+,(R2)+
 	DEC	R3
 	BNE	1$
@@ -375,6 +388,78 @@ SDBAD:	MOV	R4,SDLSL
 	SEC
 	RTS	PC
 
+; ---- the boot record (fork level, once): sector 1 of the card, docs/rt11_sd.md section 8.1 ----
+; valid record (magic, version 1, checksum 0, SIZE not 0) and SD0: not mapped yet: entry 0 = START, SIZE, read-only flag; SDBTF = 1
+; SDBTD is set when the card started, valid or not; no card: not set, the request fails as usual
+SDBREC:	TST	SDCRD
+	BNE	1$
+	JSR	PC,SDINIT
+	BCS	9$
+1$:	INC	SDBTD
+	MOV	PC,R3
+	ADD	#UNTBL-.,R3
+	TST	4(R3)
+	BNE	9$			; SD0: is mapped already (SETTBL): leave it
+	MOV	#1,R1			; sector 1: the block number, else the byte address 512
+	CLR	R2
+	TST	SDCCS
+	BNE	2$
+	MOV	#1000,R1
+2$:	MOV	#ERRB!CMDB!RT1!MEMB!21,R0
+	JSR	PC,SDPC
+	BIT	#ERRB,R4
+	BNE	9$
+	BIT	#XFERR,R5
+	BNE	9$
+	MOV	PC,R3
+	ADD	#SDBBUF-.,R3
+	MOV	#128.,R2
+3$:	MOV	@#SDFIF,R1		; all 128 double words are read, the first 6 are kept (12 words)
+	MOV	@#SDFIF+2,R0
+	SWAB	R0
+	SWAB	R1
+	CMP	R2,#122.
+	BLOS	4$
+	MOV	R0,(R3)+
+	MOV	R1,(R3)+
+4$:	DEC	R2
+	BNE	3$
+	MOV	PC,R3
+	ADD	#SDBBUF-.,R3
+	MOV	PC,R4
+	ADD	#SDMAG-.,R4
+	MOV	#4,R2
+5$:	CMP	(R3)+,(R4)+		; the magic RT11SDBT
+	BNE	9$
+	DEC	R2
+	BNE	5$
+	MOV	PC,R3
+	ADD	#SDBBUF-.,R3
+	MOV	#11.,R2			; the checksum: the 11 words add up to 0
+	CLR	R4
+6$:	ADD	(R3)+,R4
+	DEC	R2
+	BNE	6$
+	TST	R4
+	BNE	9$
+	MOV	PC,R3
+	ADD	#SDBBUF-.,R3
+	CMP	10(R3),#1		; version 1
+	BNE	9$
+	MOV	20(R3),R2		; SIZE
+	BEQ	9$
+	MOV	PC,R4
+	ADD	#UNTBL-.,R4
+	MOV	14(R3),(R4)+		; START
+	MOV	16(R3),(R4)+
+	MOV	R2,(R4)+
+	MOV	12(R3),R0
+	BIC	#^C1,R0			; the read-only flag
+	MOV	R0,(R4)
+	INC	SDBTF
+9$:	RTS	PC
+SDMAG:	.ASCII	/RT11SDBT/
+
 ; ---- data of the loaded handler ----
 SDFBLK:	.WORD	0,0,0,0			; fork block
 SDACT:	.WORD	0			; a request is running
@@ -395,7 +480,89 @@ SDRHI:	.WORD	0			; RAWHI
 SDLSL:	.WORD	0			; the last CMD status: low, high half
 SDLSH:	.WORD	0
 SDCSV:	.WORD	0			; the CSR at the interrupt
+SDBTD:	.WORD	0			; the boot record was looked at
+SDBTF:	.WORD	0			; entry 0 of UNTBL came from the boot record
+SDBBUF:	.BLKW	12.			; the first 12 words of sector 1
 UNTBL:	.BLKW	32.			; 8 units x START.LO START.HI SIZE FLAGS
 
+	.SBTTL	BOOTSTRAP DRIVER
+; The primary driver: block 0 of the volume (copied there by COPY/BOOT, DUP /U, from this file); it runs at address 0.
+; Entry from the boot tape (lib/soc/tst/sdboot.s) at address 0: R0 = unit (0), R1:R2 = START (the LBA of block 0
+; of the volume, low word first); the card is initialised, selected, block addressed (CCS) and at the run clock.
+; Everything is addressed relative to the block (labels are PC relative, the absolute addresses are registers), as for RK.
+; READ (the secondary boot and the monitor call it): R0 = block, R1 = word count, R2 = buffer;
+; R1 .. R5 are preserved, R0 is not; an error ends in BIOERR (the message ?BOOT-U-I/O error, a halt).
+	.DRBOT	SD,BOOT1,READ
+	. = SDBOOT+40
+BOOT1:	JMP	@#BOOT-SDBOOT
+	. = SDBOOT+210
+READ:	MOV	R1,-(SP)
+	MOV	R2,-(SP)
+	MOV	R3,-(SP)
+	MOV	R4,-(SP)
+	MOV	R5,-(SP)
+	ADD	BSTRT,R0		; LBA = START + block
+	MOV	R0,BLBL
+	MOV	BSTRT+2,BLBH
+	ADC	BLBH			; (MOV leaves C alone)
+1$:	TST	R1
+	BLE	6$
+	MOV	BLBL,@#SDARG
+	MOV	BLBH,@#SDARG+2
+	MOV	#ERRB!CMDB!RT1!MEMB!21,@#SDCMD	; CMD17 (ERR: clears a latched error)
+	CLR	@#SDCMD+2
+2$:	MOV	@#SDCMD,R4		; low half first
+	BIT	#BUSYL,R4
+	BNE	2$
+	MOV	@#SDCMD+2,R5
+	BIT	#BUSYH,R5
+	BNE	2$
+	BIT	#ERRB,R4
+	BNE	7$
+	BIT	#XFERR,R5
+	BNE	7$
+	MOV	#128.,R4
+3$:	MOV	@#SDFIF,R5		; low half first; all 128 double words are read
+	MOV	@#SDFIF+2,R3
+	SWAB	R3
+	SWAB	R5
+	TST	R1
+	BLE	4$
+	MOV	R3,(R2)+
+	DEC	R1
+4$:	TST	R1
+	BLE	5$
+	MOV	R5,(R2)+
+	DEC	R1
+5$:	DEC	R4
+	BNE	3$
+	INC	BLBL
+	BNE	1$
+	INC	BLBH
+	BR	1$
+6$:	MOV	(SP)+,R5
+	MOV	(SP)+,R4
+	MOV	(SP)+,R3
+	MOV	(SP)+,R2
+	MOV	(SP)+,R1
+	RTS	PC
+7$:	JMP	BIOERR
+	. = SDBOOT+560
+BSTRT:	.WORD	0,0			; START, set by BOOT
+BLBL:	.WORD	0			; the sector being read
+BLBH:	.WORD	0
+	. = SDBOOT+574
+BOOT:	MOV	#10000,SP
+	MOV	R0,-(SP)		; the unit
+	MOV	R1,BSTRT
+	MOV	R2,BSTRT+2
+	MOV	#2,R0			; the secondary boot: blocks 2 .. 5 to 1000
+	MOV	#<4*400>,R1
+	MOV	#1000,R2
+	JSR	PC,READ
+	MOV	#READ-SDBOOT,@#B$READ
+	MOV	#B$DNAM,@#B$DEVN
+	MOV	(SP)+,@#B$DEVU
+	JMP	@#B$BOOT
 	.DREND	SD
 	.END

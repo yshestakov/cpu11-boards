@@ -3,7 +3,8 @@
 """make_card.py - a card image for the SIMH model of wb_sdio (tools/simh/README.md): an MBR, an exFAT partition 1 of type 07 at sector 2048, volume files
 (contiguous, a byte pattern in the first clusters, zero after) and RT11SDIO.INI. Uses mkfs.exfat (exfatprogs: MKFS_EXFAT or the PATH) and the image builder of test_rt11sd_map.py.
   make_card.py OUT.img [--mb 64] [--cluster BYTES] [--volume NAME.DSK:BLOCKS ...] [--ini 'SD0=NAME.DSK']
-    [--fragment NAME.DSK:BLOCKS] [--fatchain NAME.DSK:BLOCKS] [--bytes NAME.DSK:BYTES] [--sparse NAME.DSK:BLOCKS:VALIDBYTES]"""
+    [--fragment NAME.DSK:BLOCKS] [--fatchain NAME.DSK:BLOCKS] [--bytes NAME.DSK:BYTES] [--sparse NAME.DSK:BLOCKS:VALIDBYTES]
+    [--content NAME.DSK=HOSTFILE]"""
 import argparse, os, sys, tempfile
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 import test_rt11sd_map as t
@@ -20,6 +21,7 @@ def main():
     a.add_argument('--fatchain', action='append', default=[], help='NAME.DSK:BLOCKS, consecutive clusters with a FAT chain (no NoFatChain flag)')
     a.add_argument('--bytes', action='append', default=[], help='NAME.DSK:BYTES, contiguous, a length that is not a multiple of 512')
     a.add_argument('--sparse', action='append', default=[], help='NAME.DSK:BLOCKS:VALIDBYTES, contiguous, ValidDataLength below DataLength')
+    a.add_argument('--content', action='append', default=[], help='NAME.DSK=PATH, contiguous, the content of the host file PATH (an RT-11 disk image)')
     a.add_argument('--start', type=int, default=2048)
     args = a.parse_args()
     if not t.MKFS:
@@ -33,6 +35,10 @@ def main():
     for v in args.fragment:
         name, blocks = v.split(':')
         p.add_file(name, int(blocks) * 512, 'frag', home=False)
+    for v in args.content:
+        name, path = v.split('=', 1)
+        data = open(path, 'rb').read()
+        p.add_file(name, len(data), 'nofat', data=data, home=False)
     for v in args.fatchain:
         name, blocks = v.split(':')
         p.add_file(name, int(blocks) * 512, 'fat', home=False)

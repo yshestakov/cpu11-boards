@@ -29,6 +29,10 @@ MAGIC = b'RT11SDBT'
 HOME_ID_OFFSET = 0o760        # "DECRT11A" in the home block (block 1) of an RT-11 volume
 
 
+GPT_MSG = ('this card has a GPT partition table (protective MBR, type EE): the RT-11 SD handler needs an MBR with the exFAT volume as '
+           'partition 1, and sector 1, which holds the boot record, is the GPT header on a GPT disk')
+
+
 class MapError(Exception):
     """A reason why a card, a file or the INI cannot be used."""
 
@@ -83,6 +87,8 @@ def mbr_partitions(sector0):
         e = sector0[446 + 16 * i:462 + 16 * i]
         ptype, start, size = e[4], struct.unpack_from('<I', e, 8)[0], struct.unpack_from('<I', e, 12)[0]
         parts.append((ptype, start, size))
+    if any(t == 0xEE for t, _, _ in parts):
+        raise MapError(GPT_MSG)
     return parts
 
 
@@ -218,6 +224,8 @@ def open_volume(card):
     the MBR: 07 is the usual type of exFAT, but some tools write 0C (seen on a card formatted for this project); any other
     type with an exFAT boot sector is accepted and noted in vol.warnings."""
     parts = mbr_partitions(card.read(0))
+    if card.read(1)[:8] == b'EFI PART':
+        raise MapError(GPT_MSG)
     ptype, start, size = parts[0]
     if ptype == 0 or size == 0:
         raise MapError('partition 1 of the MBR is empty')

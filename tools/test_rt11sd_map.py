@@ -411,6 +411,26 @@ class ExFatCases(unittest.TestCase):
             f.write(text)
         return True
 
+    def test_gpt_is_refused_with_a_clear_message(self):
+        card = self.image(files=[('A.DSK', 8192)], ini='SD0=A.DSK')
+        before = slurp(card)
+        with open(card, 'r+b') as f:                     # a GPT header in sector 1 (an MBR that is not protective)
+            f.seek(SEC)
+            f.write(b'EFI PART' + bytes(8))
+        for cmd in (('scan', card), ('make-ini', card), ('write', card, '--volume', 'A.DSK', '--dry-run')):
+            rc, out, err = run_cli(*cmd)
+            self.assertEqual(rc, 2, cmd)
+            self.assertIn('GPT', err)
+        with open(card, 'r+b') as f:                     # the protective MBR entry, type EE
+            f.seek(SEC)
+            f.write(bytes(16))
+            f.seek(446 + 4)
+            f.write(b'\xee')
+        rc, out, err = run_cli('scan', card)
+        self.assertEqual(rc, 2)
+        self.assertIn('GPT', err)
+        self.assertIn('MBR', err)
+
     def test_no_mbr_and_partition_at_sector_1(self):
         card = self.image(files=[('A.DSK', 8192)], ini='SD0=A.DSK')
         with open(card, 'r+b') as f:

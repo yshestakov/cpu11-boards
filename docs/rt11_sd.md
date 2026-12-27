@@ -143,6 +143,7 @@ flowchart TD
 - Retry count: 3 for a read, 1 for a write (a write retry repeats the whole block; the data are still in the user buffer).
 - The cause (timeout, CRC, card removed) reaches the program only through `LASTST` and the system error logger; the standard error is "hard error on channel".
 - A request on an unmapped unit, past the end of the unit, or a write to a `RO` unit does not touch the card.
+- **As built** (`rt11/SD.MAC`): the retry counts are *retries* (a read is tried up to four times, a write twice), counted per sector; a request past the end of the unit that starts inside it is a hard error, one that starts at or after the end is `EOF$`; the size query is `.SPFUN 373` (word at `buf`), which `INITIALIZE` and `DIRECTORY` use; the card is initialised at fork level, so the other jobs and the fork queue wait for it once (the clock interrupt still runs). Writes of a partial last block zero-fill the sector.
 
 ## 6. The CSR bit ERR (change in `wb_sdio`, decision 1)
 
@@ -269,7 +270,7 @@ rt11sd_map.py make-ini <device-or-image>                 # an RT11SDIO.INI for t
 
 ### 8.4 Order of work
 
-1. **SIMH first**: develop the handler against a model of the SDIO registers (a stub with the same FIFO protocol) and an exFAT image; `SD_SCAN` is tested with a sector source on an RT-11 file.
+1. **SIMH first** (done for the handler, 2026-12-27): develop the handler against a model of the SDIO registers (a stub with the same FIFO protocol) and an exFAT image; `SD_SCAN` is tested with a sector source on an RT-11 file.
 2. **System volume from SIMH**: an RT-11 V5.3 image (the user's SIMH system) copied into the volume file; the boot block built with the `.DRBOT` of `SD.SYS`.
 3. **Boot ROM entry** and the sector-1 record on the board (SRAM load of the bitstream, the card's data safe: the host tool writes sector 1 only, after the confirmation).
 
@@ -277,7 +278,7 @@ rt11sd_map.py make-ini <device-or-image>                 # an RT11SDIO.INI for t
 
 - `tools/rt11sd_map.py` (**done 2026-12-27**, `tools/test_rt11sd_map.py`, 22 tests; standard library only): the same algorithm in Python (reads a card image or device, prints the mapping, checks the contiguity; `make-ini`, and the boot record commands of section 8.3). The tests build exFAT partitions with `mkfs.exfat`, put files in with a builder that does what a host does (entry sets with checksum and name hash, allocation bitmap, FAT chain or `NoFatChain`, scattered clusters, entry sets that cross a cluster boundary, a root directory of several clusters) and run `fsck.exfat` on every image, so the builder is checked by a third party; the reader is checked against the data (the sector it names holds the file's first bytes). Three mutations of the reader were run and each is caught: ignoring `NoFatChain` (11 of 22 tests fail), not checking that a FAT chain is consecutive (3 fail), not clamping to 65535 blocks (1 fails). Not covered: the Linux exfat driver's own allocator (no mount without root here): whether it sets `NoFatChain` for files written by `cp` / `dd` is still unconfirmed, the tool handles both cases. It is the golden reference for `SD_SCAN`: both are run on the same FAT32 images (made with `mkfs.exfat` on a loop file; a fragmented case is made by writing the files in an order that leaves holes, and by deleting one to leave a gap).
 - `wb_sdio_tb`: the ERR bit (section 6). `sdirq`: the error path of the ISR on the board.
-- Handler: SIMH run (read and write of 64 blocks, a wrong block, `RO`, an unmapped unit, an injected ERR with retry and with failure), then the board.
+- Handler: **SIMH run done** (`tools/simh/sd_test.sh`, results in `tools/simh/README.md`: read and write of 64 blocks, EOF, a transfer past the end, `RO`, an unmapped unit, injected errors with retry and with failure, `INITIALIZE` / `COPY` / `DIFFERENCES` on `SD0:`), then the board (not done).
 - Cases for `SD_SCAN`: no MBR, FAT32 (refused), 4 KB and 128 KB clusters, `NoFatChain` set and not set, fragmented file, valid length below data length, file too large, missing INI, syntax error, long names (several `C1` entries), deleted entries, a root directory that spans several clusters.
 
 ## 10. Work packages
@@ -287,7 +288,7 @@ rt11sd_map.py make-ini <device-or-image>                 # an RT11SDIO.INI for t
 | 0 | **Write test** (`lib/soc/tst/sdwr.s`, `build_sdwr.sh`; done on all seven CPUs): a tape that writes sectors with CMD24 and reads them back, and checks the busy phase and INT timing | **a scratch area of the card only: the user's card holds their data, write only to a sector range they name** |
 | 1 | ERR in the CSR: `sdspi` `o_err` (merged, PR #1, `4e5858d`), `wb_sdio`, `wb_sdio_tb` and the `sdirq` case (merged, #46): **done, simulation and all seven CPUs on the board** | nothing |
 | 2 | `tools/rt11sd_map.py` and exFAT test images: **done** (22 tests, `fsck.exfat` clean) | none |
-| 3 | `SD.SYS` in SIMH with a register model | the RT-11 handler macros (skill `rt11-prog`), `macro11` |
+| 3 | `SD.SYS` in SIMH with a register model: **done on the model** (`rt11/SD.MAC`, `rt11/README.md`; model in the fork branch `feat/pdp11-sdio-model`, `tools/simh/README.md`); not yet run on the board, no `.DRSET` / `.DRBOT` / XM | the RT-11 handler macros (skill `rt11-prog`), a SIMH with the model |
 | 4 | `SD_SCAN.SAV` | package 2 for the reference |
 | 5 | Boot record tool (`boot-record` of `rt11sd_map.py`), boot ROM entry, `.DRBOT` of `SD.SYS` (section 8) | package 2; **the card's sector 1 is written: ask the owner before the first write** |
 

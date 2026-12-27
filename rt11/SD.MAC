@@ -1,0 +1,401 @@
+; SPDX-License-Identifier: MIT
+;
+; SD.SYS - RT-11 V5.3 handler for volumes on the SD card behind wb_sdio of the cpu11-boards SoC
+; (the FB monitor was tested, SJ should work, XM is not supported)
+; (docs/rt11_sd.md, section 5): up to 8 units, every unit a contiguous run of sectors of the card (the table UNTBL, loaded by
+; the special function SETTBL, for instance by SD_SCAN), programmed I/O through the FIFO, one 512 byte sector per command,
+; the interrupt (vector 200, BR5) means "command done".
+;
+; Written for this repository; the structure follows the DEC handler examples (.DRDEF .DRBEG .DRAST .FORK .DRFIN .DREND).
+; The symbols are 6 characters at most (MACRO-11 keeps six).
+;
+; Special functions (the function byte of .SPFUN), all before the size check, the unit does not matter except for 373:
+;   373  return the size of the unit (blocks) in the word at buf (DUP and DIR ask a variable size device this way)
+;   200  SETTBL  copy 32 words from buf to UNTBL (8 units x START.LO START.HI SIZE FLAGS), no hardware access
+;   201  GETTBL  copy UNTBL to buf (32 words)
+;   202  SETHI   RAWHI = blk (the high word of the sector number of RAWRD)
+;   203  RAWRD   read the sector RAWHI:blk into buf (256 words), bypassing the table; there is no raw write
+;   204  LASTST  buf+0 = the low half, buf+2 = the high half of the CMD status of the last command
+; A unit with SIZE = 0 is not mapped: every request ends with a hard error. FLAGS bit 0 = read only.
+; The handler must be LOADed (the table lives in the loaded copy).
+
+	.MCALL	.DRDEF
+	.DRDEF	SD,70,FILST$!SPFUN$!VARSZ$,256.,177400,200
+	.DRPTR
+	.DREST	CLASS=DVC.DK
+
+; wb_sdio registers (every one is 32 bits: the low half at +0, the high half at +2; the write of the high half does the write, the
+; read of the low half does the read, so low first, always)
+SDCMD	= SD$CSR		; command word and its status
+SDARG	= SD$CSR+4		; argument and reply
+SDFIF	= SD$CSR+10		; FIFO A
+SDPHY	= SD$CSR+20		; clock divider, width, block size
+SDCSR	= SD$CSR+74		; bit 7 INT (write 1 clears), bit 6 IE, bit 5 ERR (read only): MOV only
+
+ERRB	= 100000		; CMD bit 15: a command word that carries it clears the latched error
+CMDB	= 100			; a command (else only the pointer reset of bit 7)
+RT1	= 400			; reply R1
+RT2	= 1000			; reply R2
+RT1B	= 1400			; reply R1b (busy)
+MEMB	= 4000			; the command moves a block through the FIFO
+WRB	= 2000			; the transfer goes to the card
+BUSYL	= 64000			; CMD busy, DMA, MEM busy in the low half of the status
+BUSYH	= 20			; card busy in the high half
+XFERR	= 100			; transfer error in the high half
+EXACK	= 2000			; high half of CMD24: EXPECT_ACK (the CRC token of the card)
+
+DIV0	= 27			; SD clock divider for the start-up (the clock is the system clock / (4 * divider))
+RDRETR	= 3			; retries of a read
+WRRETR	= 1			; retries of a write
+TRIES	= 1750			; ACMD41 polls
+
+	.DRINS	SD
+
+	.DRBEG	SD
+; ---- initiation: the monitor calls here at priority 7 with the queue element in SDCQE ----
+	MOV	SDCQE,R5
+	MOVB	Q$UNIT(R5),R4		; the unit is in bits 0..2 of the byte
+	BIC	#^C7,R4
+	ASL	R4
+	ASL	R4
+	ASL	R4			; * 8 bytes per entry
+	MOV	PC,R0			; the handler is loaded anywhere: its addresses are PC relative
+	ADD	#UNTBL-.,R0
+	ADD	R0,R4
+	MOV	R4,SDUNT
+	MOVB	Q$FUNC(R5),R0
+	BIC	#^C377,R0
+	BNE	SPECL			; a special function
+	MOV	Q$WCNT(R5),R0		; positive: read, negative: write, zero: seek
+	BEQ	SDEXIT
+	MOV	4(R4),R1		; SIZE
+	BEQ	SDHERR			; an unmapped unit
+	MOV	@R5,R2			; the block
+	CMP	R2,R1
+	BHIS	SDEOF			; at or past the end of the unit
+	CLR	SDWR
+	MOV	R0,R3
+	BPL	1$
+	NEG	R3
+	COM	SDWR			; write
+	BIT	#1,6(R4)
+	BNE	SDHERR			; a read only unit
+1$:	MOV	R3,SDREM		; the words to move
+	ADD	#377,R3
+	SWAB	R3
+	BIC	#^C377,R3		; the blocks
+	ADD	R2,R3
+	CMP	R3,R1
+	BHI	SDHERR			; the transfer runs past the end of the unit
+	MOV	Q$BUFF(R5),SDBUF
+	MOV	(R4),SDLBL		; LBA = START + block
+	MOV	2(R4),SDLBH
+	ADD	R2,SDLBL
+	ADC	SDLBH
+SDQGO:	MOV	#RDRETR,SDRTY
+	TST	SDWR
+	BEQ	2$
+	MOV	#WRRETR,SDRTY
+2$:	INC	SDACT
+	.FORK	SDFBLK
+; ---- fork level: priority 0, interrupts enabled ----
+	TST	SDCRD
+	BNE	SDGO
+	JSR	PC,SDINIT		; the card is initialised once, polled
+	BCC	SDGO
+	CLR	SDACT
+SDHERR:	MOV	SDCQE,R5
+	BIS	#HDERR$,@Q$CSW(R5)
+	BR	SDEXIT
+SDEOF:	MOV	SDCQE,R5
+	BIS	#EOF$,@Q$CSW(R5)
+SDEXIT:	.DRFIN	SD
+
+; ---- special functions (initiation context) ----
+SPECL:	MOV	Q$BUFF(R5),R1		; the user buffer
+	CMP	R0,#373
+	BEQ	SPSIZ
+	CMP	R0,#200
+	BEQ	SPSET
+	CMP	R0,#201
+	BEQ	SPGET
+	CMP	R0,#202
+	BEQ	SPHI
+	CMP	R0,#203
+	BEQ	SPRAW
+	CMP	R0,#204
+	BEQ	SPLST
+	BR	SDHERR
+SPSIZ:	MOV	4(R4),(R1)
+	BR	SDEXIT
+SPSET:	MOV	PC,R2
+	ADD	#UNTBL-.,R2
+	MOV	#32.,R3
+1$:	MOV	(R1)+,(R2)+
+	DEC	R3
+	BNE	1$
+	BR	SDEXIT
+SPGET:	MOV	PC,R2
+	ADD	#UNTBL-.,R2
+	MOV	#32.,R3
+1$:	MOV	(R2)+,(R1)+
+	DEC	R3
+	BNE	1$
+	BR	SDEXIT
+SPHI:	MOV	@R5,SDRHI
+	BR	SDEXIT
+SPLST:	MOV	SDLSL,(R1)+
+	MOV	SDLSH,(R1)
+	BR	SDEXIT
+SPRAW:	CLR	SDWR
+	MOV	#256.,SDREM
+	MOV	R1,SDBUF
+	MOV	@R5,SDLBL
+	MOV	SDRHI,SDLBH
+	BR	SDQGO
+
+; ---- fork level: start the command for the current sector ----
+SDGO:	MOV	#300,@#SDCSR		; clear INT, IE = 1 (MOV: bit 7 is write-1-to-clear)
+	MOV	SDLBL,R1
+	MOV	SDLBH,R2
+	TST	SDCCS
+	BNE	1$			; a block addressed card; else the byte address: sector * 512
+	MOV	#9.,R3
+2$:	ASL	R1
+	ROL	R2
+	DEC	R3
+	BNE	2$
+1$:	TST	SDWR
+	BNE	SDWRB
+	MOV	R1,@#SDARG		; read: CMD17
+	MOV	R2,@#SDARG+2
+	MOV	#ERRB!CMDB!RT1!MEMB!21,@#SDCMD
+	CLR	@#SDCMD+2
+	RTS	PC
+SDWRB:	MOV	R1,-(SP)		; write: the data go into the FIFO first, then CMD24
+	MOV	R2,-(SP)
+	MOV	#ERRB!200,@#SDCMD	; FIFO pointers to 0 (ERRB: untested on the board)
+	CLR	@#SDCMD+2
+	MOV	SDBUF,R3
+	MOV	SDREM,R4
+	CMP	R4,#256.
+	BLOS	3$
+	MOV	#256.,R4		; the words of this sector
+3$:	MOV	#128.,R5
+4$:	JSR	PC,GETW			; the first byte of the card is the low byte of a word
+	MOV	R0,R1
+	JSR	PC,GETW
+	SWAB	R0
+	SWAB	R1
+	MOV	R0,@#SDFIF		; low half first: the second word of the pair
+	MOV	R1,@#SDFIF+2		; the high half: the first word
+	DEC	R5
+	BNE	4$
+	MOV	(SP)+,R2
+	MOV	(SP)+,R1
+	MOV	R1,@#SDARG
+	MOV	R2,@#SDARG+2
+	MOV	#ERRB!CMDB!RT1!MEMB!WRB!30,@#SDCMD
+	MOV	#EXACK,@#SDCMD+2	; this write starts the command
+	RTS	PC
+GETW:	TST	R4			; the next word of the buffer, zero after its end
+	BEQ	1$
+	DEC	R4
+	MOV	(R3)+,R0
+	RTS	PC
+1$:	CLR	R0
+	RTS	PC
+
+	.DRAST	SD,5
+; ---- the interrupt: the command is done ----
+	MOV	@#SDCSR,SDCSV		; the CSR once
+	MOV	#300,@#SDCSR		; clear INT (write 1), IE stays
+	TST	SDACT
+	BEQ	SPUR			; no request: a latched request that was already served
+	BIT	#200,SDCSV
+	BEQ	SPUR			; INT was not set: not the end of our command
+	.FORK	SDFBLK
+; ---- fork level ----
+	MOV	@#SDCMD,R4		; low half first
+	MOV	@#SDCMD+2,R5
+	MOV	R4,SDLSL
+	MOV	R5,SDLSH
+	BIT	#ERRB,R4
+	BNE	SDERR
+	BIT	#XFERR,R5
+	BNE	SDERR
+	MOV	SDREM,R4		; words of this sector
+	CMP	R4,#256.
+	BLOS	1$
+	MOV	#256.,R4
+1$:	MOV	R4,R0
+	TST	SDWR
+	BNE	5$			; a write: nothing to copy
+	MOV	SDBUF,R3
+	MOV	#128.,R2
+2$:	MOV	@#SDFIF,R1		; low half first; all 128 double words are read, the pointer must come back to 0
+	MOV	@#SDFIF+2,R0
+	SWAB	R0
+	SWAB	R1
+	TST	R4
+	BEQ	3$
+	DEC	R4
+	MOV	R0,(R3)+
+3$:	TST	R4
+	BEQ	4$
+	DEC	R4
+	MOV	R1,(R3)+
+4$:	DEC	R2
+	BNE	2$
+	MOV	R3,SDBUF
+	BR	6$
+5$:	ADD	R4,SDBUF		; R4 = words moved: the buffer advances by twice that
+	ADD	R4,SDBUF
+6$:	MOV	SDREM,R0
+	CMP	R0,#256.
+	BLOS	7$
+	SUB	#256.,SDREM
+	INC	SDLBL
+	BNE	8$
+	INC	SDLBH
+8$:	MOV	#RDRETR,SDRTY
+	TST	SDWR
+	BEQ	9$
+	MOV	#WRRETR,SDRTY
+9$:	JMP	SDGO1
+7$:	CLR	SDREM
+SDDONE:	CLR	SDACT
+	MOV	#200,@#SDCSR		; IE = 0, INT clear
+	JMP	SDEXIT
+SDGO1:	JSR	PC,SDGO			; the next sector
+	RTS	PC
+SDERR:	TST	SDRTY
+	BEQ	1$
+	DEC	SDRTY
+	JSR	PC,SDGO			; the same sector again (the data of a write are still in the user buffer)
+	RTS	PC
+1$:	CLR	SDACT
+	MOV	#200,@#SDCSR
+	JMP	SDHERR
+SPUR:	RTS	PC
+
+; ---- the card initialisation (fork level, polled; C set on failure) ----
+; SDPC: R0 = command word, R1:R2 = argument; returns R4:R5 = CMD status, R1:R2 = the reply; ERR is set in R4 after a timeout
+SDPC:	MOV	R1,@#SDARG
+	MOV	R2,@#SDARG+2
+	MOV	R0,@#SDCMD
+	CLR	@#SDCMD+2
+	MOV	#40,R3
+1$:	CLR	R0
+2$:	MOV	@#SDCMD,R4
+	MOV	@#SDCMD+2,R5
+	BIT	#BUSYL,R4
+	BNE	3$
+	BIT	#BUSYH,R5
+	BEQ	4$
+3$:	DEC	R0
+	BNE	2$
+	DEC	R3
+	BNE	1$
+	BIS	#ERRB,R4
+4$:	MOV	@#SDARG,R1
+	MOV	@#SDARG+2,R2
+	RTS	PC
+SDPHYS:	MOV	R0,R1			; R0 = the divider: push-pull CMD and DAT, 1 bit, blocks of 512 bytes
+	BIS	#30000,R1
+	MOV	R1,@#SDPHY
+	MOV	#4400,@#SDPHY+2
+	RTS	PC
+SDINIT:	MOV	#200,@#SDCSR		; IE = 0 during the polled commands
+	MOV	#DIV0,R0
+	JSR	PC,SDPHYS
+	MOV	#ERRB!CMDB,R0		; CMD0
+	CLR	R1
+	CLR	R2
+	JSR	PC,SDPC
+	BIT	#ERRB,R4
+	BNE	SDBAD
+	MOV	#ERRB!CMDB!RT1!10,R0	; CMD8: the voltage and the check pattern (an old card does not answer)
+	MOV	#652,R1
+	CLR	R2
+	JSR	PC,SDPC
+	MOV	#377,SDHCS
+	BIT	#ERRB,R4
+	BNE	1$
+	MOV	#40377,SDHCS		; answered: HCS, so that a high capacity card leaves the busy state
+1$:	MOV	#TRIES,SDTRY
+2$:	MOV	#ERRB!CMDB!RT1!67,R0	; CMD55 (APP_CMD)
+	CLR	R1
+	CLR	R2
+	JSR	PC,SDPC
+	MOV	#ERRB!CMDB!RT1!51,R0	; ACMD41; its R3 reply has no CRC and latches ERR, the next command word clears it
+	MOV	#100000,R1
+	MOV	SDHCS,R2
+	JSR	PC,SDPC
+	TST	R2			; bit 31 of the OCR: the card is ready
+	BMI	3$
+	DEC	SDTRY
+	BNE	2$
+	BR	SDBAD
+3$:	CLR	SDCCS
+	BIT	#40000,R2		; CCS: block addressed
+	BEQ	4$
+	INC	SDCCS
+4$:	MOV	#ERRB!CMDB!RT2!2,R0	; CMD2: the CID goes to FIFO A (not read)
+	CLR	R1
+	CLR	R2
+	JSR	PC,SDPC
+	BIT	#ERRB,R4
+	BNE	SDBAD
+	MOV	#4,R3			; the CID is 4 double words in the FIFO: read them out
+5$:	MOV	@#SDFIF,R1
+	MOV	@#SDFIF+2,R1
+	DEC	R3
+	BNE	5$
+	MOV	#ERRB!CMDB!RT1!3,R0	; CMD3: the card answers its RCA in the high half
+	CLR	R1
+	CLR	R2
+	JSR	PC,SDPC
+	BIT	#ERRB,R4
+	BNE	SDBAD
+	MOV	R2,SDRCA
+	MOV	#ERRB!CMDB!RT1B!7,R0	; CMD7: select the card
+	CLR	R1
+	MOV	SDRCA,R2
+	JSR	PC,SDPC
+	BIT	#ERRB,R4
+	BNE	SDBAD
+	MOV	SDDV1,R0		; the run clock
+	JSR	PC,SDPHYS
+	INC	SDCRD
+	CLC
+	RTS	PC
+SDBAD:	MOV	R4,SDLSL
+	MOV	R5,SDLSH
+	SEC
+	RTS	PC
+
+; ---- data of the loaded handler ----
+SDFBLK:	.WORD	0,0,0,0			; fork block
+SDACT:	.WORD	0			; a request is running
+SDCRD:	.WORD	0			; the card is initialised
+SDCCS:	.WORD	0			; 1: block addressed (SDHC, SDXC)
+SDRCA:	.WORD	0
+SDHCS:	.WORD	0
+SDTRY:	.WORD	0
+SDDV1:	.WORD	3			; the SD clock divider while the card is in use (patchable)
+SDUNT:	.WORD	0
+SDWR:	.WORD	0			; nonzero: write
+SDREM:	.WORD	0			; words to move
+SDBUF:	.WORD	0			; the user buffer
+SDLBL:	.WORD	0			; the sector number: low, high word
+SDLBH:	.WORD	0
+SDRTY:	.WORD	0			; retries left
+SDRHI:	.WORD	0			; RAWHI
+SDLSL:	.WORD	0			; the last CMD status: low, high half
+SDLSH:	.WORD	0
+SDCSV:	.WORD	0			; the CSR at the interrupt
+UNTBL:	.BLKW	32.			; 8 units x START.LO START.HI SIZE FLAGS
+
+	.DREND	SD
+	.END

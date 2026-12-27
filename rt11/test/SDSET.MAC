@@ -1,0 +1,30 @@
+; SPDX-License-Identifier: MIT
+;
+; SDSET - loads the unit table of SD.SYS (special function SETTBL) for the test card of tools/simh/make_card.py:
+; SD0 = A.DSK (2048 blocks, LBA 018C0 hex), SD1 = B.DSK (1024 blocks, LBA 020C0 hex),
+; SD2 unmapped, SD3 = the first 64 blocks of B.DSK, read only.
+; The real tool is SD_SCAN (docs/rt11_sd.md, section 7), which reads RT11SDIO.INI. LOAD SD first.
+	.MCALL	.LOOKUP,.SPFUN,.PRINT,.EXIT
+AREA:	.BLKW	10.
+START:	.LOOKUP	#AREA,#0,#DSD0
+	BCS	9$
+	.SPFUN	#AREA,#0,#200,#TBL,#32.,#0
+	BCS	9$
+	.PRINT	#MOK
+	.EXIT
+9$:	.PRINT	#MBAD
+	.EXIT
+DSD0:	.RAD50	/SD0/
+	.WORD	0,0,0
+TBL:	.WORD	14300,0,4000,0
+	.WORD	20300,0,2000,0
+	.WORD	0,0,0,0
+	.WORD	20300,0,100,1
+	.WORD	0,0,0,0
+	.WORD	0,0,0,0
+	.WORD	0,0,0,0
+	.WORD	0,0,0,0
+MOK:	.ASCIZ	/SDSET: unit table loaded/
+MBAD:	.ASCIZ	/?SDSET-F-cannot load the table: LOAD SD first/
+	.EVEN
+	.END	START

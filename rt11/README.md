@@ -1,0 +1,32 @@
+# RT-11 handler `SD.SYS` for the SD card volumes (work package 3 of docs/rt11_sd.md)
+
+`SD.MAC` is the MACRO-11 source (RT-11 V5.3; **tested under the FB monitor only**, SJ not run, XM not supported). Build and install inside RT-11:
+
+```
+.MACRO SD
+.LINK/EXECUTE:SD.SYS SD
+.INSTALL SD
+.LOAD SD            (required: the unit table lives in the loaded copy)
+```
+
+| What | State |
+|------|-------|
+| Reads and writes, 8 units, programmed I/O through the FIFO, one command per 512 bytes, interrupt-driven (vector 200, BR5), the copy at fork level | done, run on the SIMH model of `wb_sdio` |
+| Special functions `373` (size), `200` SETTBL, `201` GETTBL, `202` SETHI, `203` RAWRD, `204` LASTST | done, run on the model (373 is what `INITIALIZE` / `DIRECTORY` use) |
+| Errors: hard error and `EOF$`, retries (3 for a read, 1 for a write, per sector), read-only and unmapped units | done, run on the model with injected failures |
+| Card initialisation at the first request (polled, at fork level) | done on the model; **the same sequence as `sdtest.s`, but the handler itself has not been run on the board** |
+| `.DRSET` options (CSR, vector), `.DRBOT` and the boot unit from sector 1, the XM monitor | not done |
+| `SD_SCAN.SAV` (loads the table from `RT11SDIO.INI`) | not done: `test/SDSET.MAC` loads the table of the test card |
+
+Rules that cost time: a handler is loaded anywhere, so every address of a label is PC-relative (`MOV PC,R2` / `ADD #LABEL-.,R2`; `MOV #LABEL,R2` writes at the link address
+into the system); a source line longer than about 130 columns (tabs as 8) breaks MACRO's parse silently; MACRO keeps six characters of a symbol; the unit is in bits 0..2 of `Q$UNIT`.
+
+Tests: `rt11/test/SDT.MAC`, `rt11/test/SDSET.MAC`, run by `tools/simh/sd_test.sh` (see `tools/simh/README.md`).
+
+Notes:
+
+- `.FORK` is called from the initiation entry (the copy into the FIFO and the command run at fork level). Measured on the model: 600 one-block reads take 4 clock ticks, so
+  the fork queue is not tick-bound. Whether this is legal under SJ was not checked.
+- Vector 200 is also the default of the LP11 (`LP`): do not install `LP` with `SD`.
+- Not proven on the board: the FIFO pointer reset `ERRB!200` (`sdwr.s` writes plain 200) and the run clock divider `SDDV1 = 3` (compare with what `sdrawspeed` finds passing at 22.5 MHz).
+- `tools/simh/sd_test.sh` ends with `verify: FAILED` for the injected failures that are expected to lose data: `-n 2 -s 5` 12 blocks, `-n 3 -s 40` 9 blocks, `-n 4` and above none (only reads fail).

@@ -1,0 +1,368 @@
+; SPDX-License-Identifier: MIT
+;
+; SDT - test of SD.SYS (RT-11 V5.3, run under FB): SETTBL, size, reads and writes of 64 blocks, a partial block, EOF and a transfer
+; past the end, two units, an unmapped unit and a read only unit. It needs the card made by tools/simh/make_card.py:
+; SD0 = A.DSK (2048 blocks, LBA 018C0 hex) and SD1 = B.DSK (1024 blocks, LBA 020C0 hex): the table below is that card's
+; (rt11sd_map.py scan). LOAD SD first.
+; Every line is a tag and octal numbers: a status is 0 (done) or 100 + the byte 52 (100 = EOF, 101 = hard error).
+	.MCALL	.LOOKUP,.READW,.WRITW,.SPFUN,.PRINT,.EXIT,.TTYOUT,.SETTOP
+	.ENABL	LC
+
+AREA:	.BLKW	10.
+LKERR:	.PRINT	#MLK
+	.EXIT
+START:	.PRINT	#MBAN
+	CLR	NERR
+	.LOOKUP	#AREA,#0,#DSD0
+	BCS	LKERR
+	.LOOKUP	#AREA,#1,#DSD1
+	BCS	LKERR
+	.LOOKUP	#AREA,#2,#DSD2
+	BCS	LKERR
+	.LOOKUP	#AREA,#3,#DSD3
+	BCS	LKERR
+	.SPFUN	#AREA,#0,#200,#TBL,#32.,#0	; SETTBL
+	JSR	PC,ST
+	MOV	#MSET,R1
+	JSR	PC,LINE1
+	.SPFUN	#AREA,#0,#373,#SZ,#1,#0		; the size of SD0
+	JSR	PC,ST
+	MOV	#MSZ0,R1
+	JSR	PC,LINE2S
+	.SPFUN	#AREA,#1,#373,#SZ,#1,#0
+	JSR	PC,ST
+	MOV	#MSZ1,R1
+	JSR	PC,LINE2S
+; first read: block 5 of SD0 (zero)
+	.READW	#AREA,#0,#BUF,#256.,#5.
+	JSR	PC,ST
+	MOV	#MRD1,R1
+	JSR	PC,LINE1
+; write 64 blocks at 5 in four pieces of 16
+	CLR	R5			; piece 0..3
+10$:	MOV	R5,R1
+	ASH	#4,R1
+	ADD	#5.,R1
+	MOV	R1,BLKN
+	MOV	#16.,R2
+	MOV	#BUF,R3
+	JSR	PC,FILL
+	.WRITW	#AREA,#0,#BUF,#4096.,BLKN
+	JSR	PC,ST
+	MOV	#MWR,R1
+	JSR	PC,LINE1
+	INC	R5
+	CMP	R5,#4
+	BLT	10$
+; read them back and compare
+	CLR	R5
+11$:	CLR	R0
+	MOV	R5,R1
+	ASH	#4,R1
+	ADD	#5.,R1
+	MOV	R1,BLKN
+	CLR	BUF
+	.READW	#AREA,#0,#BUF,#4096.,BLKN
+	JSR	PC,ST
+	MOV	R0,R4			; the status
+	MOV	BLKN,R1
+	MOV	#16.,R2
+	MOV	#BUF,R3
+	JSR	PC,CHECK
+	MOV	R0,R3			; mismatches
+	MOV	R4,R0
+	MOV	#MRD,R1
+	JSR	PC,LINE2
+	INC	R5
+	CMP	R5,#4
+	BLT	11$
+; a partial block: block 100 full of 125252, then 100. words of a pattern: the rest must be zero
+	MOV	#BUF,R3
+	MOV	#256.,R2
+12$:	MOV	#125252,(R3)+
+	DEC	R2
+	BNE	12$
+	.WRITW	#AREA,#0,#BUF,#256.,#100.
+	JSR	PC,ST
+	MOV	#MP1,R1
+	JSR	PC,LINE1
+	MOV	#100.,R1
+	MOV	#1,R2
+	MOV	#BUF,R3
+	JSR	PC,FILL
+	.WRITW	#AREA,#0,#BUF,#100.,#100.	; 100 words only
+	JSR	PC,ST
+	MOV	#MP2,R1
+	JSR	PC,LINE1
+	CLR	BUF
+	MOV	#BUF+2,R3
+	MOV	#255.,R2
+13$:	MOV	#177777,(R3)+
+	DEC	R2
+	BNE	13$
+	.READW	#AREA,#0,#BUF,#256.,#100.
+	JSR	PC,ST
+	MOV	R0,R4
+	MOV	#100.,R1
+	MOV	#1,R2
+	MOV	#BUF,R3
+	JSR	PC,CHECK		; the first 100 words are checked as a block of 256 words: count only the first 100
+	MOV	R0,R3
+	SUB	#156.,R3		; the words 100..255 always differ from the pattern: not counted
+	MOV	#BUF+310,R1		; 100 words = 310 octal bytes
+	MOV	#156.,R2
+	CLR	R0
+14$:	TST	(R1)+
+	BEQ	15$
+	INC	R0			; nonzero words after the partial block
+15$:	DEC	R2
+	BNE	14$
+	MOV	R0,R2			; the nonzero count
+	MOV	R4,R0
+	MOV	#MP3,R1
+	JSR	PC,LINE3
+; EOF and past the end
+	.READW	#AREA,#0,#BUF,#256.,#2048.
+	JSR	PC,ST
+	MOV	#MEOF,R1
+	JSR	PC,LINE1
+	.READW	#AREA,#0,#BUF,#512.,#2047.
+	JSR	PC,ST
+	MOV	#MEND,R1
+	JSR	PC,LINE1
+; unit 1: block 3 written and read back, unit 0 block 3 must stay zero
+	MOV	#3,R1
+	MOV	#1,R2
+	MOV	#BUF,R3
+	JSR	PC,FILL
+	.WRITW	#AREA,#1,#BUF,#256.,#3
+	JSR	PC,ST
+	MOV	#MU1W,R1
+	JSR	PC,LINE1
+	CLR	BUF
+	.READW	#AREA,#1,#BUF,#256.,#3
+	JSR	PC,ST
+	MOV	R0,R4
+	MOV	#3,R1
+	MOV	#1,R2
+	MOV	#BUF,R3
+	JSR	PC,CHECK
+	MOV	R0,R3
+	MOV	R4,R0
+	MOV	#MU1R,R1
+	JSR	PC,LINE2
+	.READW	#AREA,#0,#BUF,#256.,#3
+	JSR	PC,ST
+	MOV	R0,R4
+	MOV	BUF,R3			; block 3 of SD0 as the card was made (004001)
+	MOV	R4,R0
+	MOV	#MU0R,R1
+	JSR	PC,LINE2
+; SD2 unmapped, SD3 read only
+	.READW	#AREA,#2,#BUF,#256.,#0
+	JSR	PC,ST
+	MOV	#MUN,R1
+	JSR	PC,LINE1
+	.WRITW	#AREA,#3,#BUF,#256.,#0
+	JSR	PC,ST
+	MOV	#MRO,R1
+	JSR	PC,LINE1
+	.READW	#AREA,#3,#BUF,#256.,#3
+	JSR	PC,ST
+	MOV	#MROR,R1
+	JSR	PC,LINE1
+; the last command of the controller
+	.SPFUN	#AREA,#0,#204,#LAST,#2,#0
+	JSR	PC,ST
+	MOV	LAST,R2
+	MOV	LAST+2,R3
+	MOV	#MLST,R1
+	JSR	PC,LINE3S
+	.PRINT	#MEND2
+	.EXIT
+
+; ST: R0 = 0 after a good request, else 100 + the byte 52
+ST:	BCC	1$
+	MOVB	@#52,R0
+	BIC	#^C377,R0
+	ADD	#100,R0
+	RTS	PC
+1$:	CLR	R0
+	RTS	PC
+; FILL: R1 = first block, R2 = blocks, R3 = buffer; word j of a block b = b * 257 + j * 3
+FILL:	MOV	R4,-(SP)
+	MOV	R1,R4
+	SWAB	R4
+	ADD	R1,R4
+	MOV	#256.,-(SP)
+1$:	MOV	R4,(R3)+
+	ADD	#3,R4
+	DEC	(SP)
+	BNE	1$
+	MOV	#256.,(SP)
+	INC	R1
+	MOV	R1,R4
+	SWAB	R4
+	ADD	R1,R4
+	DEC	R2
+	BNE	1$
+	TST	(SP)+
+	MOV	(SP)+,R4
+	RTS	PC
+; CHECK: the same pattern; R0 = the number of words that differ
+CHECK:	MOV	R4,-(SP)
+	CLR	-(SP)			; the count
+	MOV	R1,R4
+	SWAB	R4
+	ADD	R1,R4
+	MOV	#256.,-(SP)
+1$:	CMP	(R3)+,R4
+	BEQ	2$
+	INC	2(SP)
+2$:	ADD	#3,R4
+	DEC	(SP)
+	BNE	1$
+	MOV	#256.,(SP)
+	INC	R1
+	MOV	R1,R4
+	SWAB	R4
+	ADD	R1,R4
+	DEC	R2
+	BNE	1$
+	TST	(SP)+
+	MOV	(SP)+,R0
+	MOV	(SP)+,R4
+	RTS	PC
+; the output: R1 = the tag, R0 / R3 / R2 the numbers
+LINE1:	MOV	R0,-(SP)
+	JSR	PC,TAG
+	MOV	(SP)+,R0
+	JSR	PC,PUTO
+	JMP	CRLF
+LINE2:	MOV	R3,-(SP)
+	MOV	R0,-(SP)
+	JSR	PC,TAG
+	MOV	(SP)+,R0
+	JSR	PC,PUTO
+	MOV	(SP)+,R0
+	JSR	PC,SP1
+	JSR	PC,PUTO
+	JMP	CRLF
+LINE2S:	MOV	R0,-(SP)		; status and the size value in SZ
+	JSR	PC,TAG
+	MOV	(SP)+,R0
+	JSR	PC,PUTO
+	MOV	SZ,R0
+	JSR	PC,SP1
+	JSR	PC,PUTO
+	JMP	CRLF
+LINE3:	MOV	R2,-(SP)
+	MOV	R3,-(SP)
+	MOV	R0,-(SP)
+	JSR	PC,TAG
+	MOV	(SP)+,R0
+	JSR	PC,PUTO
+	MOV	(SP)+,R0
+	JSR	PC,SP1
+	JSR	PC,PUTO
+	MOV	(SP)+,R0
+	JSR	PC,SP1
+	JSR	PC,PUTO
+	JMP	CRLF
+LINE3S:	MOV	R2,-(SP)
+	MOV	R3,-(SP)
+	MOV	R0,-(SP)
+	JSR	PC,TAG
+	MOV	(SP)+,R0
+	JSR	PC,PUTO
+	MOV	(SP)+,R0
+	JSR	PC,SP1
+	JSR	PC,PUTO
+	MOV	(SP)+,R0
+	JSR	PC,SP1
+	JSR	PC,PUTO
+	JMP	CRLF
+TAG:	MOVB	(R1)+,R0
+	BEQ	1$
+	.TTYOUT
+	BR	TAG
+1$:	MOV	#40,R0
+	.TTYOUT
+	RTS	PC
+SP1:	MOV	R0,-(SP)
+	MOV	#40,R0
+	.TTYOUT
+	MOV	(SP)+,R0
+	RTS	PC
+CRLF:	MOV	#15,R0
+	.TTYOUT
+	MOV	#12,R0
+	.TTYOUT
+	RTS	PC
+PUTO:	MOV	R0,R1
+	CLR	R2
+	ROL	R1
+	ROL	R2
+	ADD	#60,R2
+	MOV	R2,R0
+	.TTYOUT
+	MOV	#5,R3
+2$:	CLR	R2
+	ROL	R1
+	ROL	R2
+	ROL	R1
+	ROL	R2
+	ROL	R1
+	ROL	R2
+	ADD	#60,R2
+	MOV	R2,R0
+	.TTYOUT
+	DEC	R3
+	BNE	2$
+	RTS	PC
+
+DSD0:	.RAD50	/SD0/
+	.WORD	0,0,0
+DSD1:	.RAD50	/SD1/
+	.WORD	0,0,0
+DSD2:	.RAD50	/SD2/
+	.WORD	0,0,0
+DSD3:	.RAD50	/SD3/
+	.WORD	0,0,0
+; the table of the card made by make_card.py: A.DSK at LBA 018C0 (hex), B.DSK at 020C0
+TBL:	.WORD	14300,0,4000,0		; SD0: 2048 blocks
+	.WORD	20300,0,2000,0		; SD1: 1024 blocks
+	.WORD	0,0,0,0			; SD2: not mapped
+	.WORD	20300,0,100,1		; SD3: 64 blocks of the same volume as SD1, read only
+	.WORD	0,0,0,0
+	.WORD	0,0,0,0
+	.WORD	0,0,0,0
+	.WORD	0,0,0,0
+BLKN:	.WORD	0
+NERR:	.WORD	0
+SZ:	.WORD	0
+LAST:	.WORD	0,0
+MBAN:	.ASCIZ	/SDT: test of SD.SYS/
+MSET:	.ASCIZ	/SETTBL/
+MSZ0:	.ASCIZ	/SIZE0/
+MSZ1:	.ASCIZ	/SIZE1/
+MRD1:	.ASCIZ	/RD5/
+MWR:	.ASCIZ	/WR/
+MRD:	.ASCIZ	/RD/
+MP1:	.ASCIZ	/PW1/
+MP2:	.ASCIZ	/PW2/
+MP3:	.ASCIZ	/PRD/
+MEOF:	.ASCIZ	/EOF/
+MEND:	.ASCIZ	/PAST/
+MU1W:	.ASCIZ	/U1W/
+MU1R:	.ASCIZ	/U1R/
+MU0R:	.ASCIZ	/U0R3/
+MUN:	.ASCIZ	/UNMAP/
+MRO:	.ASCIZ	/ROWR/
+MROR:	.ASCIZ	/RORD/
+MLST:	.ASCIZ	/LAST/
+MEND2:	.ASCIZ	/SDT END/
+MLK:	.ASCIZ	/?SDT-F-lookup failed: LOAD SD first/
+	.EVEN
+BUF:	.BLKW	4096.
+	.END	START

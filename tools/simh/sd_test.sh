@@ -36,5 +36,11 @@ fs)
     "INITIALIZE/NOQUERY SD0:" "COPY SD.MAC SD0:" "COPY SDSET.MAC SD0:" "DIRECTORY SD0:" "COPY SD0:SD.MAC X.TMP" "DIFFERENCES SD.MAC X.TMP" \
     "DELETE/NOQUERY SD0:SDSET.MAC" "DIRECTORY SD0:" > out.txt 2>&1 || true
   sed -n '/^\.RUN SDSET/,$p' out.txt | sed '/^Simulation stopped/,$d' ;;
+scan)
+  python3 "$RT11_SCRIPTS/rt11fs.py" put rt11-work.dsk "$REPO/rt11/SDSCAN.MAC" >/dev/null
+  python3 "$RT11_SCRIPTS/rt11_do.py" --sim "$SIMH" --cmd-timeout 100 run.ini "${BUILD[@]}" "MACRO SDSCAN" "LINK SDSCAN" "RUN SDSCAN" > out.txt 2>&1 || true
+  sed -n '/^\.RUN SDSCAN/,/^\.$/p' out.txt > scan.txt; cat scan.txt
+  python3 "$REPO/tools/rt11sd_map.py" scan card.img > ref.txt || true
+  echo "--- tools/rt11sd_map.py scan:"; cat ref.txt ;;
 *) echo "unknown test $TEST"; exit 2 ;;
 esac

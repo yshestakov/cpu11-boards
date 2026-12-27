@@ -24,6 +24,7 @@ modules `wbc_mem` / `wbc_mem_32k`.
     lib/wb_psram/               HyperBus controller + cache for the embedded PSRAM of the Tang Nano 9K (docs/psram.md)
     lib/wb_uart_mux/            serial link multiplexer (escape framing, byte-stream channels)
     tools/cpu11_mux.py          host side of wb_uart_mux (PTY per channel), see its --help
+    tools/rt11sd_map.py         exFAT volumes of the RT-11 SD handler: mapping of RT11SDIO.INI, boot record of sector 1 (docs/rt11_sd.md)
     lib/cpu_adapt/              per-CPU adapters (flag cpu_<name>)
     lib/soc/                    generic SoC (wb_soc)
     boards/qa7/                 QA7 board (Artix-7): top, PLL, pins, target vm2_mux (tested on the board)

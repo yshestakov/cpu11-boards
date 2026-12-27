@@ -1,0 +1,1047 @@
+; SPDX-License-Identifier: MIT
+;
+; SDSCAN (SD_SCAN in docs/rt11_sd.md: an RT-11 name has no underscore)
+; loads the unit table of SD.SYS from RT11SDIO.INI on the exFAT partition 1 of the SD card
+; (docs/rt11_sd.md, section 7).
+; The same algorithm as tools/rt11sd_map.py (the reference); sectors come from SD.SYS through .SPFUN
+; SETHI / RAWRD (unit 0, whatever its
+; table entry), the table goes back through SETTBL. All or nothing: the INI is parsed completely before
+; anything is mapped, and the
+; table is loaded only when the INI is correct (a unit that cannot be mapped is printed and stays unmapped).
+; Run:  INSTALL SD / LOAD SD / RUN SDSCAN
+;
+; Limits: an INI of 4096 bytes at most; names of 30 characters at most; only the low 32 bits of
+; ValidDataLength are compared; the FAT is
+; not bounds-checked against FatLength (the cluster number is checked against ClusterCount).
+; Source lines stay below about 130 columns (tabs as 8): MACRO-11 breaks silently on longer ones.
+; Long values are two words, the low word first (as on the card).
+
+	.MCALL	.LOOKUP,.SPFUN,.PRINT,.EXIT,.TTYOUT
+	.ENABL	LC
+
+INIMAX	= 4096.
+CNAMES	= 32.			; bytes per name in NAMES
+MAXBLK	= 65535.
+
+AREA:	.BLKW	10.
+START:	.LOOKUP	#AREA,#0,#DSD0
+	BCC	1$
+	MOV	#MLOAD,R0
+	JMP	FATAL
+1$:	CLR	FSECL		; the FAT sector cache is empty: no sector is -1
+	DEC	FSECL
+	DEC	FSECH
+	MOV	#DBUF,RBP
+; --- sector 0: the MBR ---
+	CLR	LBA
+	CLR	LBA+2
+	JSR	PC,RDSEC
+	CMP	DBUF+510.,#125125	; 55 AA as a word is AA55
+	BEQ	3$
+	MOV	#MNOMBR,R0
+	JMP	FATAL
+3$:	MOV	#DBUF+446.,R3		; the four entries: type 0xEE is a GPT protective entry
+	MOV	#4,R2
+4$:	CMPB	4(R3),#356
+	BNE	5$
+	MOV	#MGPT,R0
+	JMP	FATAL
+5$:	ADD	#16.,R3
+	DEC	R2
+	BNE	4$
+	MOV	DBUF+446.+8.,PBASE	; partition 1: start and size
+	MOV	DBUF+446.+10.,PBASE+2
+	MOVB	DBUF+446.+4,PTYPE
+	BIC	#^C377,PTYPE
+	MOV	DBUF+446.+12.,R0
+	BIS	DBUF+446.+14.,R0
+	BEQ	6$
+	TSTB	PTYPE
+	BNE	7$
+6$:	MOV	#MEMPTY,R0
+	JMP	FATAL
+7$:	TST	PBASE+2
+	BNE	8$
+	CMP	PBASE,#2
+	BHIS	8$
+	MOV	#MSTART,R0
+	JMP	FATAL
+; --- sector 1: a GPT header ---
+8$:	MOV	#1,LBA
+	CLR	LBA+2
+	JSR	PC,RDSEC
+	MOV	#MEFI,R1
+	MOV	#DBUF,R2
+	MOV	#8.,R3
+9$:	CMPB	(R1)+,(R2)+
+	BNE	10$
+	DEC	R3
+	BNE	9$
+	MOV	#MGPT,R0
+	JMP	FATAL
+; --- the boot sector of the exFAT volume ---
+10$:	MOV	PBASE,LBA
+	MOV	PBASE+2,LBA+2
+	JSR	PC,RDSEC
+	MOV	#MEXFAT,R1
+	MOV	#DBUF+3,R2
+	MOV	#8.,R3
+11$:	CMPB	(R1)+,(R2)+
+	BEQ	12$
+	MOV	#MNOTEX,R0
+	JMP	FATAL
+12$:	DEC	R3
+	BNE	11$
+	CMP	DBUF+510.,#125125
+	BEQ	13$
+	MOV	#MNOSIG,R0
+	JMP	FATAL
+13$:	CMPB	DBUF+108.,#9.
+	BEQ	14$
+	MOV	#MBPS,R0
+	JMP	FATAL
+14$:	MOVB	DBUF+109.,SPCSH
+	BIC	#^C377,SPCSH
+	CMP	SPCSH,#15.
+	BLOS	15$
+	MOV	#MSPC,R0
+	JMP	FATAL
+15$:	MOV	#1,CLSEC		; sectors per cluster
+	MOV	SPCSH,R2
+	BEQ	17$
+16$:	ASL	CLSEC
+	DEC	R2
+	BNE	16$
+17$:	MOV	PBASE,FATLBA		; FatOffset and ClusterHeapOffset are relative to the partition
+	MOV	PBASE+2,FATLBA+2
+	ADD	DBUF+80.,FATLBA
+	ADC	FATLBA+2
+	ADD	DBUF+82.,FATLBA+2
+	MOV	PBASE,HEAP
+	MOV	PBASE+2,HEAP+2
+	ADD	DBUF+88.,HEAP
+	ADC	HEAP+2
+	ADD	DBUF+90.,HEAP+2
+	MOV	DBUF+92.,CLUST
+	MOV	DBUF+94.,CLUST+2
+	MOV	DBUF+96.,ROOT
+	MOV	DBUF+98.,ROOT+2
+	MOV	ROOT,CCL
+	MOV	ROOT+2,CCL+2
+	JSR	PC,CLRNG
+	BCC	18$
+	MOV	#MROOT,R0
+	JMP	FATAL
+18$:	CMPB	PTYPE,#7
+	BEQ	19$
+	MOV	#MTYPE,R0
+	JSR	PC,PRTL
+; --- RT11SDIO.INI ---
+19$:	MOV	#NINI,R0
+	JSR	PC,FIND
+	BCC	20$
+	MOV	#MNOINI,R0
+	JMP	FATAL
+20$:	TST	FLEN+2
+	BNE	21$
+	TST	FLENH
+	BNE	21$
+	CMP	FLEN,#INIMAX
+	BLOS	22$
+21$:	MOV	#MINIBIG,R0
+	JMP	FATAL
+22$:	MOV	FLEN,INILEN
+	CLR	ITCNT
+	MOV	#INIBUF,R5		; where the next sector goes: INIBUF, the data come from DBUF
+	MOV	FFIRST,ITC
+	MOV	FFIRST+2,ITC+2
+	CLR	ITS
+	BIT	#2,FFLG
+	BEQ	23$
+	MOV	#1,ITNF
+	BR	24$
+23$:	CLR	ITNF
+24$:	MOV	INILEN,R4		; bytes left
+	BEQ	31$
+25$:	JSR	PC,ITNEXT
+	BCC	26$
+	MOV	#MINIEND,R0
+	JMP	FATAL
+26$:	MOV	#DBUF,R1
+	MOV	#512.,R2
+27$:	TST	R4
+	BEQ	31$
+	MOVB	(R1)+,(R5)+
+	DEC	R4
+	DEC	R2
+	BNE	27$
+	BR	25$
+31$:	JSR	PC,PARSE		; sets DEFD, NAMES, ROFL; a syntax error ends the program
+; --- the units ---
+	MOV	#TBL,R0			; the table: 8 x 4 words, zero
+	MOV	#32.,R1
+32$:	CLR	(R0)+
+	DEC	R1
+	BNE	32$
+	CLR	UNIT
+33$:	MOV	UNIT,R0
+	TSTB	DEFD(R0)
+	BEQ	34$
+	JSR	PC,MAPU
+34$:	INC	UNIT
+	CMP	UNIT,#8.
+	BLO	33$
+	.SPFUN	#AREA,#0,#200,#TBL,#32.,#0
+	BCC	35$
+	MOV	#MSETERR,R0
+	JMP	FATAL
+35$:	MOV	#MDONE,R0
+	JSR	PC,PRTL
+	.EXIT
+
+; ---------------------------------------------------------------------------------------------------------------
+; FATAL: R0 = ASCIZ message, printed with CR LF, then the program ends (the table of SD.SYS is not touched)
+FATAL:	.PRINT	R0
+	.EXIT
+; PRTL: print the ASCIZ string at R0 and CR LF
+PRTL:	.PRINT	R0
+	RTS	PC
+; PUTS: the ASCIZ string at R0, no CR LF
+PUTS:	MOV	R1,-(SP)
+	MOV	R0,R1
+1$:	MOVB	(R1)+,R0
+	BEQ	2$
+	.TTYOUT
+	BR	1$
+2$:	MOV	(SP)+,R1
+	RTS	PC
+PUTC:	.TTYOUT
+	RTS	PC
+CRLF:	MOV	#15,R0
+	.TTYOUT
+	MOV	#12,R0
+	.TTYOUT
+	RTS	PC
+; PUTH: the word in R0 as 4 hex digits
+PUTH:	MOV	R1,-(SP)
+	MOV	R2,-(SP)
+	MOV	R3,-(SP)
+	MOV	R0,R1
+	MOV	#4,R2
+1$:	CLR	R3
+	ROL	R1
+	ROL	R3
+	ROL	R1
+	ROL	R3
+	ROL	R1
+	ROL	R3
+	ROL	R1
+	ROL	R3
+	ADD	#60,R3
+	CMP	R3,#71
+	BLOS	2$
+	ADD	#7,R3
+2$:	MOV	R3,R0
+	.TTYOUT
+	DEC	R2
+	BNE	1$
+	MOV	(SP)+,R3
+	MOV	(SP)+,R2
+	MOV	(SP)+,R1
+	RTS	PC
+; PUTD: the unsigned word in R0 in decimal, no leading zeros
+PUTD:	MOV	R1,-(SP)
+	MOV	R2,-(SP)
+	MOV	R3,-(SP)
+	MOV	R0,R1
+	MOV	#POW10,R2
+	CLR	R3			; a digit was printed
+1$:	MOV	(R2)+,R0		; the power
+	BEQ	5$
+	CLR	-(SP)
+2$:	CMP	R1,R0
+	BLO	3$
+	SUB	R0,R1
+	INC	(SP)
+	BR	2$
+3$:	MOV	(SP)+,R0
+	BNE	4$
+	TST	R3
+	BEQ	1$
+4$:	INC	R3
+	ADD	#60,R0
+	.TTYOUT
+	BR	1$
+5$:	MOV	R1,R0			; the units digit
+	ADD	#60,R0
+	.TTYOUT
+	MOV	(SP)+,R3
+	MOV	(SP)+,R2
+	MOV	(SP)+,R1
+	RTS	PC
+POW10:	.WORD	10000.,1000.,100.,10.,0
+
+; ---------------------------------------------------------------------------------------------------------------
+; RDSEC: the sector LBA (long) into the buffer at RBP (256 words); a read error ends the program
+RDSEC:	.SPFUN	#AREA,#0,#202,RBP,#1,LBA+2	; SETHI
+	BCS	1$
+	.SPFUN	#AREA,#0,#203,RBP,#256.,LBA	; RAWRD
+	BCS	1$
+	RTS	PC
+1$:	MOV	#MRDERR,R0
+	JMP	FATAL
+
+; CL2LBA: LBA = HEAP + ((CCL - 2) << SPCSH)
+CL2LBA:	MOV	CCL,R0
+	MOV	CCL+2,R1
+	SUB	#2,R0
+	SBC	R1
+	MOV	SPCSH,R2
+	BEQ	2$
+1$:	ASL	R0
+	ROL	R1
+	DEC	R2
+	BNE	1$
+2$:	ADD	HEAP,R0
+	ADC	R1
+	ADD	HEAP+2,R1
+	MOV	R0,LBA
+	MOV	R1,LBA+2
+	RTS	PC
+
+; CLRNG: C set if CCL is not in 2 .. CLUST + 1
+CLRNG:	MOV	CLUST,R0
+	MOV	CLUST+2,R1
+	ADD	#2,R0
+	ADC	R1
+	CMP	CCL+2,R1
+	BLO	1$
+	BHI	3$
+	CMP	CCL,R0
+	BHIS	3$
+1$:	TST	CCL+2
+	BNE	2$
+	CMP	CCL,#2
+	BLO	3$
+2$:	CLC
+	RTS	PC
+3$:	SEC
+	RTS	PC
+
+; FATNXT: NXT = the FAT entry of the cluster CCL (the sector is cached in FBUF)
+FATNXT:	MOV	CCL,R0
+	MOV	CCL+2,R1
+	MOV	R0,R3
+	BIC	#^C177,R3
+	ASL	R3
+	ASL	R3			; the byte offset in the sector
+	MOV	#7,R2
+1$:	CLC
+	ROR	R1
+	ROR	R0
+	DEC	R2
+	BNE	1$
+	ADD	FATLBA,R0
+	ADC	R1
+	ADD	FATLBA+2,R1
+	CMP	R0,FSECL
+	BNE	2$
+	CMP	R1,FSECH
+	BEQ	3$
+2$:	MOV	R0,LBA
+	MOV	R1,LBA+2
+	MOV	R0,FSECL
+	MOV	R1,FSECH
+	MOV	RBP,-(SP)
+	MOV	#FBUF,RBP
+	JSR	PC,RDSEC
+	MOV	(SP)+,RBP
+3$:	ADD	#FBUF,R3
+	MOV	(R3)+,NXT
+	MOV	(R3),NXT+2
+	RTS	PC
+
+; ISEOC: C set if NXT is an end of chain (>= FFFFFFF8)
+ISEOC:	CMP	NXT+2,#177777
+	BNE	1$
+	CMP	NXT,#177770
+	BLO	1$
+	SEC
+	RTS	PC
+1$:	CLC
+	RTS	PC
+
+; ITNEXT: the next sector of the cluster run ITC / ITS / ITNF (ITNF 1: the clusters are consecutive,
+; else the FAT chain) into DBUF; C set at the end of the chain
+ITNEXT:	CMP	ITS,CLSEC
+	BLO	3$
+	INC	ITCNT
+	CMP	ITCNT,#40000
+	BLO	5$
+	MOV	#MLOOP,R0
+	JMP	FATAL
+5$:	TST	ITNF
+	BEQ	1$
+	INC	ITC
+	BNE	2$
+	INC	ITC+2
+	BR	2$
+1$:	MOV	ITC,CCL
+	MOV	ITC+2,CCL+2
+	JSR	PC,FATNXT
+	JSR	PC,ISEOC
+	BCC	4$
+	RTS	PC
+4$:	MOV	NXT,ITC
+	MOV	NXT+2,ITC+2
+2$:	CLR	ITS
+	MOV	ITC,CCL
+	MOV	ITC+2,CCL+2
+	JSR	PC,CLRNG
+	BCC	3$
+	MOV	#MCHAIN,R0
+	JMP	FATAL
+3$:	MOV	ITC,CCL
+	MOV	ITC+2,CCL+2
+	JSR	PC,CL2LBA
+	ADD	ITS,LBA
+	ADC	LBA+2
+	INC	ITS
+	MOV	#DBUF,RBP
+	JSR	PC,RDSEC
+	CLC
+	RTS	PC
+
+; FIND: R0 = the upper case ASCIZ name; searches the root directory (entry sets 85 / C0 / C1, a directory is skipped).
+; Found: C clear, FFLG = the flags of the stream entry (bit 1: NoFatChain), FVAL, FFIRST, FLEN =
+; ValidDataLength, FirstCluster, DataLength
+; (the low 32 bits), FLENH nonzero if DataLength has bits above 32; C set: not found.
+FIND:	MOV	R0,WANT
+	MOV	ROOT,ITC
+	MOV	ROOT+2,ITC+2
+	CLR	ITS
+	CLR	ITNF
+	CLR	ITCNT
+	CLR	PACT
+FSEC:	JSR	PC,ITNEXT
+	BCC	1$
+	SEC
+	RTS	PC
+1$:	MOV	#DBUF,R4
+	MOV	#16.,R5
+FENT:	MOVB	(R4),R0
+	BIC	#^C377,R0
+	BNE	2$
+	SEC
+	RTS	PC			; the end marker
+2$:	CMP	R0,#205
+	BEQ	F85
+	CMP	R0,#300
+	BEQ	FC0
+	CMP	R0,#301
+	BNE	3$
+	JMP	FC1
+3$:	CLR	PACT
+FNEXT:	ADD	#32.,R4
+	DEC	R5
+	BNE	FENT
+	BR	FSEC
+F85:	MOVB	1(R4),R0
+	BIC	#^C377,R0
+	CMP	R0,#2
+	BLO	3$
+	MOV	R0,PSEC
+	CLR	PSEEN
+	CLR	PHAVE
+	MOV	4(R4),PATTR
+	MOV	#1,PACT
+	BR	FNEXT
+3$:	CLR	PACT
+	BR	FNEXT
+FC0:	TST	PACT
+	BEQ	FNEXT
+	TST	PHAVE
+	BEQ	1$
+	CLR	PACT
+	BR	FNEXT
+1$:	MOV	#1,PHAVE
+	MOVB	3(R4),PNCH
+	BIC	#^C377,PNCH
+	MOVB	1(R4),FFLG
+	BIC	#^C377,FFLG
+	MOV	8.(R4),FVAL
+	MOV	10.(R4),FVAL+2
+	MOV	20.(R4),FFIRST
+	MOV	22.(R4),FFIRST+2
+	MOV	24.(R4),FLEN
+	MOV	26.(R4),FLEN+2
+	MOV	28.(R4),FLENH
+	BIS	30.(R4),FLENH
+	CLR	PNPOS
+	CLR	PBAD
+	INC	PSEEN
+	JMP	FCHK
+FC1:	TST	PACT
+	BEQ	FNEXT1
+	TST	PHAVE
+	BEQ	3$
+	MOV	R4,R3
+	ADD	#2,R3
+	MOV	#15.,R2
+1$:	CMP	PNPOS,PNCH
+	BHIS	9$
+	MOV	(R3)+,R0
+	CMP	R0,#200
+	BHIS	6$
+	CMP	R0,#141
+	BLO	2$
+	CMP	R0,#172
+	BHI	2$
+	SUB	#40,R0
+2$:	CLR	R1
+	CMP	PNPOS,#CNAMES
+	BHIS	7$
+	MOV	WANT,R1
+	ADD	PNPOS,R1
+	MOVB	(R1),R1
+	BIC	#^C377,R1
+7$:	CMP	R0,R1
+	BNE	6$
+	TST	R0
+	BEQ	6$
+	INC	PNPOS
+	DEC	R2
+	BNE	1$
+	BR	9$
+6$:	INC	PBAD
+	INC	PNPOS
+	DEC	R2
+	BNE	1$
+9$:	INC	PSEEN
+	BR	FCHK
+3$:	CLR	PACT
+FNEXT1:	JMP	FNEXT
+FCHK:	CMP	PSEEN,PSEC
+	BNE	FNEXT1
+	CLR	PACT
+	BIT	#20,PATTR		; a directory
+	BNE	FNEXT1
+	TST	PBAD
+	BNE	FNEXT1
+	TST	PNCH
+	BEQ	FNEXT1
+	MOV	WANT,R1
+	ADD	PNCH,R1
+	TSTB	(R1)			; the wanted name must end here
+	BNE	FNEXT1
+	CLC
+	RTS	PC
+
+; ---------------------------------------------------------------------------------------------------------------
+; PARSE: INIBUF / INILEN -> DEFD[8] (bytes), ROFL[8], NAMES[8][32]; a syntax error prints the line
+; number and ends the program
+PARSE:	MOV	#DEFD,R0
+	MOV	#8.,R1
+1$:	CLRB	(R0)+
+	DEC	R1
+	BNE	1$
+	MOV	#ROFL,R0
+	MOV	#8.,R1
+2$:	CLRB	(R0)+
+	DEC	R1
+	BNE	2$
+	MOV	#INIBUF,R5		; the read pointer
+	MOV	#INIBUF,R4
+	ADD	INILEN,R4		; the end
+	CLR	LINENO
+PLINE:	CMP	R5,R4
+	BLO	1$
+	RTS	PC
+1$:	INC	LINENO
+	MOV	#LBUF,R3		; the line without CR, ^Z and the comment
+	MOV	#80.,R2
+	CLR	R1			; 1: in the comment
+2$:	CMP	R5,R4
+	BHIS	6$
+	MOVB	(R5)+,R0
+	CMPB	R0,#12
+	BEQ	6$			; LF ends the line
+	TST	R1
+	BNE	2$
+	CMPB	R0,#15
+	BEQ	2$
+	CMPB	R0,#32
+	BEQ	2$
+	CMPB	R0,#';
+	BNE	3$
+	INC	R1
+	BR	2$
+3$:	TST	R2
+	BEQ	5$
+	MOVB	R0,(R3)+
+	DEC	R2
+	BR	2$
+5$:	MOV	#MLONG,R0		; more than 80 characters
+	JMP	PERR
+6$:	CLRB	(R3)
+	MOV	R4,-(SP)
+	MOV	R5,-(SP)
+	JSR	PC,PLN			; one line at LBUF
+	MOV	(SP)+,R5
+	MOV	(SP)+,R4
+	BR	PLINE
+
+; PLN: the line at LBUF (zero terminated)
+PLN:	MOV	#LBUF,R1
+	JSR	PC,SKIPB
+	TSTB	(R1)
+	BNE	1$
+	RTS	PC			; an empty line
+1$:	MOVB	(R1)+,R0
+	JSR	PC,UPC
+	CMPB	R0,#'S
+	BNE	3$
+	MOVB	(R1)+,R0
+	JSR	PC,UPC
+	CMPB	R0,#'D
+	BNE	3$
+	MOVB	(R1)+,R0
+	CMPB	R0,#'0
+	BLO	3$
+	CMPB	R0,#'7
+	BHI	3$
+	SUB	#'0,R0
+	MOV	R0,UNIT
+	JSR	PC,SKIPB
+	CMPB	(R1)+,#'=
+	BNE	3$
+	JSR	PC,SKIPB
+	MOV	UNIT,R0
+	ASL	R0
+	ASL	R0
+	ASL	R0
+	ASL	R0
+	ASL	R0			; * 32
+	ADD	#NAMES,R0
+	MOV	R0,R2			; the name
+	CLR	R3			; its length
+4$:	MOVB	(R1),R0
+	BEQ	5$
+	CMPB	R0,#',
+	BEQ	5$
+	CMPB	R0,#'=
+	BEQ	5$
+	CMPB	R0,#40
+	BEQ	5$
+	CMPB	R0,#11
+	BEQ	5$
+	BIC	#^C377,R0
+	CMP	R0,#200
+	BLO	6$
+	MOV	#MASCII,R0
+	JMP	PERR
+6$:	CMP	R3,#30.
+	BLO	7$
+	MOV	#MNAMEL,R0
+	JMP	PERR
+7$:	JSR	PC,UPC
+	MOVB	R0,(R2)+
+	INC	R3
+	INC	R1
+	BR	4$
+5$:	TST	R3
+	BEQ	3$
+	CLRB	(R2)
+	MOV	UNIT,R0
+	CLR	-(SP)			; RO
+	JSR	PC,SKIPB
+	CMPB	(R1),#',
+	BNE	8$
+	INC	R1
+	JSR	PC,SKIPB
+	MOVB	(R1)+,R0
+	JSR	PC,UPC
+	CMPB	R0,#'R
+	BNE	3$
+	MOVB	(R1)+,R0
+	JSR	PC,UPC
+	CMPB	R0,#'O
+	BNE	3$
+	INC	(SP)
+	JSR	PC,SKIPB
+8$:	TSTB	(R1)
+	BEQ	9$
+	TST	(SP)+
+	BR	3$
+9$:	MOV	UNIT,R0
+	TSTB	DEFD(R0)
+	BEQ	10$
+	TST	(SP)+
+	MOV	#MDUP,R0
+	JMP	PERR
+10$:	MOVB	#1,DEFD(R0)
+	MOV	(SP)+,R1
+	MOVB	R1,ROFL(R0)
+	RTS	PC
+3$:	MOV	#MSYN,R0
+	JMP	PERR
+; SKIPB: R1 past blanks and tabs
+SKIPB:	CMPB	(R1),#40
+	BEQ	1$
+	CMPB	(R1),#11
+	BNE	2$
+1$:	INC	R1
+	BR	SKIPB
+2$:	RTS	PC
+; UPC: R0 = the upper case of the byte in R0 (ASCII letters only)
+UPC:	BIC	#^C377,R0
+	CMP	R0,#141
+	BLO	1$
+	CMP	R0,#172
+	BHI	1$
+	SUB	#40,R0
+1$:	RTS	PC
+; PERR: R0 = the reason: "?SDSCAN-F-RT11SDIO.INI line N: reason", the table is not loaded
+PERR:	MOV	R0,-(SP)
+	MOV	#MINIL,R0
+	JSR	PC,PUTS
+	MOV	LINENO,R0
+	JSR	PC,PUTD
+	MOV	#MCOLON,R0
+	JSR	PC,PUTS
+	MOV	(SP)+,R0
+	JMP	FATAL
+
+; ---------------------------------------------------------------------------------------------------------------
+; MAPU: the unit UNIT (its name in NAMES, RO in ROFL): print the mapping or the reason, fill its table entry
+MAPU:	MOV	UNIT,R0
+	ASL	R0
+	ASL	R0
+	ASL	R0
+	ASL	R0
+	ASL	R0
+	ADD	#NAMES,R0
+	MOV	R0,UNAME
+	JSR	PC,HEAD
+	MOV	UNAME,R0
+	JSR	PC,FIND
+	BCC	1$
+	MOV	#PNOTF,R0
+	JMP	PROB
+1$:	TST	FLENH
+	BNE	2$
+	TST	FLEN
+	BNE	3$
+	TST	FLEN+2
+	BNE	3$
+	MOV	#PEMPTY,R0
+	JMP	PROB
+2$:	MOV	#PBIG,R0
+	JMP	PROB
+3$:	MOV	FFIRST,CCL
+	MOV	FFIRST+2,CCL+2
+	JSR	PC,CLRNG
+	BCC	4$
+	MOV	#POUT,R0
+	JMP	PROB
+; n = the clusters of the file = ((len + 511) >> 9 + CLSEC - 1) >> SPCSH
+4$:	MOV	FLEN,R0
+	MOV	FLEN+2,R1
+	ADD	#511.,R0
+	ADC	R1
+	BCC	5$
+	MOV	#PBIG,R0
+	JMP	PROB
+5$:	MOV	#9.,R2
+6$:	CLC
+	ROR	R1
+	ROR	R0
+	DEC	R2
+	BNE	6$
+	MOV	CLSEC,R2
+	DEC	R2
+	ADD	R2,R0
+	ADC	R1
+	MOV	SPCSH,R2
+	BEQ	8$
+7$:	CLC
+	ROR	R1
+	ROR	R0
+	DEC	R2
+	BNE	7$
+8$:	MOV	R0,NCL
+	MOV	R1,NCL+2
+	BIS	R1,R0
+	BNE	9$
+	MOV	#1,NCL			; a file has at least one cluster
+9$:	BIT	#2,FFLG
+	BEQ	20$
+; NoFatChain: first + n must not go past CLUST + 2
+	MOV	FFIRST,R0
+	MOV	FFIRST+2,R1
+	ADD	NCL,R0
+	ADC	R1
+	ADD	NCL+2,R1
+	MOV	CLUST,R2
+	MOV	CLUST+2,R3
+	ADD	#2,R2
+	ADC	R3
+	CMP	R1,R3
+	BLO	40$
+	BHI	41$
+	CMP	R0,R2
+	BLOS	40$
+41$:	MOV	#POUT,R0
+	JMP	PROB
+; a FAT chain: first, first + 1, ... up to n clusters, then the end of the chain
+20$:	MOV	FFIRST,CCL
+	MOV	FFIRST+2,CCL+2
+	MOV	#1,CNT
+	CLR	CNT+2
+21$:	JSR	PC,FATNXT
+	JSR	PC,ISEOC
+	BCS	25$
+	MOV	CCL,R0
+	MOV	CCL+2,R1
+	INC	R0
+	BNE	22$
+	INC	R1
+22$:	CMP	R0,NXT
+	BNE	23$
+	CMP	R1,NXT+2
+	BEQ	24$
+23$:	MOV	#PFRAG,R0
+	JMP	PROB
+24$:	MOV	NXT,CCL
+	MOV	NXT+2,CCL+2
+	INC	CNT
+	BNE	26$
+	INC	CNT+2
+26$:	CMP	CNT+2,NCL+2
+	BLO	21$
+	BHI	23$
+	CMP	CNT,NCL
+	BLOS	21$
+	BR	23$
+25$:	CMP	CNT,NCL
+	BNE	23$
+	CMP	CNT+2,NCL+2
+	BNE	23$
+; the size in blocks
+40$:	MOV	FLEN,R0
+	MOV	FLEN+2,R1
+	MOV	R0,R5
+	BIC	#^C777,R5		; the bytes beyond the last block
+	MOV	#9.,R2
+42$:	CLC
+	ROR	R1
+	ROR	R0
+	DEC	R2
+	BNE	42$
+	MOV	R5,PART
+	MOV	R0,R2
+	BIS	R1,R2
+	BNE	43$
+	MOV	#PSMALL,R0
+	JMP	PROB
+43$:	CLR	CLAMP
+	TST	R1
+	BNE	44$
+	BR	45$
+44$:	MOV	#MAXBLK,R0
+	INC	CLAMP
+45$:	MOV	R0,BLKS
+	MOV	FFIRST,CCL
+	MOV	FFIRST+2,CCL+2
+	JSR	PC,CL2LBA		; LBA = the start sector of the volume
+	MOV	LBA,STL
+	MOV	LBA+2,STH
+; the table entry
+	MOV	UNIT,R1
+	ASL	R1
+	ASL	R1
+	ASL	R1
+	ADD	#TBL,R1
+	MOV	STL,(R1)+
+	MOV	STH,(R1)+
+	MOV	BLKS,(R1)+
+	MOV	UNIT,R0
+	MOVB	ROFL(R0),R0
+	BIC	#^C377,R0
+	MOV	R0,(R1)
+; the line: LBA hhhhllll  N blocks  RO
+	MOV	#MLBA,R0
+	JSR	PC,PUTS
+	MOV	STH,R0
+	JSR	PC,PUTH
+	MOV	STL,R0
+	JSR	PC,PUTH
+	MOV	#MSP2,R0
+	JSR	PC,PUTS
+	MOV	BLKS,R0
+	JSR	PC,PUTD
+	MOV	#MBLK,R0
+	JSR	PC,PUTS
+	MOV	UNIT,R0
+	TSTB	ROFL(R0)
+	BEQ	46$
+	MOV	#MRO,R0
+	JSR	PC,PUTS
+46$:	JSR	PC,CRLF
+; the warnings
+	TST	PART
+	BEQ	47$
+	MOV	#WPART,R0
+	JSR	PC,PRTL
+47$:	TST	CLAMP
+	BEQ	48$
+	MOV	#WCLAMP,R0
+	JSR	PC,PRTL
+48$:	CMP	FVAL,FLEN
+	BNE	49$
+	CMP	FVAL+2,FLEN+2
+	BEQ	50$
+49$:	MOV	#WVALID,R0
+	JSR	PC,PRTL
+50$:	CMP	BLKS,#2
+	BLO	51$
+	MOV	STL,LBA			; the home block (block 1)
+	MOV	STH,LBA+2
+	INC	LBA
+	BNE	52$
+	INC	LBA+2
+52$:	MOV	#DBUF,RBP
+	JSR	PC,RDSEC
+	MOV	#MDEC,R1
+	MOV	#DBUF+496.,R2
+	MOV	#8.,R3
+53$:	CMPB	(R1)+,(R2)+
+	BNE	54$
+	DEC	R3
+	BNE	53$
+51$:	RTS	PC
+54$:	MOV	#WHOME,R0
+	JSR	PC,PRTL
+	RTS	PC
+; HEAD: "SDn: NAME  " without CR LF
+HEAD:	MOV	#MSD,R0
+	JSR	PC,PUTS
+	MOV	UNIT,R0
+	ADD	#60,R0
+	JSR	PC,PUTC
+	MOV	#MCS,R0
+	JSR	PC,PUTS
+	MOV	UNAME,R0
+	JSR	PC,PUTS
+	MOV	#MSP2,R0
+	JSR	PC,PUTS
+	RTS	PC
+; PROB: R0 = the reason: printed, the unit stays unmapped
+PROB:	JSR	PC,PRTL
+	RTS	PC
+
+; ---------------------------------------------------------------------------------------------------------------
+DSD0:	.RAD50	/SD0/
+	.WORD	0,0,0
+NINI:	.ASCIZ	/RT11SDIO.INI/
+MEXFAT:	.ASCII	/EXFAT   /
+MEFI:	.ASCII	/EFI PART/
+MDEC:	.ASCII	/DECRT11A/
+MSD:	.ASCIZ	/SD/
+MCS:	.ASCIZ	/: /
+MSP2:	.ASCIZ	/  /
+MLBA:	.ASCIZ	/LBA /
+MBLK:	.ASCIZ	/ blocks/
+MRO:	.ASCIZ	/  RO/
+MCOLON:	.ASCIZ	/: /
+MINIL:	.ASCIZ	/?SDSCAN-F-RT11SDIO.INI line /
+MLOAD:	.ASCIZ	/?SDSCAN-F-cannot open SD0: (INSTALL SD and LOAD SD first)/
+MRDERR:	.ASCIZ	/?SDSCAN-F-read error on the card/
+MNOMBR:	.ASCIZ	/?SDSCAN-F-sector 0 has no MBR signature 55AA/
+MGPT:	.ASCIZ	/?SDSCAN-F-the card has a GPT: the boot record and this volume scheme need an MBR/
+MEMPTY:	.ASCIZ	/?SDSCAN-F-partition 1 of the MBR is empty/
+MSTART:	.ASCIZ	/?SDSCAN-F-partition 1 starts at sector 0 or 1/
+MNOTEX:	.ASCIZ	/?SDSCAN-F-partition 1 is not exFAT/
+MNOSIG:	.ASCIZ	/?SDSCAN-F-the exFAT boot sector has no signature 55AA/
+MBPS:	.ASCIZ	/?SDSCAN-F-the sector size of the volume is not 512/
+MSPC:	.ASCIZ	/?SDSCAN-F-the cluster size is not supported/
+MROOT:	.ASCIZ	/?SDSCAN-F-the root directory cluster is outside the volume/
+MTYPE:	.ASCIZ	/%SDSCAN-W-partition 1 type is not 07, but its boot sector is exFAT: used/
+MNOINI:	.ASCIZ	/?SDSCAN-F-RT11SDIO.INI not found in the root directory/
+MINIBIG:.ASCIZ	/?SDSCAN-F-RT11SDIO.INI is empty or larger than 4096 bytes/
+MINIEND:.ASCIZ	/?SDSCAN-F-RT11SDIO.INI ends before its length/
+MLOOP:	.ASCIZ	/?SDSCAN-F-the FAT chain is too long: damaged volume/
+MCHAIN:	.ASCIZ	/?SDSCAN-F-the FAT chain leaves the volume/
+MSETERR:.ASCIZ	/?SDSCAN-F-SETTBL failed (is SD.SYS the right version?)/
+MDONE:	.ASCIZ	/SDSCAN: unit table loaded/
+MLONG:	.ASCIZ	/line longer than 80 characters/
+MSYN:	.ASCIZ	/syntax error/
+MASCII:	.ASCIZ	/the name is not ASCII/
+MNAMEL:	.ASCIZ	/the name is longer than 30 characters/
+MDUP:	.ASCIZ	/the unit is defined twice/
+PNOTF:	.ASCIZ	/file not found/
+PEMPTY:	.ASCIZ	/file is empty/
+PBIG:	.ASCIZ	/file is larger than 4 GB, not a RT-11 volume/
+POUT:	.ASCIZ	/the clusters of the file are outside the volume/
+PFRAG:	.ASCIZ	/file is fragmented, not mapped/
+PSMALL:	.ASCIZ	/file is smaller than one block/
+WPART:	.ASCIZ	/  warning: the size is not a multiple of 512, the last bytes are ignored/
+WCLAMP:	.ASCIZ	/  warning: more than 65535 blocks: only the first 65535 are mapped/
+WVALID:	.ASCIZ	/  warning: ValidDataLength differs from DataLength (a sparse file?)/
+WHOME:	.ASCIZ	/  warning: block 1 has no DECRT11A at offset 0760: not initialised by RT-11 yet? (mapped anyway)/
+	.EVEN
+
+; ---------------------------------------------------------------------------------------------------------------
+RBP:	.WORD	DBUF
+LBA:	.WORD	0,0
+PBASE:	.WORD	0,0
+PTYPE:	.WORD	0
+FATLBA:	.WORD	0,0
+HEAP:	.WORD	0,0
+CLUST:	.WORD	0,0
+ROOT:	.WORD	0,0
+SPCSH:	.WORD	0
+CLSEC:	.WORD	0
+CCL:	.WORD	0,0
+NXT:	.WORD	0,0
+FSECL:	.WORD	0
+FSECH:	.WORD	0
+ITC:	.WORD	0,0
+ITS:	.WORD	0
+ITNF:	.WORD	0
+ITCNT:	.WORD	0
+WANT:	.WORD	0
+PACT:	.WORD	0
+PSEC:	.WORD	0
+PSEEN:	.WORD	0
+PHAVE:	.WORD	0
+PATTR:	.WORD	0
+PNCH:	.WORD	0
+PNPOS:	.WORD	0
+PBAD:	.WORD	0
+FFLG:	.WORD	0
+FVAL:	.WORD	0,0
+FFIRST:	.WORD	0,0
+FLEN:	.WORD	0,0
+FLENH:	.WORD	0
+INILEN:	.WORD	0
+LINENO:	.WORD	0
+UNIT:	.WORD	0
+UNAME:	.WORD	0
+NCL:	.WORD	0,0
+CNT:	.WORD	0,0
+STL:	.WORD	0
+STH:	.WORD	0
+BLKS:	.WORD	0
+PART:	.WORD	0
+CLAMP:	.WORD	0
+DEFD:	.BLKB	8.
+ROFL:	.BLKB	8.
+NAMES:	.BLKB	256.
+LBUF:	.BLKB	84.
+	.EVEN
+TBL:	.BLKW	32.
+DBUF:	.BLKW	256.
+FBUF:	.BLKW	256.
+INIBUF:	.BLKB	INIMAX
+	.END	START

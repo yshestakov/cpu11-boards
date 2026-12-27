@@ -111,7 +111,7 @@ sequenceDiagram
 Rules:
 
 - **Stale INT.** The polled card init runs with IE = 0, so INT stays set (sdirq GATE: `0080` hex after a command with IE = 0), and setting IE with INT pending interrupts at once. Before the first interrupt-driven command (and before each one, it is cheap) write `MOV #0300,@#CSR` (clears INT, IE stays 0), issue the command, then set IE.
-- **Write path (CMD24).** The handler copies the 256 words **into the FIFO first**, at initiation (fork level), then issues CMD24; the interrupt means "done". *Open check:* whether INT comes after the card's busy phase (CMD bit 20, card busy) or the next command must wait for it; read `sdwb`/`sdcmd` and test on the board. **CMD24 with a read-back is simulated** (`wb_sdio_tb`, against the card model of ZipCPU/sdspi) but **has never run on the board**: no tape of `lib/soc/tst/` issues it, so work package 0 is a write test (section 10) before any handler.
+- **Write path (CMD24).** The handler copies the 256 words **into the FIFO first**, at initiation (fork level), then issues CMD24; the interrupt means "done". *Checked (simulation and the board, vm1):* the card busy bit (CMD bit 20) is set from the first sample after the command is accepted until the card is released, and **INT comes once, when the card is released** (`sdwb.v`: the interrupt of the block sent is suppressed while the card is busy). So the interrupt means "done and the next command may be issued"; no READY bit is needed. The idle bits of CMD (command, DMA, memory busy) clear about 50 samples **before** the release: a handler that polls instead of waiting for INT must test bit 20 as well. CMD24 with a read-back ran on the board with `lib/soc/tst/sdwr.s` (work package 0, section 10; trace in [sdcard.md](sdcard.md)).
 - **One command per 512-byte block** (CMD17 / CMD24); `wcnt` > 256 words loops. Multi-block commands (CMD18 / CMD25) are an optimisation for later; the transfer is the same programmed I/O.
 - A partial last block: a read copies only the words asked; a write zero-fills the rest of the sector (the RT-11 convention for block devices).
 - The word count is positive for a read, negative for a write, zero for a seek (RK example); a seek completes at once.
@@ -281,7 +281,7 @@ rt11sd_map.py clear  <device-or-image>
 
 | # | Package | Needs |
 |---|---------|-------|
-| 0 | **Write test**: a tape that writes sectors with CMD24 and reads them back, and checks the busy phase and INT timing | **a scratch area of the card only: the user's card holds their data, write only to a sector range they name** |
+| 0 | **Write test** (`lib/soc/tst/sdwr.s`, `build_sdwr.sh`; done on vm1, the other six CPUs open): a tape that writes sectors with CMD24 and reads them back, and checks the busy phase and INT timing | **a scratch area of the card only: the user's card holds their data, write only to a sector range they name** |
 | 1 | ERR in the CSR: `sdspi` `o_err` (merged, PR #1, `4e5858d`), `wb_sdio`, `wb_sdio_tb` and the `sdirq` case (merged, #46): **done, simulation and all seven CPUs on the board** | nothing |
 | 2 | `tools/rt11sd_map.py` and exFAT test images | none |
 | 3 | `SD.SYS` in SIMH with a register model | the RT-11 handler macros (skill `rt11-prog`), `macro11` |
@@ -307,7 +307,7 @@ Review by the advisor model of the first draft, 2026-12-27. Status of each point
 | 1 | Mermaid: `;`, quotes and `<` in labels break the parser (rendered later, see the state) | fixed; **all four diagrams render** with `mermaidx` 2026-12-27 (the `mmdc` 0.7.0 package could not load its Mermaid.js in QuickJS: `SyntaxError: invalid property name`, so GitHub's own renderer was not run; sequence and error flowchart were checked as images) |
 | 2 | An exact 32 MiB file is 65536 blocks | fixed: clamp to 65535 with a warning (section 3) |
 | 3 | Stale INT from the polled init interrupts at once when IE is set | fixed in section 5.2 (`MOV #0300` before the command) |
-| 4 | Write path missing; CMD24 never run on the board | described; **open**: INT versus the card busy phase; CMD24 and read-back run in `wb_sdio_tb` (simulation), not on the board; write test is work package 0 |
+| 4 | Write path missing; CMD24 never run on the board | described; INT comes once, at the release of the card (checked in simulation and on the board, vm1); CMD24 and read-back ran on vm1 (`sdwr.s`, sectors in the gap before the partition); the other six CPUs are not run yet |
 | 5 | ERR export condition; octal and hex mixed | fixed in section 6: bit 15 is exported (a superset of the gate by `w_boot_err` only, unused here); the simulation uses the ACMD41 latch, the board tape a CMD13 to the RCA 0 (timeout) |
 | 6 | `.SPFUN` dispatch order, custom codes, no raw write | fixed in section 5.2; **open**: how DUP/DIR get the size of a variable-size unit |
 | 7 | `SY:` as an SD unit: `SETTBL` must not change it; boot block LBA | text added; **open**: the boot ROM handover |

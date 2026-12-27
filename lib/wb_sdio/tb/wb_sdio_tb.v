@@ -190,7 +190,8 @@ initial begin
    $display("ACMD41: cmd %h OCR %h after %0d tries", st, rsp, tries);
    if (!rsp[31]) begin $display("FAIL: the card did not become ready"); errors = errors + 1; end
    // ERR is read only: a write that tries to clear it (bit 5 = 0, and bit 5 = 1 too) changes nothing; only the CMD word clears it
-   if (st[15]) begin
+   if (!st[15]) begin $display("FAIL: no ERR after ACMD41 (the R1 form of ACMD41 latches one): the read-only test cannot run, CMD %h", st); errors = errors + 1; end
+   else begin
       wr16(R_CSR * 4, 16'h0000, 2'b01);
       rd16(R_CSR * 4, v[15:0]);
       if (v[5] !== 1'b1) begin $display("FAIL: a CSR write cleared ERR: %h", v[15:0]); errors = errors + 1; end

@@ -29,7 +29,8 @@
 //                IE = 0 (a polling program may use it). Read: the state. Write 1 clears it (a pulse of the controller in the same clock wins).
 //    bit 6  IE   interrupt enable, read / write, 0 after the reset and after the INIT (RESET instruction) of the CPU
 //    bit 5  ERR  read only: the level of bit 15 of the controller's CMD word (a command or transfer error is latched; the controller refuses new commands until
-//                it is cleared by a write of 1 to bit 15 of the CMD word, which every command word may carry). A write to this bit is ignored. One 16-bit read
+//                it is cleared by a write of 1 to bit 15 of the CMD word, which every command word may carry; bit 15 also shows the eMMC boot error, which does not
+//                block commands and does not occur here) A write to this bit is ignored. One 16-bit read
 //                of the CSR then tells "done" from "error" without the 32-bit read of CMD. INT is also set by the pulse that an error gives
 //    others read 0, are not stored; a write needs the byte select of the low byte
 //

@@ -1,6 +1,6 @@
 # RT-11 volumes on the SD card of the Tang Nano 9K (design)
 
-Status: **design, nothing implemented** (2026-12-27). Written with the owner's decisions of the same day; reviewed by the advisor model (section 12).
+Status: **design; only the ERR bit of the CSR (decision 1) is implemented** (2026-12-27). Written with the owner's decisions of the same day; reviewed by the advisor model (section 12).
 What exists today: the controller bridge `lib/wb_sdio` with its CSR (INT / IE at 17777474), the interrupt (vector 0200, BR5) and five test tapes
 (`lib/soc/tst/sd*.s`), see [sdcard.md](sdcard.md). What this document adds: an RT-11 device handler `SD.SYS` and a program `SD_SCAN.SAV`
 that maps RT-11 volumes, stored as **contiguous files on the first exFAT partition** of the card, to the units `SD0:` .. `SD7:`.
@@ -9,7 +9,7 @@ that maps RT-11 volumes, stored as **contiguous files on the first exFAT partiti
 
 | # | Decision |
 |---|----------|
-| 1 | Add the controller error bit **ERR** to the CSR of `wb_sdio` |
+| 1 | Add the controller error bit **ERR** to the CSR of `wb_sdio` (**done**, merged: `sdspi` PR #1, this repository #46) |
 | 2 | Data moves by **programmed I/O** (the FIFO window), no DMA: `wb_soc` has no DMA controller |
 | 3 | A volume is a **file on the first partition, formatted exFAT** (2026-12-27: the owner's decision, the file system the SDXC card ships with; the first draft assumed FAT32). A text file `RT11SDIO.INI` maps the unit names `SDn` to the volume files. `SD_SCAN.SAV` opens exFAT, reads the INI file, checks the allocation of each file; **fragmented file: report and do not map; contiguous file: keep the start LBA and the size**. The mapping lives in the memory of the handler |
 
@@ -153,8 +153,7 @@ flowchart TD
 
 - Why it helps: the ISR learns "done" or "error" from one 16-bit read; the 32-bit CMD read (two bus cycles and the high-word latch) is needed only on errors.
 - Why a mirror and not a sticky bit of our own: the controller's own ERR is exactly the condition that blocks new commands; it is cleared by the CMD write, so the two cannot disagree.
-- **Implementation.** The bridge cannot see the CMD word, it only forwards reads. `sdwb.v` holds the summary as `w_cmd_word[ERR_BIT]` (line ~3524); expose it as a new output `o_err` of `sdwb` and `sdio_top`. **Done (2026-12-27): bit 15 of the CMD word is exported.** It is `r_cmd_err | r_transfer_err | dma_error | w_boot_err`; the command gate (`sdwb.v` ~413) is the same without `w_boot_err` (the eMMC boot error, unused here), so the two differ only in that case. That is a change of **`deps/sdspi`, the owner's fork (`yshestakov/sdspi`, branch `fusesoc`)**, two to four lines plus the port in the `sdio` core wrapper, then `lib/wb_sdio` reads it into the CSR word. `wb_sdio_tb` checks the CSR bit against bit 15 of the CMD word after each of 43 commands (15 with ERR set, 28 clear: the R1 form of ACMD41 latches an error) and that a CSR write cannot clear it. **Still to do:** the `sdirq` tape (after ACMD41 the CSR reads 0240 octal, printed in hex as `00A0`) and a board run.
-- The test tape `sdirq` gets the error case; the board run follows the rule of docs/sdcard.md (SRAM loads only).
+- **Implementation.** The bridge cannot see the CMD word, it only forwards reads. `sdwb.v` holds the summary as `w_cmd_word[ERR_BIT]` (line ~3524); expose it as a new output `o_err` of `sdwb` and `sdio_top`. **Done (2026-12-27): bit 15 of the CMD word is exported.** It is `r_cmd_err | r_transfer_err | dma_error | w_boot_err`; the command gate (`sdwb.v` ~413) is the same without `w_boot_err` (the eMMC boot error, unused here), so the two differ only in that case. That is a change of **`deps/sdspi`, the owner's fork (`yshestakov/sdspi`, branch `fusesoc`)**, two to four lines plus the port in the `sdio` core wrapper, then `lib/wb_sdio` reads it into the CSR word. `wb_sdio_tb` checks the CSR bit against bit 15 of the CMD word after each of 43 commands (15 with ERR set, 28 clear: the R1 form of ACMD41 latches an error) and that a CSR write cannot clear it. **Done on the board (2026-12-27):** the `sdirq` tape sends CMD13 with the RCA 0 (no answer, timeout) and prints `ERR 00A0 814D 00A0 0080` (CSR 0240 octal after the error, CMD bit 15 set, ERR survives a CSR write, clear after a good command): `OK` on all seven CPUs (SRAM loads). `sdspi` PR #1 (`4e5858d`), this repository #46.
 
 ## 7. `SD_SCAN.SAV`
 
@@ -283,7 +282,7 @@ rt11sd_map.py clear  <device-or-image>
 | # | Package | Needs |
 |---|---------|-------|
 | 0 | **Write test**: a tape that writes sectors with CMD24 and reads them back, and checks the busy phase and INT timing | **a scratch area of the card only: the user's card holds their data, write only to a sector range they name** |
-| 1 | ERR in the CSR: `sdspi` `o_err` (branch `feat/o-err`, `2c5bbcd`), `wb_sdio` and `wb_sdio_tb` (branch `feat/csr-err`, `f3be307`): **done in simulation**; `sdirq` case and board run: open | the `sdspi` branch must be merged before `feat/csr-err` (every SD target needs `o_err`); board load (SRAM) |
+| 1 | ERR in the CSR: `sdspi` `o_err` (merged, PR #1, `4e5858d`), `wb_sdio`, `wb_sdio_tb` and the `sdirq` case (merged, #46): **done, simulation and all seven CPUs on the board** | nothing |
 | 2 | `tools/rt11sd_map.py` and exFAT test images | none |
 | 3 | `SD.SYS` in SIMH with a register model | the RT-11 handler macros (skill `rt11-prog`), `macro11` |
 | 4 | `SD_SCAN.SAV` | package 2 for the reference |
@@ -309,10 +308,10 @@ Review by the advisor model of the first draft, 2026-12-27. Status of each point
 | 2 | An exact 32 MiB file is 65536 blocks | fixed: clamp to 65535 with a warning (section 3) |
 | 3 | Stale INT from the polled init interrupts at once when IE is set | fixed in section 5.2 (`MOV #0300` before the command) |
 | 4 | Write path missing; CMD24 never run on the board | described; **open**: INT versus the card busy phase; CMD24 and read-back run in `wb_sdio_tb` (simulation), not on the board; write test is work package 0 |
-| 5 | ERR export condition; octal and hex mixed | fixed in section 6: bit 15 is exported (a superset of the gate by `w_boot_err` only, unused here); the test uses the ACMD41 latch, not a CMD17 timeout |
+| 5 | ERR export condition; octal and hex mixed | fixed in section 6: bit 15 is exported (a superset of the gate by `w_boot_err` only, unused here); the simulation uses the ACMD41 latch, the board tape a CMD13 to the RCA 0 (timeout) |
 | 6 | `.SPFUN` dispatch order, custom codes, no raw write | fixed in section 5.2; **open**: how DUP/DIR get the size of a variable-size unit |
 | 7 | `SY:` as an SD unit: `SETTBL` must not change it; boot block LBA | text added; **open**: the boot ROM handover |
 | 8 | Home block check `DECRT11A` | added to section 7; offset 0760 unverified |
 | 10 | The owner chose **exFAT** instead of FAT32 (2026-12-27): sections 1, 3, 7, 9, 11 rewritten (`NoFatChain`, entry sets, `ValidDataLength`) | done after the review: **the exFAT version is not reviewed by the advisor yet**; offsets are from memory |
 | 11 | Boot path: the owner chose the **sector-1 boot record** (2026-12-27): section 8 rewritten (record format, boot sequence, host tool, safety rules); the boot unit entry is filled by the handler from sector 1, nothing is patched | **not reviewed by the advisor**; register handover and `.DRBOT` room open |
-| 9 | Docs index, commit hygiene | index entry added; nothing committed |
+| 9 | Docs index, commit hygiene | index entry added; the design is committed on `feat/rt11sd` (pushed, PR pending) |

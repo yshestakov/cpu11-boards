@@ -289,7 +289,7 @@ rt11sd_map.py make-ini <device-or-image>                 # an RT11SDIO.INI for t
 | 1 | ERR in the CSR: `sdspi` `o_err` (merged, PR #1, `4e5858d`), `wb_sdio`, `wb_sdio_tb` and the `sdirq` case (merged, #46): **done, simulation and all seven CPUs on the board** | nothing |
 | 2 | `tools/rt11sd_map.py` and exFAT test images: **done** (22 tests, `fsck.exfat` clean) | none |
 | 3 | `SD.SYS` in SIMH with a register model: **done on the model** (`rt11/SD.MAC`, `rt11/README.md`; model in the fork branch `feat/pdp11-sdio-model`, `tools/simh/README.md`); not yet run on the board, no `.DRSET` / `.DRBOT` / XM | the RT-11 handler macros (skill `rt11-prog`), a SIMH with the model |
-| 4 | `SD_SCAN.SAV` (`rt11/SDSCAN.MAC`, program `SDSCAN`: **done on the model**, 15 cases equal to `rt11sd_map.py`, `tools/simh/scan_cases.py`; **not run on the board or on a real card**; no case yet for `ValidDataLength` below `DataLength`, a size that is not a multiple of 512, and a contiguous file found through the FAT without `NoFatChain`) | package 2 for the reference |
+| 4 | `SD_SCAN.SAV` (`rt11/SDSCAN.MAC`, program `SDSCAN`: **done on the model**, 18 cases equal to `rt11sd_map.py`, `tools/simh/scan_cases.py` (including a contiguous file with a FAT chain and no `NoFatChain`, a size that is not a multiple of 512, and `ValidDataLength` below `DataLength`); **not run on the board or on a real card**) | package 2 for the reference |
 | 5 | Boot record tool (`boot-record` of `rt11sd_map.py`), boot ROM entry, `.DRBOT` of `SD.SYS` (section 8) | package 2; **the card's sector 1 is written: ask the owner before the first write** |
 
 ## 11. References (DEC and repository)

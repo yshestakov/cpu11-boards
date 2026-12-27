@@ -31,6 +31,9 @@ CASES = {
     'clamp65536': (['--mb', '64', '--volume', 'A.DSK:65536', '--ini', 'SD0=A.DSK'], None, 'same'),
     'manyfiles': (['--cluster', '4096', '--volume', 'A.DSK:2048'] + sum([['--volume', 'F%02d.DSK:1' % i] for i in range(60)], [])
                   + ['--volume', 'Z.DSK:512', '--ini', 'SD0=A.DSK\\nSD1=Z.DSK'], None, 'same'),
+    'fatchain': (['--fatchain', 'A.DSK:2048', '--volume', 'B.DSK:1024', '--ini', INI2], None, 'same'),
+    'partial_block': (['--bytes', 'A.DSK:1000000', '--volume', 'B.DSK:1024', '--ini', INI2], None, 'same'),
+    'valid_length': (['--sparse', 'A.DSK:2048:4096', '--volume', 'B.DSK:1024', '--ini', INI2], None, 'same'),
     'no_ini': (['--volume', 'A.DSK:2048'], None, 'refuse'),
     'syntax': (['--volume', 'A.DSK:2048', '--ini', 'SD0=A.DSK\\n\\nSD1 A.DSK'], None, 'refuse'),
     'duplicate': (['--volume', 'A.DSK:2048', '--ini', 'SD0=A.DSK\\nSD0=A.DSK'], None, 'refuse'),
@@ -76,6 +79,10 @@ def norm(text):
             l = 'warning: partition type'
         if re.match(r'warning: (more than 65535|65536 blocks)', l, re.I):   # the clamp warning: the wording differs, the mapped size is compared
             l = 'warning: clamp'
+        if re.match(r'warning: (the )?size( \d+)? is not a multiple of 512', l, re.I):
+            l = 'warning: partial block'
+        if re.match(r'warning: ValidDataLength', l, re.I):
+            l = 'warning: valid length'
         out.append(re.sub(r'\s+', ' ', l).upper())   # SDSCAN prints the names upper case, the reference as written
     return out
 

@@ -513,3 +513,20 @@ Not measured: the time from the reset to the first output (the 10,647 byte tape 
 5. CMD18 multi-block reads, FAT16 and FAT32 (the card has both volumes), the SD clock formula on a scope.
 6. A test with the console interrupts enabled at the same time as the SD interrupt (the priority order of `wb_vic`, [above](#the-interrupt-of-the-controller-2026-12-27)).
 7. About 54 % of the BSRAM blocks are free in the vm2 build now: room for the text console of [vt220-plan.md](vt220-plan.md).
+
+### CMD18 streams in `SD.SYS` and the tape `sdstream` (2026-12-28)
+
+A read of more than one sector (RT-11 file copies ask for 16 or more blocks at once) is one CMD18 in `SD.SYS` (`SDMGO`, `SDMEV`, `SDMCP`): the PHY register gets the clock shutdown bit (`SHDN`, 0100000) so that the clock stops between the blocks; CMD18 puts block 0 into FIFO A; **each arriving block gives one interrupt** (INT, case C of `sdwb.v`: a block has been received); the handler (at fork level) sends the command for the next block (`MEMB`, plus bit 12 = `010000` for FIFO B, no CMD bit) *before* it copies the arrived block out of `FIFOAS` (register 10) or `FIFOBS` (register 11, new in the model and in the register map of `wb_sdio`: FIFO B in the byte order of the PDP-11); the last block is followed by CMD12 (R1b), sent before the copy, and the interrupt of CMD12 ends the request. The handler state `SDMUL`: 1 streaming, 2 CMD12 sent after the last block, 3 CMD12 sent after an error. **An error in the stream** (ERR or the transfer error bit at a block event) sends CMD12, waits for it, and reads the sector again with CMD17 and the usual three retries; the rest of the request is read sector by sector (`SDNOMU`). A request of one sector or less is CMD17 as before. Needs `BSWAP` and `SDSWP = 1`.
+
+**Tape `lib/soc/tst/sdstream.s`** (`sdstream_nano.lda`, reads only): the same event sequence polled through the CSR (INT, IE = 0), for streams of 16, 4 and 2 sectors, 512 sectors each; then the first 16 sectors by one CMD18 and by 16 CMD17 are compared. **Result on the f11 board, 22.5 MHz, divider 2, `BSWAP` bitstream:**
+
+| sectors per CMD18 | clocks per sector | ms | KB/s | INT events per stream |
+|---|---|---|---|---|
+| 16 | 11927 | 0.530 | 966 | 17 (16 blocks + CMD12) |
+| 4 | 13581 | 0.604 | 848 | 5 |
+| 2 | 16668 | 0.741 | 691 | 3 |
+| (1: CMD17 + `FIFOAS`, from the table above) | 22200 | 0.987 | 519 | |
+
+`CHK 0000`: the 16 sectors of the stream equal the 16 single reads, so `FIFOBS`, the pointer handling and the alternation work on the real controller. One INT per block and one for CMD12, as the RTL says. The card side of a streamed block is about 0.5 ms (the command and the access time of 0.07 ms are paid once per stream), so the copy of 0.42 ms is hidden behind it. The handler adds an interrupt and a fork per block: its speed is **not measured on the board yet** (needs the volume with the new `SD.SYS` on the card).
+
+**SIMH** (the model has FIFO B, CMD18, CMD12 and the data-only commands; `SDIO_STATS=1` prints the counters at exit): `sd_test.sh sdt` and `fs`, `boot_test.sh` and `scan_cases.py` pass; `sdt` ran 7 CMD18 (63 blocks after the first) and `fs` 10 CMD18; the model drops a streamed block when the PHY register has no `SHDN` (the data are lost on the real controller). With injected faults (`failn` / `failskip` / `badcrc` hit the blocks of a stream too) the handler recovers by single sectors; the failing runs of `sd_test.sh -n 2 -s 20`, `-n 6 -s 25` and `-n 4 -s 60` (the write retry is 1) give the same SDT output with the single-sector handler and with the stream handler (the status lines are identical). The SDT cases `PR300` / `PR257` read 300 and 257 words (a partial last block) and check the rest of the buffer; a handler that copies a whole block there is caught (324 / 377 words overwritten).

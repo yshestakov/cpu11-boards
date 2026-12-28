@@ -35,7 +35,7 @@ What is left after `BSWAP`: card + command 0.57 ms and drain 0.42 ms **in series
 | step | what | per sector (*estimate*) | speed (*estimate*) | cost |
 |---|---|---|---|---|
 | 0 (done) | divider 2, `FIFOAS` | 0.99 ms | 519 KB/s (*measured* by the tape) | done |
-| 1 | multi-block read, CMD18 with the two FIFOs: the card reads block n+1 while the CPU drains block n (`readmulti` of `sdlib.s` does it) | max(0.57, 0.42) = 0.57 ms, plus the CMD12 and the first block | about 0.85 MB/s | handler change only (`SD.SYS`: requests of more than one block, errors, CMD12) |
+| 1 (code written, SIMH tested; on the board the register sequence by the tape only) | multi-block read, CMD18 with the two FIFOs: the card reads block n+1 while the CPU drains block n | *measured* by the tape `sdstream_nano.lda` (polled, one INT per block, f11 22.5 MHz): 16 sectors per CMD18 **0.530 ms per sector, 966 KB/s**; 4 sectors 0.604 ms, 848 KB/s; 2 sectors 0.741 ms, 691 KB/s (the estimate was 0.57 ms) | 966 KB/s for the tape; the handler (interrupt and fork per block) is *not yet measured on the board* | handler change only (`SD.SYS`: `SDMGO` / `SDMEV`, rt11/SD.MAC) |
 | 2 | a DMA engine drains the FIFO into memory | the CPU is free; the sector time does not fall below the card side (about 0.57 ms) unless the command overhead falls too | about 0.9 MB/s (the same) | new hardware, section 3 |
 | 3 | DMA with multi-block (CMD18) and no CPU in the loop | the card side only: below 0.57 ms (that figure includes the command and the card's access time; 4096 data bits in 0.57 ms is at least 7.2 Mbit/s, so the SD clock at divider 2 is at least 7.2 MHz: the formula "system clock / (4 x divider)" of `docs/sdcard.md` does not fit and was never checked on a scope) | an upper bound of about 1.2 MB/s, *not measured* | new hardware plus a handler that queues |
 
@@ -125,7 +125,7 @@ nothing `FIFOAS` did not.
 
 ### D. No hardware: the CPU only (steps 0 and 1 of section 1)
 
-`FIFOAS`, the unrolled loop, divider 2 and a multi-block (CMD18) handler. About 0.85 MB/s, 2.3 times the first handler, no new logic. The CPU stays busy during the transfer.
+`FIFOAS`, the unrolled loop, divider 2 and a multi-block (CMD18) handler: **written** (2026-12-28, `SDMGO` / `SDMEV` / `SDMCP` of `rt11/SD.MAC`; docs/sdcard.md, section "CMD18 streams"). The tape does 966 KB/s, 2.6 times the first handler's 373 KB/s, with no new logic. The CPU stays busy during the transfer (the copy of a block takes 0.42 ms of the 0.53 ms).
 
 ## 4. Arbitration (A and B)
 

@@ -1152,19 +1152,19 @@ targets:
 
   vm2_psram_sd_rom_cp_22_5:
     <<: *default
-    description: VM2 SoC at 22.5 MHz with the RAM in the embedded PSRAM, FIT PROBE of the copy engine (wb_sdio COPY = 1, arbiter), with the boot ROM and the paper tape reader
+    description: VM2 SoC at 22.5 MHz with the RAM in the embedded PSRAM, the copy engine of wb_sdio (COPY = 1, docs/wb-sdcopy.md) and the arbiter of wb_soc (DMA = 1), with the boot ROM and the paper tape reader
     filesets: [defs_vm2_psram_sd_rom_cp_22_5, sdio, rtl, psram_soc, constraints]
     flags: {cpu_vm2: true, image_none: true}
 
   vm3_psram_sd_rom_cp_22_5:
     <<: *default
-    description: VM3 SoC at 22.5 MHz with the RAM in the embedded PSRAM, FIT PROBE of the copy engine (wb_sdio COPY = 1, arbiter), with the boot ROM and the paper tape reader
+    description: VM3 SoC at 22.5 MHz with the RAM in the embedded PSRAM, the copy engine of wb_sdio (COPY = 1, docs/wb-sdcopy.md) and the arbiter of wb_soc (DMA = 1), with the boot ROM and the paper tape reader
     filesets: [defs_vm3_psram_sd_rom_cp_22_5, sdio, rtl, psram_soc, constraints]
     flags: {cpu_vm3: true, image_none: true}
 
   f11_psram_sd_rom_cp_22_5:
     <<: *default
-    description: F11 SoC at 22.5 MHz with the RAM in the embedded PSRAM, FIT PROBE of the copy engine (wb_sdio COPY = 1, arbiter), with the boot ROM and the paper tape reader
+    description: F11 SoC at 22.5 MHz with the RAM in the embedded PSRAM, the copy engine of wb_sdio (COPY = 1, docs/wb-sdcopy.md) and the arbiter of wb_soc (DMA = 1), with the boot ROM and the paper tape reader
     filesets: [defs_f11_psram_sd_rom_cp_22_5, sdio, rtl, psram_soc, constraints]
     flags: {cpu_f11: true, image_none: true}
 

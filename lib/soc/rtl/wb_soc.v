@@ -175,6 +175,7 @@ module wb_soc #(
    input          dma_we_i,
    input    [1:0] dma_sel_i,
    output         dma_ack_o,
+   output         dma_gnt_o,          // the DMA owns the bus (the timeout of the engine counts only then)
 
    // MEM_EXT = 1: the Wishbone master port of the RAM window (MEM_AW), in the clock of the SoC; zero and unused otherwise
    output  [21:0] mem_adr_o,
@@ -261,7 +262,7 @@ wb_rst #(
 // The bus timers of the CPUs (vm1, vm2, vm3, lsi, f11, am4: 51 to 64 clocks) count only while the request is granted (wbm_stb_o & wbm_gnt_i). With an external RAM of
 // a variable latency (SDRAM behind a cache: an access can take 100 clocks) the grant is withdrawn while the RAM has not answered, so the timer stands still and the
 // CPU waits as long as the RAM needs. The other accesses (the I/O page, the registers) keep their bus timeout. The t11 has no bus timer.
-wire cpu_gnt = ((MEM_EXT && MEM_GNT) ? ~(mem_cyc_o & mem_stb_o & ~mem_ack_i) : 1'b1) & ~(dma_own & c_cyc & c_stb);   // and while the DMA owns the bus
+wire cpu_gnt = ((MEM_EXT && MEM_GNT) ? ~(mem_cyc_o & mem_stb_o & ~mem_ack_i) : 1'b1) & ~(dma_own & c_cyc);   // and while the DMA owns the bus
 
 // The start options: with the boot ROM and ext_bootrom the CPU is configured to start from 0173000, the adapter knows how
 wire [15:0] rom_start;
@@ -320,11 +321,11 @@ if (DEBUG == 0)
 begin : g_nodbg
    if (DMA != 0)
    begin : g_arb
-      // fixed priority for the CPU: the DMA takes the bus when the CPU has no request, and keeps it until its access is acknowledged
+      // fixed priority for the CPU: the DMA takes the bus when the CPU has no cycle open, and keeps it until its access is acknowledged
       always @(posedge wb_clk or posedge vm_dclo)
          if (vm_dclo)             dma_own <= 1'b0;
-         else if (dma_own)        dma_own <= ~wb_ack;
-         else                     dma_own <= dma_cyc_i & dma_stb_i & ~(c_cyc & c_stb);
+         else if (dma_own)        dma_own <= ~wb_ack & dma_cyc_i;           // released by the ack, or when the master drops its request (timeout, abort)
+         else                     dma_own <= dma_cyc_i & dma_stb_i & ~c_cyc;   // only when the CPU has no cycle open: a read-modify-write may hold cyc with stb low
       assign wb_adr = dma_own ? dma_adr_i : c_adr;
       assign wb_out = dma_own ? dma_dat_i : c_out;
       assign wb_cyc = dma_own ? dma_cyc_i : c_cyc;
@@ -369,6 +370,8 @@ begin : g_dbg
    );
 end
 endgenerate
+
+assign dma_gnt_o = dma_own;
 
 //______________________________________________________________________________
 //

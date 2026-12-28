@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Macros of the target vm3_psram_sd_rom_cp_22_5: the vm3 at 22.5 MHz (27 MHz * 5 / 6, VCO 1080 MHz) with the RAM in the embedded PSRAM behind wb_psram (lib/wb_psram), CK 90 degrees after the clock,
-// link divisor 24. RAM window 2**15 words, 0 words of the image are copied into the PSRAM: FIT PROBE of the copy engine (wb_sdio COPY = 1, arbiter), with the boot ROM and the paper tape reader.
+// link divisor 24. RAM window 2**15 words, 0 words of the image are copied into the PSRAM: the copy engine of wb_sdio (COPY = 1, docs/wb-sdcopy.md) and the arbiter of wb_soc (DMA = 1), with the boot ROM and the paper tape reader.
 `define NANO9K_PSRAM 1
 `define NANO9K_SYS_CLOCK 22500000
 `define NANO9K_LINK_BAUD 937500

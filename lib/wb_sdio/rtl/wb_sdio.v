@@ -80,7 +80,8 @@ module wb_sdio #(
    output               cp_stb_o,
    output               cp_we_o,
    output [1:0]         cp_sel_o,
-   input                cp_ack_i
+   input                cp_ack_i,
+   input                cp_gnt_i         // the arbiter has given the bus to the copy engine (the timeout counts only then)
 );
 localparam [2:0] S_IDLE = 3'd0, S_ISSUE = 3'd1, S_WAIT = 3'd2, S_DONE = 3'd3;
 
@@ -99,13 +100,14 @@ wire        e_own;                                    // the copy engine owns th
 wire        req   = wb_cyc_i & wb_stb_i & ~wb_ack_o & (state == S_IDLE) & ~e_own;
 wire        local_acc = hi ? ~wb_we_i : wb_we_i;      // read of the high half, write of the low half: no controller access
 wire        csr_sel   = (CSR != 0) && (wb_adr_i[5:2] == 4'd15);
-wire        cp_done;                                  // the copy engine (COPY = 1), see below
+wire        cp_ev;                                    // the copy engine (COPY = 1), see below: a copy ended or failed (one clock)
 wire [15:0] cp_rd;
-wire        cp_sel    = (COPY != 0) && (wb_adr_i[5:3] == 3'b110);   // registers 12 and 13
+wire        cp_busy;
+wire        cp_sel    = (COPY != 0) && (wb_adr_i[5:3] == 3'b110 || wb_adr_i[5:2] == 4'd14);   // registers 12, 13 and 14
 wire        swp_sel   = (BSWAP != 0) && (wb_adr_i[5:3] == 3'b101);   // registers 10 and 11 (FIFOAS, FIFOBS)
 wire        o_int;                                    // the pulse of the controller
 wire        o_err;                                    // ERR of the controller (bit 15 of its CMD word), a level
-reg         csr_ie, csr_int, csr_q;
+reg         csr_ie, csr_int, csr_q, csr_cp;        // csr_cp: CPINT (COPY = 1)
 wire        csr_wr    = req & csr_sel & wb_we_i & ~hi & wb_sel_i[0];
 
 wire        sd_stall, sd_ack;
@@ -138,7 +140,7 @@ begin
          end
          else if (csr_sel)                       // the CSR: answered here, nothing of the 32-bit sequence is touched
          begin
-            if (!wb_we_i) wb_dat_o <= hi ? 16'h0000 : {8'h00, csr_int, csr_ie, o_err, 5'h00};
+            if (!wb_we_i) wb_dat_o <= hi ? 16'h0000 : {8'h00, csr_int, csr_ie, o_err, csr_cp, 4'h0};
             wb_ack_o <= 1'b1;
          end
          else if (local_acc)
@@ -181,6 +183,7 @@ begin
    begin
       csr_ie  <= 1'b0;
       csr_int <= 1'b0;
+      csr_cp  <= 1'b0;
    end
    else
    begin
@@ -188,57 +191,94 @@ begin
       begin
          csr_ie <= wb_dat_i[6];
          if (wb_dat_i[7]) csr_int <= 1'b0;
+         if (wb_dat_i[4]) csr_cp  <= 1'b0;
       end
-      if (o_int | cp_done) csr_int <= 1'b1;
+      if (o_int) csr_int <= 1'b1;
+      if (cp_ev) csr_cp  <= 1'b1;
    end
-   csr_q <= csr_int & csr_ie;
+   csr_q <= (csr_int | csr_cp) & csr_ie;
 end
-assign irq_o = (CSR != 0) ? (csr_int & csr_ie & ~csr_q) : o_int;
+assign irq_o = (CSR != 0) ? ((csr_int | csr_cp) & csr_ie & ~csr_q) : o_int;
 
 // the controller keeps its pipeline only while cyc is high
 wire        sd_cyc  = (state == S_ISSUE) | (state == S_WAIT) | e_own;
 wire [31:0] sd_wdata = swp ? {lo_dat[7:0], lo_dat[15:8], hi_dat[7:0], hi_dat[15:8]} : {hi_dat, lo_dat};
 wire  [3:0] sd_wsel  = swp ? {lo_sel[0], lo_sel[1], hi_sel[0], hi_sel[1]} : {hi_sel, lo_sel};
 
-// ---- the copy engine (COPY = 1): FIFOA / FIFOB -> memory, 128 double words = a sector; the CPU writes ADDR (register 12), COUNT and CTL (register 13)
-//    register 12: base + 060 ADDR low, + 062 ADDR bits 21:16;  register 13: + 064 COUNT (double words), + 066 CTL: bit 0 write 1 = start, bit 1 FIFOB, bit 15 BUSY (read)
-//    the engine takes the port of the controller between two accesses of the bridge (the bridge waits at most a few clocks) and writes the two words of each 32 bit read
-//    (the byte order of FIFOAS) through its own master port; at the end INT of the CSR is set.
+// ---- the copy engine (COPY = 1, needs CSR = 1): FIFOA / FIFOB -> memory (docs/wb-sdcopy.md; the first version is read only)
+//    register 12: base + 060 CPADRL (memory byte address 15:1), + 062 CPADRH (21:16);  register 13: + 064 CPCNT (double words, 0 = 256);
+//    register 14: + 070 CPCTL (write: bit 0 GO, bit 1 FIFOB), + 072 CPSTA (read: 15 BUSY, 14 DONE, 13 ERR; write 1 to bit 14 / 13 clears)
+//    The engine takes the port of the controller between two accesses of the bridge and writes the two 16-bit words of each 32-bit FIFO word (the byte order of
+//    FIFOAS) through its own master port cp_*. The end of a copy (done or error) sets CPINT, bit 4 of the CSR. The controller has ONE read pointer for both FIFOs:
+//    a CMD write or a read of FIFOA / FIFOB by the CPU while BUSY is a program error (ERR).
 generate
 if (COPY != 0)
 begin : g_cp
    localparam [2:0] E_IDLE = 3'd0, E_REQ = 3'd1, E_RD = 3'd2, E_WT = 3'd3, E_M0 = 3'd4, E_M1 = 3'd5;
    reg  [2:0]  est;
-   reg  [ADDR_W-1:0] cadr;
-   reg  [7:0]  ccnt;
-   reg         cb, cdone;
+   reg  [ADDR_W-1:1] cadr;
+   reg  [7:0]  ccnt, tmo;
+   reg         cb, cdone, cerr, cev;
    reg  [31:0] cw;
-   wire        cp_wr  = req & cp_sel & wb_we_i;
-   wire        cp_go  = cp_wr & wb_adr_i[2] & hi & wb_dat_i[0] & wb_sel_i[0] & (est == E_IDLE);
+   wire        io_page = &cadr[ADDR_W-1:13];                       // 17760000 .. 17777777: never written by the engine
+   wire        mst     = (est == E_M0) | (est == E_M1);
+   wire        cp_wr   = req & cp_sel & wb_we_i;
+   wire        r_adr   = cp_wr & (wb_adr_i[5:2] == 4'd12);
+   wire        r_cnt   = cp_wr & (wb_adr_i[5:2] == 4'd13);
+   wire        r_ctl   = cp_wr & (wb_adr_i[5:2] == 4'd14);
+   wire        go      = r_ctl & ~hi & wb_sel_i[0] & wb_dat_i[0];
+   // a CPU access that moves or resets the read pointer of the controller while the engine uses it: CMD write (high half of register 0), read of FIFOA / FIFOB (low half)
+   wire        viol    = req & ~csr_sel & ~cp_sel & (est != E_IDLE) &
+                         ((wb_we_i & hi & (wb_adr_i[5:2] == 4'd0)) | (~wb_we_i & ~hi & (wb_adr_i[5:3] == 3'b001 || swp_sel)));
+   wire        bad     = (go | r_adr | r_cnt) & (est != E_IDLE);   // GO, address or count written while BUSY
+   wire        fin     = (est == E_M1) & cp_ack_i & (ccnt == 8'd1);
    always @(posedge wb_clk_i)
    begin
-      cdone <= 1'b0;
-      if (wb_rst_i) est <= E_IDLE;
+      cev <= 1'b0;
+      if (wb_rst_i || init_i)                                  // the INIT of the CPU (RESET) stops a copy: a bus master must not run on
+      begin
+         est   <= E_IDLE;
+         cdone <= 1'b0;
+         cerr  <= 1'b0;
+         tmo   <= 8'd0;
+      end
       else
       begin
-         if (cp_wr & ~wb_adr_i[2] & (est == E_IDLE))
+         if (viol | bad) begin cerr <= 1'b1; cev <= 1'b1; end
+         if (r_ctl & hi & wb_sel_i[1])                           // write 1 to bit 14 clears DONE, to bit 13 clears ERR
          begin
-            if (!hi) cadr[15:0] <= wb_dat_i; else cadr[ADDR_W-1:16] <= wb_dat_i[ADDR_W-17:0];
+            if (wb_dat_i[14]) cdone <= 1'b0;
+            if (wb_dat_i[13]) cerr  <= 1'b0;
          end
-         if (cp_wr & wb_adr_i[2] & ~hi & (est == E_IDLE)) ccnt <= wb_dat_i[7:0];
-         if (cp_go) begin cb <= wb_dat_i[1]; est <= E_REQ; end
+         if (r_adr & (est == E_IDLE))
+         begin
+            if (!hi) cadr[15:1] <= wb_dat_i[15:1]; else cadr[ADDR_W-1:16] <= wb_dat_i[ADDR_W-17:0];
+         end
+         if (r_cnt & ~hi & (est == E_IDLE)) ccnt <= wb_dat_i[7:0];
+         if (go & (est == E_IDLE)) begin cb <= wb_dat_i[1]; cdone <= 1'b0; est <= E_REQ; end
+         tmo <= 8'd0;
          case (est)
          E_REQ: if (state == S_IDLE && !(wb_cyc_i && wb_stb_i)) est <= E_RD;
          E_RD:  if (!sd_stall) est <= E_WT;
          E_WT:  if (sd_ack) begin cw <= {sd_rdata[7:0], sd_rdata[15:8], sd_rdata[23:16], sd_rdata[31:24]}; est <= E_M0; end
-         E_M0:  if (cp_ack_i) begin cadr <= cadr + 2'd2; est <= E_M1; end
-         E_M1:  if (cp_ack_i)
-                begin
-                   cadr <= cadr + 2'd2;
-                   ccnt <= ccnt - 1'b1;
-                   if (ccnt == 8'd1) begin est <= E_IDLE; cdone <= 1'b1; end
-                   else est <= E_REQ;
-                end
+         E_M0, E_M1:
+            if (io_page) begin est <= E_IDLE; cerr <= 1'b1; cev <= 1'b1; end             // the address reached the I/O page: nothing is written
+            else if (cp_ack_i)
+            begin
+               cadr <= cadr + 1'b1;
+               if (est == E_M0) est <= E_M1;
+               else
+               begin
+                  ccnt <= ccnt - 1'b1;
+                  if (ccnt == 8'd1) begin est <= E_IDLE; cdone <= 1'b1; cev <= 1'b1; end
+                  else est <= E_REQ;
+               end
+            end
+            else if (cp_gnt_i)                                 // the timeout counts only while the bus is granted to the engine
+            begin
+               tmo <= tmo + 1'b1;
+               if (tmo == 8'd255) begin est <= E_IDLE; cerr <= 1'b1; cev <= 1'b1; end
+            end
          default: ;
          endcase
       end
@@ -246,14 +286,16 @@ begin : g_cp
    assign e_own    = (est == E_RD) | (est == E_WT);
    assign e_stb    = (est == E_RD);
    assign sd_reg   = e_own ? {3'b001, cb} : reg_n;
-   assign cp_adr_o = cadr;
-   assign cp_dat_o = (est == E_M1) ? {cw[7:0], cw[15:8]} : {cw[23:16], cw[31:24]};
-   assign cp_cyc_o = (est == E_M0) | (est == E_M1);
+   assign cp_adr_o = {cadr, 1'b0};
+   assign cp_dat_o = (est == E_M1) ? cw[31:16] : cw[15:0];          // cw is the word of FIFOAS (as rd32): the low half first
+   assign cp_cyc_o = mst & ~io_page;
    assign cp_stb_o = cp_cyc_o;
    assign cp_we_o  = 1'b1;
    assign cp_sel_o = 2'b11;
-   assign cp_done  = cdone;
-   assign cp_rd    = wb_adr_i[2] ? (hi ? {(est != E_IDLE), 13'h0, cb, 1'b0} : {8'h00, ccnt}) : (hi ? {{(32-ADDR_W){1'b0}}, cadr[ADDR_W-1:16]} : cadr[15:0]);
+   assign cp_ev    = cev;
+   assign cp_busy  = (est != E_IDLE);
+   assign cp_rd    = (wb_adr_i[5:2] == 4'd12) ? (hi ? {10'h0, cadr[ADDR_W-1:16]} : {cadr[15:1], 1'b0}) :
+                     (wb_adr_i[5:2] == 4'd14) ? (hi ? {(est != E_IDLE), cdone, cerr, 13'h0} : {14'h0, cb, 1'b0}) : 16'h0000;
 end
 else
 begin : g_nocp
@@ -266,7 +308,8 @@ begin : g_nocp
    assign cp_stb_o = 1'b0;
    assign cp_we_o  = 1'b0;
    assign cp_sel_o = 2'b00;
-   assign cp_done  = 1'b0;
+   assign cp_ev    = 1'b0;
+   assign cp_busy  = 1'b0;
    assign cp_rd    = 16'h0;
 end
 endgenerate

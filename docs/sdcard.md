@@ -457,7 +457,7 @@ kill -USR1 $(cat /tmp/cpu11.pid)      # warm reset: the loader loads the tape ag
 # another program: stop the bridge and start it again with another --lda FILE, then the warm reset; no new bitstream
 ```
 
-The tapes are made by `lib/soc/tst/build_sd_nano.sh` (same sources as the DE0 tapes with `PHYINIT = 027` for the slow SD start-up clock and `NANO = 1`; start 01000): `sdtest_nano.lda` (2051 bytes), `sdirq_nano.lda` (2359), `sdrawspeed_nano.lda` (2222), `sdls_nano.lda` (4206), `sdspeed_nano.lda` (3509, needs the file `IMG_20~1JPG` of the card). `sdboot_nano.lda` (2258) boots RT-11 from the card ([rt11_sd.md](rt11_sd.md) section 8; reads only; run in SIMH, not yet on the board).
+The tapes are made by `lib/soc/tst/build_sd_nano.sh` (same sources as the DE0 tapes with `PHYINIT = 027` for the slow SD start-up clock and `NANO = 1`; start 01000): `sdtest_nano.lda` (2051 bytes), `sdirq_nano.lda` (2359), `sdrawspeed_nano.lda` (2222), `sdls_nano.lda` (4206), `sdspeed_nano.lda` (3509, needs the file `IMG_20~1JPG` of the card). `sdboot_nano.lda` (2258) boots RT-11 from the card ([rt11_sd.md](rt11_sd.md) section 8; reads only; run in SIMH and on the f11 board: boots RT-11FB from the card).
 
 **Results on the board (2026-12-27, 22.5 MHz, one run each):**
 
@@ -485,6 +485,23 @@ The tapes are made by `lib/soc/tst/build_sd_nano.sh` (same sources as the DE0 ta
 | t11 | 305 | 183 | 88 | 238 | 144 | 70 | 78 % |
 
 The vm2 and lsi figures are the same as with the RAM images (498 / 385 raw, 389 / 300 file), so the loader costs nothing at run time. The CPUs differ (t11 305, vm2 499 KB/s raw at the divider 2), most likely because the CPU copies every sector out of the FIFO (two 16-bit reads and two stores per 32-bit word) and the speed of that loop depends on the CPU; this was not analysed. At the divider 8 the card is the limit and all are within 88 to 99 KB/s. The divider 1 gives the same time as 2 (the clock is derived from the system clock; see above).
+
+**Where the time goes, and `BSWAP` (2026-12-28, f11, 22.5 MHz, tape `sdtiming_nano.lda`: 512 sectors, CMD17, polled, the wait for the card and the drain of the FIFO counted separately with `wb_timer`).**
+The register file of `wb_sdio` has a parameter `BSWAP` (default 0; `nano9k_top.v` sets 1): registers **10 and 11 (base + 050 and + 054) are FIFOA and FIFOB with the four bytes of the 32 bit word reversed**
+(read and write; byte selects too). The low half read is the first word of the block, the high half the second, in memory order, so the CPU needs no `SWAB` and no reversed store:
+`MOV (R0),(R3)+ / MOV (R1),(R3)+` with R0 = 177450 and R1 = 177452. There is no state bit: the byte order is chosen by the address of each access, so the old tapes keep working (the registers 10 .. 14 read 0 without `BSWAP`).
+`wb_sdio_tb` tests the reads, the writes, the byte selects and the CSR between the halves; three deliberate breaks of the logic are caught. Cost on the f11 target: +93 LUT (7308 against 7215), Fmax 34.7 MHz at the 22.5 MHz clock.
+
+| divider | FIFO path | card + command | drain | total per sector | speed |
+|---|---|---|---|---|---|
+| 3 | `FIFOA`, `SWAB` loop | 0.943 ms | 0.805 ms | 1.748 ms | 293 KB/s |
+| 2 | `FIFOA`, `SWAB` loop | 0.568 ms | 0.805 ms | 1.373 ms | 373 KB/s |
+| 2 | `FIFOAS`, 2 words per pass | 0.569 ms | 0.418 ms | 0.987 ms | 519 KB/s |
+| 3 | `FIFOAS`, 2 words per pass | 0.941 ms | 0.418 ms | 1.359 ms | 377 KB/s |
+
+The same sector read both ways is identical on the board (`CHK 0000`). At divider 2 the drain of the FIFO was 59 % of the time. A third mode of the tape reads `FIFOAS` with `TST` and stores nothing: 6990 clocks of the 9476 of the drain (74 %) are the reads, the loop and the CPU's bus cycles (the bridge itself needs 7 clocks per 32 bit read in `wb_sdio_tb`, about 900 clocks of the 6990), 2486 clocks (26 %) are the stores into the PSRAM. The divider 4 and above are card-limited. See [dma-plan.md](dma-plan.md) for the next steps.
+`SD.SYS` uses divider 2 and `FIFOAS` (`SDDV1`, `SDSWP` in `rt11/SD.MAC`): it needs a bitstream with `BSWAP = 1` (the SIMH model has register 10 too). The boot tape `sdboot.s` stays on `FIFOA` and works with either.
+The `SD.SYS` speed on the board was not measured yet.
 
 Not measured: the time from the reset to the first output (the 10,647 byte tape of the QA7 took 0.65 s with the read-ahead FIFO, [bootrom.md](bootrom.md); these tapes are 2 to 4 KB), repeated resets (10 loads in a row as `board_boot_test.py` does on the QA7).
 

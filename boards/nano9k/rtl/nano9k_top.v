@@ -335,7 +335,7 @@ wire  [1:0] x_sel;
 wire        x_irq;   // one clock pulse (CSR bit INT and IE of wb_sdio: command done, block done, error, card not busy), latched by wb_soc (XIRQ)
 wire        x_init;  // INIT of the CPU (RESET): clears IE and INT of the CSR
 
-wb_sdio #(.ADDR_W(22), .LGFIFO(10), .CSR(1)) sdcard
+wb_sdio #(.ADDR_W(22), .LGFIFO(10), .BSWAP(1), .CSR(1)) sdcard
 (
    .wb_clk_i(sys_clk_p), .wb_rst_i(sys_rst),
    .wb_adr_i(x_adr), .wb_dat_i(x_dat_w), .wb_dat_o(x_dat_r),

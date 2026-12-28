@@ -21,6 +21,13 @@
 // The access is acknowledged after the 32-bit access has finished (a few clocks). o_int of the controller goes out as irq_o (CSR = 0: the pulse
 // as it is; CSR = 1: through the interrupt enable of the CSR below).
 //
+// BSWAP = 1: the registers 10 and 11 are the FIFOA and FIFOB of the controller with the four bytes of the 32-bit word in reverse order (the controller has nothing at
+//    10 .. 15; with BSWAP = 0 they read 0 as before). The card sends the first byte of a block first and the controller keeps it in bits 31:24; a PDP-11 wants it in bits 7:0 of the
+//    first word, so a program that reads FIFOA has to swap the bytes of both halves (SWAB) and store the high half first. Through FIFOAS (register 10, base + 050) the low half read is
+//    the first word of the block, the high half the second word, bytes in memory order: MOV @#FIFOAS, (R3)+ / MOV @#FIFOAS+2, (R3)+ (a read of the low half does the 32-bit read, as
+//    before). A write is reversed the same way (data and byte selects), so the words of the CPU go to the card in memory order. FIFOBS is register 11 (base + 054). The other registers
+//    are not touched; there is no state: the byte order is chosen by the address of every access.
+//
 // CSR = 1: register 15 (base + 074, the low word) is not the controller's (it has nothing at 10 .. 15) but a control and status word of the bridge,
 // served inside the bridge in one cycle: it never reaches the controller and does not touch the latches of the 32-bit sequence above (so an interrupt
 // handler may read it between the low and the high half of a FIFO read of the main program). The high word (base + 076) reads 0, a write is ignored.
@@ -46,6 +53,7 @@ module wb_sdio #(
    parameter ADDR_W = 22,
    parameter LGFIFO = 10,                // log2 of the FIFO bytes of the controller (10: 1 KB, a block of 512 bytes fits twice)
    parameter NUMIO  = 1,                 // the data lines of the card: 1 (SD mode, 1 bit), 4 (the bus width 4 can be set: ACMD6 and the PHY register, bits 11:10 = 01)
+   parameter BSWAP  = 0,                 // 1: the registers 10 / 11 are FIFOA / FIFOB with the byte order of the PDP-11 (see above), 0: none
    parameter CSR    = 0                  // 1: the control and status word INT / IE at register 15 (see above), 0: none, irq_o is the pulse of the controller
 )(
    input                wb_clk_i,
@@ -75,11 +83,13 @@ reg  [3:0]  reg_n;
 reg         is_wr;
 reg  [15:0] hi_dat;
 reg  [1:0]  hi_sel;
+reg         swp;                          // the access in progress is to FIFOAS / FIFOBS: the bytes of the 32-bit word are reversed
 
 wire        hi    = wb_adr_i[1];
 wire        req   = wb_cyc_i & wb_stb_i & ~wb_ack_o & (state == S_IDLE);
 wire        local_acc = hi ? ~wb_we_i : wb_we_i;      // read of the high half, write of the low half: no controller access
 wire        csr_sel   = (CSR != 0) && (wb_adr_i[5:2] == 4'd15);
+wire        swp_sel   = (BSWAP != 0) && (wb_adr_i[5:3] == 3'b101);   // registers 10 and 11 (FIFOAS, FIFOBS)
 wire        o_int;                                    // the pulse of the controller
 wire        o_err;                                    // ERR of the controller (bit 15 of its CMD word), a level
 reg         csr_ie, csr_int, csr_q;
@@ -95,6 +105,7 @@ begin
    if (wb_rst_i)
    begin
       state  <= S_IDLE;
+      swp    <= 1'b0;
       lo_sel <= 2'b00;
       lo_dat <= 16'h0000;
       rd32   <= 32'h0;
@@ -117,7 +128,8 @@ begin
          end
          else
          begin
-            reg_n  <= wb_adr_i[5:2];
+            reg_n  <= swp_sel ? {2'b00, wb_adr_i[3:2]} : wb_adr_i[5:2];   // 10 -> 2, 11 -> 3
+            swp    <= swp_sel;
             is_wr  <= wb_we_i;
             hi_dat <= wb_dat_i;
             hi_sel <= wb_sel_i;
@@ -131,8 +143,8 @@ begin
       begin
          if (!is_wr)
          begin
-            rd32     <= sd_rdata;
-            wb_dat_o <= sd_rdata[15:0];
+            rd32     <= swp ? {sd_rdata[7:0], sd_rdata[15:8], sd_rdata[23:16], sd_rdata[31:24]} : sd_rdata;
+            wb_dat_o <= swp ? {sd_rdata[23:16], sd_rdata[31:24]} : sd_rdata[15:0];
          end
          else lo_sel <= 2'b00;
          wb_ack_o <= 1'b1;
@@ -164,8 +176,8 @@ assign irq_o = (CSR != 0) ? (csr_int & csr_ie & ~csr_q) : o_int;
 
 // the controller keeps its pipeline only while cyc is high
 wire        sd_cyc  = (state == S_ISSUE) | (state == S_WAIT);
-wire [31:0] sd_wdata = {hi_dat, lo_dat};
-wire  [3:0] sd_wsel  = {hi_sel, lo_sel};
+wire [31:0] sd_wdata = swp ? {lo_dat[7:0], lo_dat[15:8], hi_dat[7:0], hi_dat[15:8]} : {hi_dat, lo_dat};
+wire  [3:0] sd_wsel  = swp ? {lo_sel[0], lo_sel[1], hi_sel[0], hi_sel[1]} : {hi_sel, lo_sel};
 
 wire        sdclk_unused;
 wire [31:0] dbg_unused;

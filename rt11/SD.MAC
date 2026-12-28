@@ -29,6 +29,9 @@
 SDCMD	= SD$CSR		; command word and its status
 SDARG	= SD$CSR+4		; argument and reply
 SDFIF	= SD$CSR+10		; FIFO A
+SDFIS	= SD$CSR+50		; FIFO A, PDP-11 byte order (wb_sdio BSWAP = 1, register 10)
+				; no SWAB: the low half is the first word
+SDSWP	= 1			; 1: SDFIS (bitstream with BSWAP = 1), 0: SDFIF and SWAB
 SDPHY	= SD$CSR+20		; clock divider, width, block size
 SDCSR	= SD$CSR+74		; bit 7 INT (write 1 clears), bit 6 IE, bit 5 ERR (read only): MOV only
 
@@ -198,10 +201,15 @@ SDWRB:	MOV	R1,-(SP)		; write: the data go into the FIFO first, then CMD24
 4$:	JSR	PC,GETW			; the first byte of the card is the low byte of a word
 	MOV	R0,R1
 	JSR	PC,GETW
+	.IF NE SDSWP
+	MOV	R1,@#SDFIS		; low half first: the first word of the pair (R1), then the second (R0)
+	MOV	R0,@#SDFIS+2
+	.IFF
 	SWAB	R0
 	SWAB	R1
 	MOV	R0,@#SDFIF		; low half first: the second word of the pair
 	MOV	R1,@#SDFIF+2		; the high half: the first word
+	.ENDC
 	DEC	R5
 	BNE	4$
 	MOV	(SP)+,R2
@@ -246,10 +254,30 @@ GETW:	TST	R4			; the next word of the buffer, zero after its end
 	BNE	5$			; a write: nothing to copy
 	MOV	SDBUF,R3
 	MOV	#128.,R2
+	.IF NE SDSWP
+	CMP	R4,#256.
+	BLO	2$			; the last sector of a transfer: counted loop below
+	MOV	#SDFIS,R0		; a whole sector: no counting, 2 words per read of the controller
+	MOV	#SDFIS+2,R1
+	ASR	R2			; 128 double words, two per pass
+12$:	MOV	(R0),(R3)+		; low half first (the first word), then the high half
+	MOV	(R1),(R3)+
+	MOV	(R0),(R3)+
+	MOV	(R1),(R3)+
+	DEC	R2
+	BNE	12$
+	MOV	R3,SDBUF
+	BR	6$
+	.ENDC
+	.IF NE SDSWP
+2$:	MOV	@#SDFIS,R0		; low half first: the first word of the pair
+	MOV	@#SDFIS+2,R1
+	.IFF
 2$:	MOV	@#SDFIF,R1		; low half first; all 128 double words are read, the pointer must come back to 0
 	MOV	@#SDFIF+2,R0
 	SWAB	R0
 	SWAB	R1
+	.ENDC
 	TST	R4
 	BEQ	3$
 	DEC	R4
@@ -414,10 +442,15 @@ SDBREC:	TST	SDCRD
 	MOV	PC,R3
 	ADD	#SDBBUF-.,R3
 	MOV	#128.,R2
+	.IF NE SDSWP
+3$:	MOV	@#SDFIS,R0		; all 128 double words are read, the first 6 are kept (12 words)
+	MOV	@#SDFIS+2,R1
+	.IFF
 3$:	MOV	@#SDFIF,R1		; all 128 double words are read, the first 6 are kept (12 words)
 	MOV	@#SDFIF+2,R0
 	SWAB	R0
 	SWAB	R1
+	.ENDC
 	CMP	R2,#122.
 	BLOS	4$
 	MOV	R0,(R3)+
@@ -468,7 +501,7 @@ SDCCS:	.WORD	0			; 1: block addressed (SDHC, SDXC)
 SDRCA:	.WORD	0
 SDHCS:	.WORD	0
 SDTRY:	.WORD	0
-SDDV1:	.WORD	3			; the SD clock divider while the card is in use (patchable)
+SDDV1:	.WORD	2			; the SD clock divider while the card is in use (patchable; 2 is the fastest: 1 gives the same)
 SDUNT:	.WORD	0
 SDWR:	.WORD	0			; nonzero: write
 SDREM:	.WORD	0			; words to move
@@ -522,10 +555,15 @@ READ:	MOV	R1,-(SP)
 	BIT	#XFERR,R5
 	BNE	7$
 	MOV	#128.,R4
+	.IF NE SDSWP
+3$:	MOV	@#SDFIS,R3		; low half first: the first word; all 128 double words are read
+	MOV	@#SDFIS+2,R5
+	.IFF
 3$:	MOV	@#SDFIF,R5		; low half first; all 128 double words are read
 	MOV	@#SDFIF+2,R3
 	SWAB	R3
 	SWAB	R5
+	.ENDC
 	TST	R1
 	BLE	4$
 	MOV	R3,(R2)+

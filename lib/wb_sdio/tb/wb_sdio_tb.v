@@ -14,6 +14,7 @@ localparam [31:0] R1 = 32'h100, R2 = 32'h200, R1B = 32'h300, CMD = 32'h40, WRITE
 localparam [31:0] SECTOR_512B = 32'h0900_0000, CK_12MHZ = 32'h4;
 localparam R_CMD = 0, R_ARG = 1, R_FIFOA = 2, R_FIFOB = 3, R_PHY = 4;
 
+localparam R_FIFOAS = 10, R_FIFOBS = 11;           // BSWAP = 1: FIFOA, FIFOB with the byte order of the PDP-11
 localparam R_CSR = 15;
 reg         clk = 0, rst = 1, init = 0;
 integer     irqs = 0;                              // pulses of irq_o
@@ -33,7 +34,7 @@ tri1  [3:0] sd_dat;
 
 always #10 clk = ~clk;                        // 50 MHz
 
-wb_sdio #(.ADDR_W(22), .LGFIFO(10), .NUMIO(4), .CSR(1)) dut
+wb_sdio #(.ADDR_W(22), .LGFIFO(10), .NUMIO(4), .BSWAP(1), .CSR(1)) dut
 (
    .wb_clk_i(clk), .wb_rst_i(rst), .wb_adr_i(adr), .wb_dat_i(dat_i), .wb_dat_o(dat_o),
    .wb_cyc_i(cyc), .wb_stb_i(stb), .wb_we_i(we), .wb_sel_i(sel), .wb_ack_o(ack),
@@ -107,6 +108,9 @@ reg [31:0] st, rsp, v, rca;
 reg [31:0] buffer [0:127];
 reg [31:0] buf0 [0:127];
 reg [31:0] buf1 [0:127];
+reg [15:0] pw [0:255];                             // the words of the PDP-11 for the FIFOAS tests
+reg [15:0] lo16, hi16;
+reg [31:0] exp32;
 integer i, tries;
 
 initial begin
@@ -272,6 +276,93 @@ initial begin
          errors = errors + 1;
       end
    end
+
+   // BSWAP: FIFOAS (register 10) takes and gives the words of the PDP-11 in memory order. Write a block of 256 words through FIFOAS, read it with CMD17 through the plain FIFOA
+   // (the bytes come out in the order of the card: the first byte in bits 31:24) and through FIFOAS again (the words as written)
+   for (i = 0; i < 256; i = i + 1) pw[i] = (16'h1000 + i[15:0] * 16'h0301) ^ 16'hA55A;
+   wr32(R_CMD, 32'h80);
+   for (i = 0; i < 128; i = i + 1) begin wr16(R_FIFOAS * 4, pw[2*i], 2'b11); wr16(R_FIFOAS * 4 + 2, pw[2*i+1], 2'b11); end
+   command((CMD | R1 | SDIO_ERR | ACK | WRITE | MEM) + 24, 32'h0000_0400, st, rsp);   // block 2
+   if (st & (SDIO_ERR | 32'h0040_0000)) begin $display("FAIL: CMD24 block 2 (FIFOAS)"); errors = errors + 1; end
+   wr32(R_CMD, 32'h80);
+   for (i = 0; i < 128; i = i + 1) wr32(R_FIFOA, 32'h0);
+   wr32(R_CMD, 32'h80);
+   command((CMD | R1 | SDIO_ERR | MEM) + 17, 32'h0000_0400, st, rsp);
+   if (st & (SDIO_ERR | 32'h0040_0000)) begin $display("FAIL: CMD17 block 2 (FIFOAS)"); errors = errors + 1; end
+   for (i = 0; i < 128; i = i + 1) begin
+      rd32(R_FIFOA, v);
+      exp32 = {pw[2*i][7:0], pw[2*i][15:8], pw[2*i+1][7:0], pw[2*i+1][15:8]};
+      if (v !== exp32) begin if (errors < 10) $display("FAIL: FIFOAS write, FIFOA word %0d = %h, expected %h", i, v, exp32); errors = errors + 1; end
+   end
+   wr32(R_CMD, 32'h80);
+   for (i = 0; i < 128; i = i + 1) wr32(R_FIFOA, 32'h0);
+   wr32(R_CMD, 32'h80);
+   command((CMD | R1 | SDIO_ERR | MEM) + 17, 32'h0000_0400, st, rsp);
+   for (i = 0; i < 128; i = i + 1) begin
+      rd16(R_FIFOAS * 4, lo16);                                       // low half first: the first word of the pair
+      rd16(R_FIFOAS * 4 + 2, hi16);
+      if (lo16 !== pw[2*i] || hi16 !== pw[2*i+1]) begin
+         if (errors < 10) $display("FAIL: FIFOAS read, words %0d, %0d = %h %h, expected %h %h", 2*i, 2*i+1, lo16, hi16, pw[2*i], pw[2*i+1]);
+         errors = errors + 1;
+      end
+   end
+   // FIFOAS and FIFOA address the same FIFO: the blocks 0 and 1 written earlier through FIFOA read back swapped through FIFOAS
+   command((CMD | R1 | SDIO_ERR | MEM) + 17, 32'h0000_0200, st, rsp);                  // block 1: buffer / buf1, four lines
+   for (i = 0; i < 128; i = i + 1) begin
+      rd16(R_FIFOAS * 4, lo16);
+      rd16(R_FIFOAS * 4 + 2, hi16);
+      exp32 = {buf1[i][7:0], buf1[i][15:8], buf1[i][23:16], buf1[i][31:24]};
+      if ({hi16, lo16} !== exp32) begin if (errors < 10) $display("FAIL: FIFOAS read of block 1, word %0d = %h %h, expected %h", i, hi16, lo16, exp32); errors = errors + 1; end
+   end
+   // the byte selects are reversed with the data: a byte of the low half (sel 01) is the first byte of the word, the high byte of the high half (sel 10) the last one
+   wr32(R_CMD, 32'h80);
+   for (i = 0; i < 128; i = i + 1) wr32(R_FIFOA, 32'h0);
+   wr32(R_CMD, 32'h80);
+   wr16(R_FIFOAS * 4,     16'h12AB, 2'b01);  wr16(R_FIFOAS * 4 + 2, 16'hCD34, 2'b10);      // only the bytes AB (first) and CD (fourth)
+   wr16(R_FIFOAS * 4,     16'h56EF, 2'b10);  wr16(R_FIFOAS * 4 + 2, 16'h9A78, 2'b01);      // only the bytes 56 (second) and 78 (third)
+   wr32(R_CMD, 32'h80);
+   rd32(R_FIFOA, v);
+   if (v !== 32'hAB00_00CD) begin $display("FAIL: byte selects of FIFOAS, word 0 = %h, expected AB0000CD", v); errors = errors + 1; end
+   rd32(R_FIFOA, v);
+   if (v !== 32'h0056_7800) begin $display("FAIL: byte selects of FIFOAS, word 1 = %h, expected 00567800", v); errors = errors + 1; end
+   // FIFOBS (register 11) is FIFOB with the byte order of the PDP-11: block 0 and block 1 by CMD18, block 1 (the second FIFO) through FIFOBS
+   wr32(R_PHY, SECTOR_512B | 32'h3000 | 32'h0400 | 32'h8000 | CK_12MHZ);
+   repeat (200) @(posedge clk);
+   command((CMD | R1 | SDIO_ERR | MEM) + 18, 32'h0000_0000, st, rsp);
+   wr32(R_CMD, MEM | 32'h1000);                                                          // the next block into FIFOB
+   for (i = 0; i < 128; i = i + 1) rd32(R_FIFOA, v);                                      // block 0 out of FIFOA (as readmulti does)
+   wait_idle(st);
+   wr32(R_ARG, 0);
+   wr32(R_CMD, (CMD | R1B | SDIO_ERR) + 12);
+   for (i = 0; i < 128; i = i + 1) begin
+      rd16(R_FIFOBS * 4, lo16);
+      rd16(R_FIFOBS * 4 + 2, hi16);
+      exp32 = {buf1[i][7:0], buf1[i][15:8], buf1[i][23:16], buf1[i][31:24]};
+      if ({hi16, lo16} !== exp32) begin if (errors < 10) $display("FAIL: FIFOBS read of block 1, word %0d = %h %h, expected %h", i, hi16, lo16, exp32); errors = errors + 1; end
+   end
+   wait_idle(st);
+   // the latency of the bridge for one FIFO read, strobe to ack, in clocks (two 16 bit accesses make one 32 bit read of the controller)
+   wr32(R_CMD, 32'h80);
+   command((CMD | R1 | SDIO_ERR | MEM) + 17, 32'h0000_0400, st, rsp);
+   begin : lat
+      integer t0, t1, t2;
+      @(posedge clk); adr <= R_FIFOAS * 4; we <= 0; sel <= 2'b11; cyc <= 1; stb <= 1; t0 = 0;
+      @(posedge clk); while (!ack) begin @(posedge clk); t0 = t0 + 1; end
+      stb <= 0; cyc <= 0;
+      @(posedge clk); adr <= R_FIFOAS * 4 + 2; cyc <= 1; stb <= 1; t1 = 0;
+      @(posedge clk); while (!ack) begin @(posedge clk); t1 = t1 + 1; end
+      stb <= 0; cyc <= 0;
+      $display("bridge latency: low half read (the 32 bit read of the controller) %0d clocks to the ack, high half %0d", t0 + 1, t1 + 1);
+   end
+
+   // the registers 12 .. 14 stay unused and read 0; a read of FIFOAS does not disturb the CSR latch sequence: low, CSR, high
+   rd16(12 * 4, v[15:0]);
+   if (v[15:0] !== 16'h0000) begin $display("FAIL: register 12 reads %h", v[15:0]); errors = errors + 1; end
+   command((CMD | R1 | SDIO_ERR | MEM) + 17, 32'h0000_0400, st, rsp);
+   rd16(R_FIFOAS * 4, lo16);
+   rd16(R_CSR * 4, v[15:0]);
+   rd16(R_FIFOAS * 4 + 2, hi16);
+   if (lo16 !== pw[0] || hi16 !== pw[1]) begin $display("FAIL: a CSR read between the halves of FIFOAS: %h %h", lo16, hi16); errors = errors + 1; end
 
    // multi-block read (CMD18) of the blocks 0 and 1 on four lines, in the order of readmulti in lib/soc/tst/sdlib.s: the clock shutdown bit of the PHY register; CMD18; when block 0 has arrived the next
    // block is requested into FIFOB (a command without CMD, with MEM and the FIFO bit) and block 0 is read out of FIFOA; when block 1 has arrived CMD12 goes out and block 1 is read out of FIFOB.

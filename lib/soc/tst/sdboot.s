@@ -25,7 +25,7 @@ start:  mov     $0100000, sp            / above the code and the buffer: the cop
         mov     $nccsm, r0
         jsr     pc, puts
 hnc:    br      hnc
-1:      mov     $3, r0                  / the run clock of SD.SYS (SDDV1)
+1:      mov     $2, r0                  / the run clock of SD.SYS (SDDV1): 2, the fastest
         jsr     pc, setphy
         mov     $1, lbal                / sector 1: the boot record
         clr     lbah

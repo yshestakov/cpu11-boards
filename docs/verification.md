@@ -60,6 +60,8 @@ the per-channel data it expected; the Python decoder must recover exactly those 
 | QA7 board, f11 and t11 | `board_link_test.py` (`--program t11`), `board_boot_test.py` | f11: link test, 1 MB echo, 100 digits of PI, loader loads (first, 10 in a row, alternating tapes) all passed; t11: link check passed (a reset repeated up to 6 times, mostly 1 attempt), loader loads with the WAIT tape passed, with the BR . tape 7 of 12 resets failed (the model quirk) |
 | `tools/boot_loader.py` | `python3 -m unittest tools/test_boot_loader.py` | 7 tests: the listing, the byte-level model, the restore stub, the limits, the images |
 | `wb_soc` (vm2, `MUX = 1`) | `--target=sim_vm2_mux yshestakov:wb:wb_soc` | 10 checks, 0 errors, 126 console characters on the link, identical to the console register text; see below |
+| `wb_arb` | `--target=sim_arb yshestakov:wb:wb_common` | CPU model (single and read-modify-write) and engine model against a slave of 0 / 3 / 20 clocks latency, CPU gap 0 .. 20: bus content, acknowledge to the owner only, no split read-modify-write, CPU wait <= latency + 5, no starvation; PASS; 7 mutations caught |
+| copy engine of `wb_sdio` | `lib/wb_sdio/tb/run_copy_tb.sh` (about 10 min), `lib/wb_sdio/tb/wb_sdcopy_mut.py -j 3` | 10 cases (one sector, CMD18 with FIFOA and FIFOB, wait states, counts 1 .. 256, CPU traffic, program errors, timeout, INIT at every state, CPINT, 150 random copies): PASS, 0 errors; 19 mutations, all caught; see [wb-sdcopy.md](wb-sdcopy.md) |
 | other blocks | `--target=lint` | elaborate with Icarus; `wb_gpio`, `wb_mem`, `wb_common`, all `cpu_adapt_*` |
 
 To run the Python cross check against the Verilog dumps, run the multiplexer test first, then:

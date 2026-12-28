@@ -16,7 +16,7 @@ tool quirks (Vivado, Quartus, Icarus) and the old `wbc_lib` SoC that this librar
 |------|----------|
 | `fusesoc.conf` | Registers `cpu11` (git, `deps/cpu11`) and this repo. Use `fusesoc --config fusesoc.conf ...` |
 | `deps/cpu11/` | Upstream library checkout, **gitignored, read-only for us** |
-| `lib/wb_common/` | `wb_common.vh` (bus constants), `wb_intercon` (1 master → N slaves) |
+| `lib/wb_common/` | `wb_common.vh` (bus constants), `wb_intercon` (1 master → N slaves), `wb_arb` (two masters, fixed priority for the CPU: the arbiter of `wb_soc` `DMA = 1`; `tb/wb_arb_tb.v`, `--target=sim_arb`, 7 mutations caught) |
 | `lib/wb_<uart,vic,rst,timer,mem,gpio>/` | One core per peripheral, `rtl/<name>.v`, targets `default`, `lint` (`wb_rst`, `wb_uart`, `wb_vic` also `sim`) |
 | `lib/wb_uart_mux/` | `wb_uart_mux`: N byte-stream channels over one serial link, escape framing (`DLE` 0x10 default: `ESC ESC` literal, `ESC 0x80+n` select channel, `ESC 0xFF` resync, `ESC 0xFE` / `0xFD` warm / power reset request pulses `rst_req_o` / `pwr_req_o` for `wb_rst` `sup_rst_i` / `sup_pwr_i`, `ESC 0xFC` asks the mux to resync its direction), per-channel FIFOs that drop and count on overflow; `--target=sim` |
 | `lib/wb_psram/` | `wb_psram` (cache + init + image copy), `psram_hb` (HyperBus engine), `psram_io_gw` (Gowin ODDR/IDDR pins); `tb/` model of the W955D8MBYA; `--target=sim` runs with fusesoc (`make` is installed; without it run `iverilog` directly, docs/psram.md) |

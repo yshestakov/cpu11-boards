@@ -15,6 +15,12 @@ filesets:
     file_type: verilogSource
     depend: ["yshestakov:ip:sdio"]
 
+  tb_copy:
+    files:
+      - tb/wb_sdcopy_tb.v
+    file_type: verilogSource
+    depend: ["yshestakov:ip:sdio"]
+
 targets:
   default: &default
     filesets: [rtl]
@@ -34,6 +40,17 @@ targets:
     filesets: [rtl, tb]
     flags: {sdio_models: true}
     toplevel: wb_sdio_tb
+    default_tool: icarus
+    tools:
+      icarus:
+        iverilog_options: [-g2012]
+
+  sim_copy:
+    <<: *default
+    description: the copy engine (COPY = 1) against the card model, a memory model with wait states and an arbiter model
+    filesets: [rtl, tb_copy]
+    flags: {sdio_models: true}
+    toplevel: wb_sdcopy_tb
     default_tool: icarus
     tools:
       icarus:

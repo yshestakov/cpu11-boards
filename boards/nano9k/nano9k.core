@@ -447,6 +447,18 @@ filesets:
     files:
       - syn/nano9k_am4_psram_sd_rom_22_5.v: {file_type: verilogSource}
 
+  defs_vm2_psram_sd_rom_cp_22_5:
+    files:
+      - syn/nano9k_vm2_psram_sd_rom_cp_22_5.v: {file_type: verilogSource}
+
+  defs_vm3_psram_sd_rom_cp_22_5:
+    files:
+      - syn/nano9k_vm3_psram_sd_rom_cp_22_5.v: {file_type: verilogSource}
+
+  defs_f11_psram_sd_rom_cp_22_5:
+    files:
+      - syn/nano9k_f11_psram_sd_rom_cp_22_5.v: {file_type: verilogSource}
+
   defs_f11_psram_sd_rom_22_5:
     files:
       - syn/nano9k_f11_psram_sd_rom_22_5.v: {file_type: verilogSource}
@@ -1137,6 +1149,24 @@ targets:
     description: AM4 SoC at 22.5 MHz with the RAM in the embedded PSRAM, the boot ROM and the paper tape reader, the program is an .lda tape (the SD card tests)
     filesets: [defs_am4_psram_sd_rom_22_5, sdio, rtl, psram_soc, constraints]
     flags: {cpu_am4: true, image_none: true}
+
+  vm2_psram_sd_rom_cp_22_5:
+    <<: *default
+    description: VM2 SoC at 22.5 MHz with the RAM in the embedded PSRAM, the copy engine of wb_sdio (COPY = 1, docs/wb-sdcopy.md) and the arbiter of wb_soc (DMA = 1), with the boot ROM and the paper tape reader
+    filesets: [defs_vm2_psram_sd_rom_cp_22_5, sdio, rtl, psram_soc, constraints]
+    flags: {cpu_vm2: true, image_none: true}
+
+  vm3_psram_sd_rom_cp_22_5:
+    <<: *default
+    description: VM3 SoC at 22.5 MHz with the RAM in the embedded PSRAM, the copy engine of wb_sdio (COPY = 1, docs/wb-sdcopy.md) and the arbiter of wb_soc (DMA = 1), with the boot ROM and the paper tape reader
+    filesets: [defs_vm3_psram_sd_rom_cp_22_5, sdio, rtl, psram_soc, constraints]
+    flags: {cpu_vm3: true, image_none: true}
+
+  f11_psram_sd_rom_cp_22_5:
+    <<: *default
+    description: F11 SoC at 22.5 MHz with the RAM in the embedded PSRAM, the copy engine of wb_sdio (COPY = 1, docs/wb-sdcopy.md) and the arbiter of wb_soc (DMA = 1), with the boot ROM and the paper tape reader
+    filesets: [defs_f11_psram_sd_rom_cp_22_5, sdio, rtl, psram_soc, constraints]
+    flags: {cpu_f11: true, image_none: true}
 
   f11_psram_sd_rom_22_5:
     <<: *default

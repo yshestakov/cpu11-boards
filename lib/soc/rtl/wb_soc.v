@@ -202,7 +202,7 @@ wire  [ADDR_W-1:0] wb_adr;
 wire  [15:0]      wb_out, wb_mux;
 wire              wb_cyc, wb_we, wb_stb, wb_ack;
 wire  [1:0]       wb_sel;
-reg               dma_own;                  // DMA = 1: the second master owns the bus (see the arbiter below)
+wire              dma_own;                  // DMA = 1: the second master owns the bus (wb_arb below)
 
 // the master port of the CPU adapter (the same as wb_* without the debug module)
 wire  [ADDR_W-1:0] c_adr;
@@ -321,23 +321,21 @@ if (DEBUG == 0)
 begin : g_nodbg
    if (DMA != 0)
    begin : g_arb
-      // fixed priority for the CPU: the DMA takes the bus when the CPU has no cycle open, and keeps it until its access is acknowledged
-      always @(posedge wb_clk or posedge vm_dclo)
-         if (vm_dclo)             dma_own <= 1'b0;
-         else if (dma_own)        dma_own <= ~wb_ack & dma_cyc_i;           // released by the ack, or when the master drops its request (timeout, abort)
-         else                     dma_own <= dma_cyc_i & dma_stb_i & ~c_cyc;   // only when the CPU has no cycle open: a read-modify-write may hold cyc with stb low
-      assign wb_adr = dma_own ? dma_adr_i : c_adr;
-      assign wb_out = dma_own ? dma_dat_i : c_out;
-      assign wb_cyc = dma_own ? dma_cyc_i : c_cyc;
-      assign wb_we  = dma_own ? dma_we_i  : c_we;
-      assign wb_sel = dma_own ? dma_sel_i : c_sel;
-      assign wb_stb = dma_own ? dma_stb_i : c_stb;
-      assign c_ack  = wb_ack & ~dma_own;
-      assign dma_ack_o = wb_ack & dma_own;
+      // fixed priority for the CPU (wb_arb): the DMA takes the bus when the CPU has no cycle open, and keeps it until its access is acknowledged
+      wire dma_ack;
+      wb_arb #(.ADDR_W(ADDR_W)) arb
+      (
+         .clk(wb_clk), .rst(vm_dclo),
+         .m0_adr_i(c_adr), .m0_dat_i(c_out), .m0_cyc_i(c_cyc), .m0_stb_i(c_stb), .m0_we_i(c_we), .m0_sel_i(c_sel), .m0_ack_o(c_ack),
+         .m1_adr_i(dma_adr_i), .m1_dat_i(dma_dat_i), .m1_cyc_i(dma_cyc_i), .m1_stb_i(dma_stb_i), .m1_we_i(dma_we_i), .m1_sel_i(dma_sel_i), .m1_ack_o(dma_ack),
+         .m1_gnt_o(dma_own),
+         .bus_adr_o(wb_adr), .bus_dat_o(wb_out), .bus_cyc_o(wb_cyc), .bus_stb_o(wb_stb), .bus_we_o(wb_we), .bus_sel_o(wb_sel), .bus_ack_i(wb_ack)
+      );
+      assign dma_ack_o = dma_ack;
    end
    else
    begin : g_noarb
-      always @(*) dma_own = 1'b0;
+      assign dma_own = 1'b0;
       assign wb_adr = c_adr;
       assign wb_out = c_out;
       assign wb_cyc = c_cyc;
@@ -355,7 +353,7 @@ begin : g_nodbg
 end
 else
 begin : g_dbg
-   always @(*) dma_own = 1'b0;   // DMA needs DEBUG = 0
+   assign dma_own = 1'b0;   // DMA needs DEBUG = 0
    assign dma_ack_o = 1'b0;
    wb_dbg #(.DBG_VEC(DBG_VEC), .TX_GAP(MUX ? (SYSCLK / LINK_BAUD) * 10 + 10 : 0)) dbg    // paced at the speed of the link: a channel FIFO has 64 bytes
    (

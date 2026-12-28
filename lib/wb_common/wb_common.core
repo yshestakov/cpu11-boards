@@ -9,6 +9,12 @@ filesets:
   rtl:
     files:
       - rtl/wb_intercon.v
+      - rtl/wb_arb.v
+    file_type: verilogSource
+
+  tb_arb:
+    files:
+      - tb/wb_arb_tb.v
     file_type: verilogSource
 
 targets:
@@ -22,5 +28,13 @@ targets:
     tools:
       icarus:
         iverilog_options: [-g2005]
+
+  sim_arb:
+    default_tool: icarus
+    filesets: [inc, rtl, tb_arb]
+    toplevel: wb_arb_tb
+    tools:
+      icarus:
+        iverilog_options: [-g2012]
 
 # vim: set ts=2 sw=2 et:

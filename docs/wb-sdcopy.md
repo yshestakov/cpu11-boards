@@ -126,7 +126,18 @@ Non-vacuity (as for `BSWAP`): count the writes, the collisions with CPU requests
 caught**: byte order of the word, address increment by 1, `GO` ignoring `BUSY`, the first write dropped, the ack of the previous write not awaited, the count off by one,
 INT lost in the collision of case 9, `ERR` timeout missing.
 
-### 4.2 Arbiter: `lib/soc/tb` (or the existing `wb_soc` `--target=sim_vm2`)
+### 4.2 Arbiter: `lib/wb_common/tb/wb_arb_tb.v`
+
+**Implemented (2026-12-28).** The arbiter of `wb_soc` is the module `lib/wb_common/rtl/wb_arb.v` (a refactor of the code that was inline in `wb_soc`; same logic) and is tested alone:
+`fusesoc run --target=sim_arb yshestakov:wb:wb_common`. Master 0 (the CPU: single accesses and read-modify-write with `cyc` high and `stb` low between the two) and master 1 (the engine: two
+writes in a row with `cyc` and `stb` held) against a slave with a random latency (0, 3, 20 clocks), 5 gaps of the CPU (0 .. 20 clocks). Checked: the bus carries what the owner drives
+(address, data, `we`, `sel`, `cyc`, `stb`), an acknowledge goes only to the owner, master 1 never gets the bus while master 0 has a cycle open (the read-modify-write is not split), the CPU
+waits at most the slave latency + 5 clocks for the grant, neither master starves (at least 100 cycles each in every row). Measured, even with gap 0 (the CPU's `cyc` stays high between its
+cycles most of the time) both masters make progress: the engine's longest wait is 12 clocks (latency 0), 21 (latency 3), 71 (latency 20); the CPU's longest wait for the grant is 3, 6 and 23 clocks.
+7 mutations of `wb_arb` are caught (grant on `stb` only, acknowledge to both masters, grant never released, address / data / `we` / `sel` not multiplexed).
+Not tested: the CPU adapters' own `cyc` / `stb` behaviour (the testbench's master 0 is a model) and the bus timer hold (`cpu_gnt`); the whole `wb_soc` with a CPU and the engine is the board test (4.4).
+
+Plan text from before the implementation, kept for the items not done:
 
 A CPU stub that issues requests with a programmable gap (0 .. 20 clocks) and a DMA stub that writes continuously:
 - a CPU read-modify-write (`cyc` high, `stb` low between the two accesses; the models of vm1 .. t11 differ: check each adapter's `wbm_cyc_o`) is never split by a DMA cycle;

@@ -121,6 +121,31 @@ START:	.PRINT	#MBAN
 	MOV	R4,R0
 	MOV	#MP3,R1
 	JSR	PC,LINE3
+; reads of more than one sector that stop inside a sector (a CMD18 stream with a partial last block):
+; 300 and 257 words of block 5, compared with the blocks 5 and 6 read whole; the rest of the buffer must stay 177777;
+; tag, status, words that differ, words overwritten
+	.READW	#AREA,#0,#BUF2,#512.,#5.
+	JSR	PC,ST
+	MOV	#MPA,R1
+	JSR	PC,LINE1
+	MOV	#300.,PN
+	JSR	PC,PFILL
+	.READW	#AREA,#0,#BUF,#300.,#5.
+	JSR	PC,ST
+	MOV	R0,R4
+	JSR	PC,PCMP
+	MOV	R4,R0
+	MOV	#MPB,R1
+	JSR	PC,LINE3
+	MOV	#257.,PN
+	JSR	PC,PFILL
+	.READW	#AREA,#0,#BUF,#257.,#5.
+	JSR	PC,ST
+	MOV	R0,R4
+	JSR	PC,PCMP
+	MOV	R4,R0
+	MOV	#MPC,R1
+	JSR	PC,LINE3
 ; EOF and past the end
 	.READW	#AREA,#0,#BUF,#256.,#2048.
 	JSR	PC,ST
@@ -190,6 +215,30 @@ ST:	BCC	1$
 1$:	CLR	R0
 	RTS	PC
 ; FILL: R1 = first block, R2 = blocks, R3 = buffer; word j of a block b = b * 257 + j * 3
+PFILL:	MOV	#BUF,R0			; 512 words of 177777 at BUF
+	MOV	#512.,R5
+1$:	MOV	#177777,(R0)+
+	DEC	R5
+	BNE	1$
+	RTS	PC
+PCMP:	MOV	#BUF,R0			; R3 = the words of the first PN that differ from BUF2, R2 = the words after them that are not 177777
+	MOV	#BUF2,R1
+	MOV	PN,R5
+	CLR	R3
+	CLR	R2
+1$:	CMP	(R0)+,(R1)+
+	BEQ	2$
+	INC	R3
+2$:	DEC	R5
+	BNE	1$
+	MOV	#512.,R5
+	SUB	PN,R5
+3$:	CMP	(R0)+,#177777
+	BEQ	4$
+	INC	R2
+4$:	DEC	R5
+	BNE	3$
+	RTS	PC
 FILL:	MOV	R4,-(SP)
 	MOV	R1,R4
 	SWAB	R4
@@ -339,6 +388,7 @@ TBL:	.WORD	14300,0,4000,0		; SD0: 2048 blocks
 	.WORD	0,0,0,0
 	.WORD	0,0,0,0
 BLKN:	.WORD	0
+PN:	.WORD	0
 NERR:	.WORD	0
 SZ:	.WORD	0
 LAST:	.WORD	0,0
@@ -352,6 +402,9 @@ MRD:	.ASCIZ	/RD/
 MP1:	.ASCIZ	/PW1/
 MP2:	.ASCIZ	/PW2/
 MP3:	.ASCIZ	/PRD/
+MPA:	.ASCIZ	/PR0/
+MPB:	.ASCIZ	/PR300/
+MPC:	.ASCIZ	/PR257/
 MEOF:	.ASCIZ	/EOF/
 MEND:	.ASCIZ	/PAST/
 MU1W:	.ASCIZ	/U1W/
@@ -365,4 +418,5 @@ MEND2:	.ASCIZ	/SDT END/
 MLK:	.ASCIZ	/?SDT-F-lookup failed: LOAD SD first/
 	.EVEN
 BUF:	.BLKW	4096.
+BUF2:	.BLKW	512.
 	.END	START

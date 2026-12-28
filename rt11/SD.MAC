@@ -32,9 +32,11 @@ SDFIF	= SD$CSR+10		; FIFO A
 SDFIS	= SD$CSR+50		; FIFO A, PDP-11 byte order (wb_sdio BSWAP = 1, register 10)
 				; no SWAB: the low half is the first word
 SDSWP	= 1			; 1: SDFIS (bitstream with BSWAP = 1), 0: SDFIF and SWAB
+SDFBS	= SD$CSR+54		; FIFO B, PDP-11 byte order (register 11, BSWAP = 1): the second block of a CMD18 stream
 SDPHY	= SD$CSR+20		; clock divider, width, block size
 SDCSR	= SD$CSR+74		; bit 7 INT (write 1 clears), bit 6 IE, bit 5 ERR (read only): MOV only
 
+SHDN	= 100000		; the PHY register: the SD clock stops between the blocks (CMD18)
 ERRB	= 100000		; CMD bit 15: a command word that carries it clears the latched error
 CMDB	= 100			; a command (else only the pointer reset of bit 7)
 RT1	= 400			; reply R1
@@ -103,7 +105,9 @@ SDI0:	MOVB	Q$UNIT(R5),R4		; the unit is in bits 0..2 of the byte
 	MOV	2(R4),SDLBH
 	ADD	R2,SDLBL
 	ADC	SDLBH
-SDQGO:	MOV	#RDRETR,SDRTY
+SDQGO:	CLR	SDMUL			; no CMD18 stream; single sectors are allowed again
+	CLR	SDNOMU
+	MOV	#RDRETR,SDRTY
 	TST	SDWR
 	BEQ	2$
 	MOV	#WRRETR,SDRTY
@@ -183,6 +187,14 @@ SDGO:	MOV	#300,@#SDCSR		; clear INT, IE = 1 (MOV: bit 7 is write-1-to-clear)
 	BNE	2$
 1$:	TST	SDWR
 	BNE	SDWRB
+	.IF NE SDSWP
+	TST	SDNOMU
+	BNE	SDSNG			; the stream failed once: single sectors for the rest of the request
+	CMP	SDREM,#256.
+	BLOS	SDSNG			; one sector or less: CMD17
+	JMP	SDMGO			; more than one sector: CMD18, the two FIFOs
+SDSNG:
+	.ENDC
 	MOV	R1,@#SDARG		; read: CMD17
 	MOV	R2,@#SDARG+2
 	MOV	#ERRB!CMDB!RT1!MEMB!21,@#SDCMD
@@ -232,15 +244,27 @@ GETW:	TST	R4			; the next word of the buffer, zero after its end
 	MOV	@#SDCSR,SDCSV		; the CSR once
 	MOV	#300,@#SDCSR		; clear INT (write 1), IE stays
 	TST	SDACT
-	BEQ	SPUR			; no request: a latched request that was already served
-	BIT	#200,SDCSV
-	BEQ	SPUR			; INT was not set: not the end of our command
-	.FORK	SDFBLK
+	BNE	1$
+	JMP	SPUR			; no request: a latched request that was already served
+1$:	BIT	#200,SDCSV
+	BNE	2$
+	JMP	SPUR			; INT was not set: not the end of our command
+2$:	.FORK	SDFBLK
 ; ---- fork level ----
+	TST	SDACT
+	BNE	3$
+	RTS	PC			; a late interrupt after the request has ended
+3$:
 	MOV	@#SDCMD,R4		; low half first
 	MOV	@#SDCMD+2,R5
 	MOV	R4,SDLSL
 	MOV	R5,SDLSH
+	.IF NE SDSWP
+	MOV	SDMUL,R0
+	BEQ	SDONE1
+	JMP	SDMEV			; a CMD18 stream: the events of the stream
+SDONE1:
+	.ENDC
 	BIT	#ERRB,R4
 	BNE	SDERR
 	BIT	#XFERR,R5
@@ -319,6 +343,133 @@ SDERR:	TST	SDRTY
 	MOV	#200,@#SDCSR
 	JMP	SDHERR
 SPUR:	RTS	PC
+
+	.IF NE SDSWP
+; ---- a read of more than one sector: CMD18, the blocks come into FIFO A and FIFO B in turn (docs/dma-plan.md, step 1) ----
+; SDMUL: 1 streaming (an interrupt = a block has arrived), 2 CMD12 sent after the last block (interrupt = done),
+; 3 CMD12 sent after an error (interrupt = done, then the sector is read again with CMD17)
+; fork level, R1:R2 = the card address of the first sector
+SDMGO:	MOV	R1,-(SP)
+	MOV	R2,-(SP)
+	MOV	#ERRB!200,@#SDCMD	; FIFO pointers to 0
+	CLR	@#SDCMD+2
+	MOV	SDDV1,R0
+	BIS	#SHDN,R0		; the clock stops between the blocks
+	JSR	PC,SDPHYS
+	MOV	(SP)+,R2
+	MOV	(SP)+,R1
+	CLR	SDFPAR			; the first block goes to FIFO A
+	JSR	PC,SDMSEL
+	MOV	#1,SDMUL
+	MOV	R1,@#SDARG
+	MOV	R2,@#SDARG+2
+	MOV	#ERRB!CMDB!RT1!MEMB!22,@#SDCMD	; CMD18
+	CLR	@#SDCMD+2
+	RTS	PC
+SDMSEL:	MOV	#SDFIS,SDFSL		; the registers of the FIFO that holds the block: low half, high half
+	MOV	#SDFIS+2,SDFSH
+	TST	SDFPAR
+	BEQ	1$
+	MOV	#SDFBS,SDFSL
+	MOV	#SDFBS+2,SDFSH
+1$:	RTS	PC
+; the events (fork level, R0 = SDMUL, R4:R5 = the CMD status)
+SDMEV:	CMP	R0,#2
+	BEQ	SDMS2
+	CMP	R0,#3
+	BEQ	SDMS3
+	BIT	#ERRB,R4
+	BNE	SDMERR
+	BIT	#XFERR,R5
+	BNE	SDMERR
+	CMP	SDREM,#256.
+	BLOS	3$			; this is the last block
+	MOV	#MEMB,R0		; the next block goes into the other FIFO, while this one is copied
+	TST	SDFPAR
+	BNE	1$
+	BIS	#10000,R0		; this one is in FIFO A: the next into FIFO B
+1$:	MOV	R0,@#SDCMD
+	CLR	@#SDCMD+2
+	MOV	#256.,R4
+	BR	4$
+3$:	CLR	@#SDARG			; the last block: CMD12 goes out before it is copied
+	CLR	@#SDARG+2
+	MOV	#ERRB!CMDB!RT1B!14,@#SDCMD
+	CLR	@#SDCMD+2
+	MOV	SDREM,R4
+4$:	JSR	PC,SDMCP		; R4 words of the block into the user buffer
+	CMP	SDREM,#256.
+	BLOS	5$
+	SUB	#256.,SDREM
+	INC	SDLBL
+	BNE	6$
+	INC	SDLBH
+6$:	COM	SDFPAR
+	JSR	PC,SDMSEL
+	RTS	PC
+5$:	CLR	SDREM
+	MOV	#2,SDMUL		; the interrupt of the CMD12 ends the request
+	RTS	PC
+SDMERR:	CLR	@#SDARG			; an error in the stream: stop it, then the sector is read again alone
+	CLR	@#SDARG+2
+	MOV	#ERRB!CMDB!RT1B!14,@#SDCMD
+	CLR	@#SDCMD+2
+	MOV	#3,SDMUL
+	RTS	PC
+SDMS2:	JSR	PC,SDMBZ
+	CLR	SDMUL
+	MOV	SDDV1,R0		; the clock runs between the blocks again
+	JSR	PC,SDPHYS
+	JMP	SDDONE
+SDMS3:	JSR	PC,SDMBZ
+	CLR	SDMUL
+	MOV	#1,SDNOMU
+	MOV	SDDV1,R0
+	JSR	PC,SDPHYS
+	JMP	SDERR
+SDMBZ:	MOV	#40,R3			; wait until CMD12 and the card are idle (an early interrupt must not end the request)
+1$:	CLR	R0
+2$:	MOV	@#SDCMD,R4
+	MOV	@#SDCMD+2,R5
+	BIT	#BUSYL,R4
+	BNE	3$
+	BIT	#BUSYH,R5
+	BEQ	4$
+3$:	DEC	R0
+	BNE	2$
+	DEC	R3
+	BNE	1$
+4$:	RTS	PC
+; R4 = the words of this block (256 or less), the FIFO is the one of SDFSL / SDFSH; all 128 double words are read
+SDMCP:	MOV	SDBUF,R3
+	MOV	SDFSL,R0
+	MOV	SDFSH,R1
+	CMP	R4,#256.
+	BLO	3$
+	MOV	#64.,R2
+1$:	MOV	(R0),(R3)+
+	MOV	(R1),(R3)+
+	MOV	(R0),(R3)+
+	MOV	(R1),(R3)+
+	DEC	R2
+	BNE	1$
+	BR	5$
+3$:	MOV	#128.,R2
+4$:	MOV	(R0),R5
+	TST	R4
+	BEQ	6$
+	DEC	R4
+	MOV	R5,(R3)+
+6$:	MOV	(R1),R5
+	TST	R4
+	BEQ	7$
+	DEC	R4
+	MOV	R5,(R3)+
+7$:	DEC	R2
+	BNE	4$
+5$:	MOV	R3,SDBUF
+	RTS	PC
+	.ENDC
 
 ; ---- the card initialisation (fork level, polled; C set on failure) ----
 ; SDPC: R0 = command word, R1:R2 = argument; returns R4:R5 = CMD status, R1:R2 = the reply; ERR is set in R4 after a timeout
@@ -513,6 +664,11 @@ SDRHI:	.WORD	0			; RAWHI
 SDLSL:	.WORD	0			; the last CMD status: low, high half
 SDLSH:	.WORD	0
 SDCSV:	.WORD	0			; the CSR at the interrupt
+SDMUL:	.WORD	0			; the CMD18 state, see SDMGO
+SDNOMU:	.WORD	0			; nonzero: no CMD18 in this request (a stream failed)
+SDFPAR:	.WORD	0			; the block in FIFO A (0) or FIFO B (-1)
+SDFSL:	.WORD	0			; the register of the FIFO of the block: low half
+SDFSH:	.WORD	0			; ... high half
 SDBTD:	.WORD	0			; the boot record was looked at
 SDBTF:	.WORD	0			; entry 0 of UNTBL came from the boot record
 SDBBUF:	.BLKW	12.			; the first 12 words of sector 1

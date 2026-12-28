@@ -15,7 +15,7 @@
 | Special functions `373` (size), `200` SETTBL, `201` GETTBL, `202` SETHI, `203` RAWRD, `204` LASTST | done, run on the model (373 is what `INITIALIZE` / `DIRECTORY` use) |
 | Errors: hard error and `EOF$`, retries (3 for a read, 1 for a write, per sector), read-only and unmapped units | done, run on the model with injected failures |
 | Card initialisation at the first request (polled, at fork level) | done on the model; **the same sequence as `sdtest.s`, but the handler itself has not been run on the board** |
-| `.DRBOT` (the primary boot of the SD volume) and the boot unit of SD0: from the record in sector 1 | done, run on the model: RT-11FB and RT-11SJ V05.03 boot from the card image with `lib/soc/tst/sdboot.s` (`tools/simh/boot_test.sh`); not run on the board |
+| `.DRBOT` (the primary boot of the SD volume) and the boot unit of SD0: from the record in sector 1 | done, run on the model: RT-11FB and RT-11SJ V05.03 boot from the card image with `lib/soc/tst/sdboot.s` (`tools/simh/boot_test.sh`); run on the board too (f11, 2026-12-27: boots RT-11FB, DIRECTORY, SHOW DEVICES, COPY / DIFFERENCES / DELETE work; docs/rt11_sd.md section 8.4) |
 | `.DRSET` options (CSR, vector), the XM monitor | not done |
 | `SDSCAN.SAV` (`SD_SCAN` of docs/rt11_sd.md: an RT-11 name has no underscore; `SDSCAN.MAC`, loads the table from `RT11SDIO.INI`) | done, run on the model: 18 cases against `tools/rt11sd_map.py` (`tools/simh/scan_cases.py`); not run on the board or on a real card |
 
@@ -31,5 +31,5 @@ Notes:
 - `.FORK` is called from the initiation entry (the copy into the FIFO and the command run at fork level). Measured on the model: 600 one-block reads take 4 clock ticks, so
   the fork queue is not tick-bound. Whether this is legal under SJ was not checked.
 - Vector 200 is also the default of the LP11 (`LP`): do not install `LP` with `SD`.
-- Not proven on the board: the FIFO pointer reset `ERRB!200` (`sdwr.s` writes plain 200) and the run clock divider `SDDV1 = 3` (compare with what `sdrawspeed` finds passing at 22.5 MHz).
+- Not proven on the board: the FIFO pointer reset `ERRB!200` (`sdwr.s` writes plain 200) and the run clock divider `SDDV1 = 2` (the fastest; the read tapes pass at 22.5 MHz with it, the write tape `sdwr` was run at the old divider only: a write at divider 2 has not run on the board). `SDSWP = 1` (default) reads and writes the FIFO through register 10 of `wb_sdio` (`BSWAP = 1`, no `SWAB`): it needs the bitstream of 2026-12-28 or later; assemble with `SDSWP = 0` for an older one.
 - `tools/simh/sd_test.sh` ends with `verify: FAILED` for the injected failures that are expected to lose data: `-n 2 -s 5` 12 blocks, `-n 3 -s 40` 9 blocks, `-n 4` and above none (only reads fail).

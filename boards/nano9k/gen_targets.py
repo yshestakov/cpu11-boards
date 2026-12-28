@@ -129,6 +129,9 @@ PSRAM_SOC = [
     ('vm3_psram_sd_rom_22_5', 'vm3', 'image_none', 15, 0, 'the boot ROM and the paper tape reader, the program is an .lda tape (the SD card tests)', 22.5),
     ('lsi_psram_sd_rom_22_5', 'lsi', 'image_none', 15, 0, 'the boot ROM and the paper tape reader, the program is an .lda tape (the SD card tests)', 22.5),
     ('am4_psram_sd_rom_22_5', 'am4', 'image_none', 15, 0, 'the boot ROM and the paper tape reader, the program is an .lda tape (the SD card tests)', 22.5),
+    ('vm2_psram_sd_rom_cp_22_5', 'vm2', 'image_none', 15, 0, 'FIT PROBE of the copy engine (wb_sdio COPY = 1, arbiter), with the boot ROM and the paper tape reader', 22.5),
+    ('vm3_psram_sd_rom_cp_22_5', 'vm3', 'image_none', 15, 0, 'FIT PROBE of the copy engine (wb_sdio COPY = 1, arbiter), with the boot ROM and the paper tape reader', 22.5),
+    ('f11_psram_sd_rom_cp_22_5', 'f11', 'image_none', 15, 0, 'FIT PROBE of the copy engine (wb_sdio COPY = 1, arbiter), with the boot ROM and the paper tape reader', 22.5),
     ('f11_psram_sd_rom_22_5', 'f11', 'image_none', 15, 0, 'the boot ROM and the paper tape reader, the program is an .lda tape (the SD card tests)', 22.5),
     ('t11_psram_sd_rom_22_5', 't11', 'image_none', 15, 0, 'the boot ROM and the paper tape reader, the program is an .lda tape (the SD card tests)', 22.5),
     ('lsi_psram_sd_rom_49_5', 'lsi', 'image_none', 15, 0, 'the boot ROM and the paper tape reader, the program is an .lda tape (the SD card tests)', 49.5),]
@@ -209,6 +212,8 @@ def generate():
         sd = '_psram_sd_' in tname
         if sd:
             extra = dict(extra, SDIO=1)
+        if '_sd_rom_cp_' in tname:   # FIT PROBE of the copy engine (docs/dma-plan.md, option B): wb_sdio COPY = 1 and the arbiter DMA = 1; area and timing only
+            extra = dict(extra, SDCOPY=1)
         lines += ["`define NANO9K_%s %s" % (k, v) for k, v in extra.items()]
         files['syn/nano9k_%s.v' % tname] = '\n'.join(lines) + '\n'
         regions['psram_soc'][0] += "  defs_%s:\n    files:\n      - syn/nano9k_%s.v: {file_type: verilogSource}\n\n" % (tname, tname)

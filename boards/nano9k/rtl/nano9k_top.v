@@ -242,6 +242,9 @@ wb_soc #(
    .XSLV_MASK(`NANO9K_SDIO_MASK),
    .XIRQ(1),                                // the interrupt of wb_sdio: vector 0200 (X_VEC default), BR5 (vm1, vm2, lsi, am4: one request line, the adapters take irq_i[7] | irq_i[5])
    .X_PRIO(`NANO9K_SDIO_PRIO),
+`ifdef NANO9K_SDCOPY
+   .DMA(1),                                 // FIT PROBE of the copy engine (docs/dma-plan.md, option B): the second master and the arbiter
+`endif
 `endif
    .LINK_BAUD(`NANO9K_LINK_BAUD)
 ) soc
@@ -319,6 +322,10 @@ wb_soc #(
    ,
    .x_adr_o(x_adr), .x_dat_o(x_dat_w), .x_dat_i(x_dat_r), .x_cyc_o(x_cyc), .x_stb_o(x_stb),
    .x_we_o(x_we), .x_sel_o(x_sel), .x_ack_i(x_ack), .x_irq_i(x_irq), .x_init_o(x_init)
+`ifdef NANO9K_SDCOPY
+   ,
+   .dma_adr_i(cp_adr), .dma_dat_i(cp_dat), .dma_cyc_i(cp_cyc), .dma_stb_i(cp_stb), .dma_we_i(cp_we), .dma_sel_i(cp_sel), .dma_ack_o(cp_ack)
+`endif
 `endif
 );
 
@@ -335,12 +342,29 @@ wire  [1:0] x_sel;
 wire        x_irq;   // one clock pulse (CSR bit INT and IE of wb_sdio: command done, block done, error, card not busy), latched by wb_soc (XIRQ)
 wire        x_init;  // INIT of the CPU (RESET): clears IE and INT of the CSR
 
-wb_sdio #(.ADDR_W(22), .LGFIFO(10), .BSWAP(1), .CSR(1)) sdcard
+`ifdef NANO9K_SDCOPY
+wire [21:0] cp_adr;
+wire [15:0] cp_dat;
+wire        cp_cyc, cp_stb, cp_we, cp_ack;
+wire  [1:0] cp_sel;
+`endif
+wb_sdio #(.ADDR_W(22), .LGFIFO(10), .BSWAP(1), .CSR(1),
+`ifdef NANO9K_SDCOPY
+   .COPY(1)
+`else
+   .COPY(0)
+`endif
+) sdcard
 (
    .wb_clk_i(sys_clk_p), .wb_rst_i(sys_rst),
    .wb_adr_i(x_adr), .wb_dat_i(x_dat_w), .wb_dat_o(x_dat_r),
    .wb_cyc_i(x_cyc), .wb_stb_i(x_stb), .wb_we_i(x_we), .wb_sel_i(x_sel), .wb_ack_o(x_ack),
-   .sd_clk_o(sd_clk), .sd_cmd_io(sd_cmd), .sd_dat_io(sd_dat0), .irq_o(x_irq), .init_i(x_init)
+   .sd_clk_o(sd_clk), .sd_cmd_io(sd_cmd), .sd_dat_io(sd_dat0), .irq_o(x_irq), .init_i(x_init),
+`ifdef NANO9K_SDCOPY
+   .cp_adr_o(cp_adr), .cp_dat_o(cp_dat), .cp_cyc_o(cp_cyc), .cp_stb_o(cp_stb), .cp_we_o(cp_we), .cp_sel_o(cp_sel), .cp_ack_i(cp_ack)
+`else
+   .cp_adr_o(), .cp_dat_o(), .cp_cyc_o(), .cp_stb_o(), .cp_we_o(), .cp_sel_o(), .cp_ack_i(1'b0)
+`endif
 );
 `endif
 

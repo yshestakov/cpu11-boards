@@ -66,6 +66,7 @@ module wb_soc #(
    parameter PANEL_XLEDS  = 0,           // PANEL: extra LEDs of the board after the 8 of the SoC, 0..4 (panel_xleds_i)
    parameter DEBUG        = 0,
    parameter [11:0] DBG_VEC = 12'o310,    // DEBUG = 1: vector of the debug interrupt (priority 7)           // 1 - debug module wb_dbg between the CPU and the interconnect (ports dbg_*; docs/wb-dbg.md)
+   parameter DMA          = 0,           // 1 - FIT PROBE (docs/dma-plan.md, option B): a second bus master (ports dma_*) behind a fixed priority arbiter in front of the interconnect; needs DEBUG = 0. Not a verified design
    parameter MEM_GNT      = 0,           // 1 (with MEM_EXT = 1) - the bus timer of the CPU is stopped (grant low) while an access to the external RAM is outstanding
    parameter MEM_EXT      = 0,           // 1 - the RAM is outside (mem_* port, e.g. wb_ddr3), wb_mem is not instantiated
    parameter PANEL_DEBUG  = 0,           // PANEL: 1 - 7 more LEDs after the others show the state of the console UART (needs PANEL_SOC_LEDS + PANEL_XLEDS + 7 <= 15)
@@ -166,6 +167,15 @@ module wb_soc #(
    input          x_irq_i,
    output         x_init_o,           // INIT of the CPU (RESET instruction, reset): resets the peripheral (wb_sdio CSR = 1 clears IE and INT)
 
+   // DMA = 1: the second master (the copy engine of wb_sdio, writes); ignored with DMA = 0
+   input   [21:0] dma_adr_i,
+   input   [15:0] dma_dat_i,
+   input          dma_cyc_i,
+   input          dma_stb_i,
+   input          dma_we_i,
+   input    [1:0] dma_sel_i,
+   output         dma_ack_o,
+
    // MEM_EXT = 1: the Wishbone master port of the RAM window (MEM_AW), in the clock of the SoC; zero and unused otherwise
    output  [21:0] mem_adr_o,
    output  [15:0] mem_dat_o,
@@ -191,6 +201,7 @@ wire  [ADDR_W-1:0] wb_adr;
 wire  [15:0]      wb_out, wb_mux;
 wire              wb_cyc, wb_we, wb_stb, wb_ack;
 wire  [1:0]       wb_sel;
+reg               dma_own;                  // DMA = 1: the second master owns the bus (see the arbiter below)
 
 // the master port of the CPU adapter (the same as wb_* without the debug module)
 wire  [ADDR_W-1:0] c_adr;
@@ -250,7 +261,7 @@ wb_rst #(
 // The bus timers of the CPUs (vm1, vm2, vm3, lsi, f11, am4: 51 to 64 clocks) count only while the request is granted (wbm_stb_o & wbm_gnt_i). With an external RAM of
 // a variable latency (SDRAM behind a cache: an access can take 100 clocks) the grant is withdrawn while the RAM has not answered, so the timer stands still and the
 // CPU waits as long as the RAM needs. The other accesses (the I/O page, the registers) keep their bus timeout. The t11 has no bus timer.
-wire cpu_gnt = (MEM_EXT && MEM_GNT) ? ~(mem_cyc_o & mem_stb_o & ~mem_ack_i) : 1'b1;
+wire cpu_gnt = ((MEM_EXT && MEM_GNT) ? ~(mem_cyc_o & mem_stb_o & ~mem_ack_i) : 1'b1) & ~(dma_own & c_cyc & c_stb);   // and while the DMA owns the bus
 
 // The start options: with the boot ROM and ext_bootrom the CPU is configured to start from 0173000, the adapter knows how
 wire [15:0] rom_start;
@@ -307,14 +318,35 @@ wire  [1:0] boot_w  = (BOOT_ROM && ext_bootrom) ? rom_boot  : ext_boot;
 generate
 if (DEBUG == 0)
 begin : g_nodbg
-   assign wb_adr = c_adr;
-   assign wb_out = c_out;
-   assign wb_cyc = c_cyc;
-   assign wb_we  = c_we;
-   assign wb_sel = c_sel;
-   assign wb_stb = c_stb;
+   if (DMA != 0)
+   begin : g_arb
+      // fixed priority for the CPU: the DMA takes the bus when the CPU has no request, and keeps it until its access is acknowledged
+      always @(posedge wb_clk or posedge vm_dclo)
+         if (vm_dclo)             dma_own <= 1'b0;
+         else if (dma_own)        dma_own <= ~wb_ack;
+         else                     dma_own <= dma_cyc_i & dma_stb_i & ~(c_cyc & c_stb);
+      assign wb_adr = dma_own ? dma_adr_i : c_adr;
+      assign wb_out = dma_own ? dma_dat_i : c_out;
+      assign wb_cyc = dma_own ? dma_cyc_i : c_cyc;
+      assign wb_we  = dma_own ? dma_we_i  : c_we;
+      assign wb_sel = dma_own ? dma_sel_i : c_sel;
+      assign wb_stb = dma_own ? dma_stb_i : c_stb;
+      assign c_ack  = wb_ack & ~dma_own;
+      assign dma_ack_o = wb_ack & dma_own;
+   end
+   else
+   begin : g_noarb
+      always @(*) dma_own = 1'b0;
+      assign wb_adr = c_adr;
+      assign wb_out = c_out;
+      assign wb_cyc = c_cyc;
+      assign wb_we  = c_we;
+      assign wb_sel = c_sel;
+      assign wb_stb = c_stb;
+      assign c_ack  = wb_ack;
+      assign dma_ack_o = 1'b0;
+   end
    assign c_mux  = wb_mux;
-   assign c_ack  = wb_ack;
    assign d_rx_ready = 1'b0;
    assign d_tx_data  = 8'h00;
    assign d_tx_valid = 1'b0;
@@ -322,6 +354,8 @@ begin : g_nodbg
 end
 else
 begin : g_dbg
+   always @(*) dma_own = 1'b0;   // DMA needs DEBUG = 0
+   assign dma_ack_o = 1'b0;
    wb_dbg #(.DBG_VEC(DBG_VEC), .TX_GAP(MUX ? (SYSCLK / LINK_BAUD) * 10 + 10 : 0)) dbg    // paced at the speed of the link: a channel FIFO has 64 bytes
    (
       .clk(wb_clk), .rst(sys_rst),

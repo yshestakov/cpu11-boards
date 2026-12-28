@@ -98,6 +98,8 @@ flowchart LR
 
 ### B. A small copy engine of our own (`wb_sdcopy`): FIFO to memory, no controller DMA
 
+**Status (2026-12-28): written and simulated, see [wb-sdcopy.md](wb-sdcopy.md)** (register map, area of the builds: +295 .. +423 LUT, more than the 100 .. 200 estimated below; f11 and vm3 at 98 % CLS; not run on a board).
+
 ```mermaid
 flowchart LR
   CT["sdio_top (OPT_DMA = 0)<br/>FIFOA / FIFOB"] -->|"32 bit read port, same as the bridge"| CP["wb_sdcopy<br/>address, count, 128 double words"]

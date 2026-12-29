@@ -21,7 +21,7 @@ tri1  [3:0] sd_dat;
 
 wb_sdio #(.ADDR_W(22), .LGFIFO(10), .NUMIO(4), .BSWAP(1), .CSR(1), .CLK_HZ(CLK_HZ), .SD_MAX_HZ(25000000)) dut
 (
-   .wb_clk_i(clk), .wb_rst_i(rst), .wb_adr_i(adr), .wb_dat_i(dat_i), .wb_dat_o(dat_o),
+   .wb_clk_i(clk), .wb_rst_i(rst), .sdclk_i(clk), .wb_adr_i(adr), .wb_dat_i(dat_i), .wb_dat_o(dat_o),
    .wb_cyc_i(cyc), .wb_stb_i(stb), .wb_we_i(we), .wb_sel_i(2'b11), .wb_ack_o(ack),
    .sd_clk_o(sdck), .sd_cmd_io(sd_cmd), .sd_dat_io(sd_dat), .irq_o(), .init_i(1'b0),
    .cp_adr_o(), .cp_dat_o(), .cp_cyc_o(), .cp_stb_o(), .cp_we_o(), .cp_sel_o(), .cp_ack_i(1'b0), .cp_gnt_i(1'b0),

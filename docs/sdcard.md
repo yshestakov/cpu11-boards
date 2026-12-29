@@ -30,7 +30,7 @@ Settings for the DE0:
 - `NUMIO = 1`, `OPT_EMMC = 0`, `OPT_SERDES = 0`, `OPT_DDR = 0`, `OPT_DMA = 0`, `OPT_1P8V = 0`, `OPT_CARD_DETECT = 0` (tie `i_card_detect` high).
   `OPT_DDR = 1` wants DDR IO cells and is not needed: with both options 0 the SD clock is the system clock / 2 at most (divider 0 .. 2; section "The SD clock, read from `sdckgen.v`").
 - Clock the controller from the 50 MHz clock of the SoC: SD clock 25 MHz at most (the divider 2; the **earlier text said 12.5 MHz, which was wrong**, see the section "The SD clock, read from `sdckgen.v`"), no clock crossing. A 100 MHz SoC clock would give 50 MHz,
-  which is over the limit of a card in the default speed mode: `wb_sdio` limits the divider (`CLK_HZ`, `SD_MAX_HZ`) or (not in this change) runs the controller in its own clock.
+  which is over the limit of a card in the default speed mode: `wb_sdio` limits the divider (`CLK_HZ`, `SD_MAX_HZ`) or runs the controller in its own clock (`ASYNC = 1`).
 - `LGFIFO = 10` or 11 (1 or 2 KB, one or two M9K blocks): enough for a 512-byte block. The data moves by the CPU through the FIFO registers (`FIFOA`, `FIFOB`),
   no DMA master is needed.
 - `i_hsclk` is not used without SERDES; tie it to the clock.
@@ -534,7 +534,7 @@ A read of more than one sector (RT-11 file copies ask for 16 or more blocks at o
 **SIMH** (the model has FIFO B, CMD18, CMD12 and the data-only commands; `SDIO_STATS=1` prints the counters at exit): `sd_test.sh sdt` and `fs`, `boot_test.sh` and `scan_cases.py` pass; `sdt` ran 7 CMD18 (63 blocks after the first) and `fs` 10 CMD18; the model drops a streamed block when the PHY register has no `SHDN` (the data are lost on the real controller). With injected faults (`failn` / `failskip` / `badcrc` hit the blocks of a stream too) the handler recovers by single sectors; the failing runs of `sd_test.sh -n 2 -s 20`, `-n 6 -s 25` and `-n 4 -s 60` (the write retry is 1) give the same SDT output with the single-sector handler and with the stream handler (the status lines are identical). The SDT cases `PR300` / `PR257` read 300 and 257 words (a partial last block) and check the rest of the buffer; a handler that copies a whole block there is caught (324 / 377 words overwritten).
 
 
-## The SD clock, read from `sdckgen.v` (2026-12-29)
+## The SD clock, read from `sdckgen.v`, and the SD clock domain (2026-12-29)
 
 **The formula.** The clock generator of the ZipCPU controller (`deps/sdspi/rtl/sdio/sdckgen.v`, `OPT_DDR = OPT_SERDES = 0`) counts a 2-bit phase with a prescaler: the prescaler reloads `divider - 3` and gives a strobe every `divider - 2` clocks
 (every clock for the divider 3), four strobes make one period of the SD clock. So, with the PHY divider `n` (the low byte of register 4) and the system clock `f`:
@@ -557,5 +557,34 @@ at 100 MHz: `?PIP-F-Output error`, and `?LD-W-Unable to update disk copy of LD h
 **The limit in `wb_sdio`.** Parameters `CLK_HZ` (the frequency of the controller clock; 0 = unknown, no limit) and `SD_MAX_HZ` (25 MHz): a write to the low byte of the PHY register below `DIV_MIN` is raised to it, for the bridge, the copy engine and `wb_sdsrv`.
 `DIV_MIN = 2 + ceil(CLK_HZ / (4 SD_MAX_HZ))` when `CLK_HZ / 2 > SD_MAX_HZ`, else 0: 3 at 100 MHz (25 MHz), 4 at 125 MHz (15.6 MHz), 6 at 400 MHz. The first version of this limit (n = ceil(f / (4 SD_MAX))) was wrong by two and was caught by reading the generator.
 `wb_sdio_cap_tb` (`--target=sim_cap`: 4 clocks, 28 register reads, the period of `sd_clk_o` counted, mutation: the limit off is caught).
+
+**The SD clock domain (`ASYNC = 1`).** With the parameter `ASYNC` the controller (`sdio_top`, the SD pins, the FIFO RAM) runs in `sdclk_i`, a clock unrelated to the bus clock; `wb_sdio_cdc` (`lib/wb_sdio/rtl/wb_sdio_cdc.v`) crosses at the port of `sdio_top`,
+after the multiplexer of the three users (the CPU bridge, the copy engine, the second master `wb_sdsrv`), so none of them changes:
+- one access at a time: the system side takes a request (address, data, select, `we`) into registers and flips a request toggle, the controller side sees the toggle through two flip-flops, makes its own `cyc` / `stb`, holds the read data in a register and flips an acknowledge toggle;
+  the system side stalls (`a_stall`) from the accepted cycle to the acknowledge, which is what a pipelined master expects (`m_*` of `wb_sdsrv`, the engine); the cost is a few clocks of the slower clock each way (the testbench allows 80 bus clocks for a CPU access that waits for an engine access instead of 16);
+- the pulse `o_int` crosses as a toggle with one more stage than the level `o_err`, so a read of the CSR that follows the interrupt sees ERR;
+- the reset of the controller clock is `wb_rst_i`, asserted at once and released synchronously; `wb_rst_i` has to last at least 4 clocks of the slower clock;
+- `ASYNC = 0` is the old design (the testbenches give the same figures: 11117, 189064 and 4677 accesses and frames).
+
+`CLK_HZ` is then the frequency of `sdclk_i` (the limit is about the SD clock): with 50 MHz the divider 2 gives 25 MHz whatever the CPU clock is. **Tested in simulation** with the clock of the controller slower (26 ns period) and faster (14 ns) than the 50 MHz bus clock and not a multiple of it:
+`wb_sdio_tb` (12143 and 9343 accesses, 0 errors), `wb_sdcopy_tb` (208871 and 141583, 0 errors) and `wb_sdsrv_tb` (4642 and 2996 frames, 0 errors): `--target=sim_async_s|f`, `sim_copy_async_s|f` of `wb_sdio` and `sim_async_s|f` of `wb_sdsrv`.
+Two limits of the first runs were testbench artefacts and are now relaxed: the card model clears its power-up busy flag after a fixed *time* (240 us), so a faster controller needs more ACMD41 tries (400 now); and the 16 clock bound for a CPU access during a copy.
+**On the QA7** the clock of the controller is the second output of the MMCM `uipll` (`qa7_ui_pll`, `SD_DIV = 16`: 50 MHz, any SoC clock), macro `QA7_SDASYNC`, constraints `syn/qa7_sd_async.xdc` (`set_max_delay -datapath_only` 8 ns both ways: the two clocks come from one MMCM, so without it
+Vivado would time the crossing against the 800 MHz VCO edges).
+
+**What the SD clock domain is worth (the limit at 25 MHz against `ASYNC = 1` with a 50 MHz controller clock, divider 2 = 25 MHz, for each SoC clock):**
+
+| SoC clock | SD clock with the divider limit | with `ASYNC = 1` (50 MHz clock) |
+|-----------|---------------------------------|---------------------------------|
+| 50 MHz | 25 MHz (divider 2, no limit needed) | 25 MHz |
+| 100 MHz | 25 MHz (divider 3) | 25 MHz |
+| 85 MHz | 21.3 MHz (divider 3: f / 4) | 25 MHz |
+| 90 MHz | 22.5 MHz (divider 3) | 25 MHz |
+| 115 MHz | 14.4 MHz (divider 4: f / 8) | 25 MHz |
+| 125 MHz | 15.6 MHz (divider 4) | 25 MHz |
+
+So at the two clocks that the DDR3 targets use today (50 and 100 MHz) the domain gains nothing over the limit; it pays at the clocks that are the goal of the work on the DDR3 clock (the best clock of each CPU, [board-qa7.md](board-qa7.md)): the SD clock stays at 25 MHz whatever the CPU clock is,
+and a CPU clock change does not move the card timing. The price is a few clocks of latency for each access of the controller.
+The simulations are the evidence for the crossing (the controller clock slower, faster and at half the bus clock, not a multiple of it). **On the board the two clocks come from one MMCM (1:1, in phase) in the first test** (`vm3_ddr3_sd_rom_cp_as`, 6 of 6): it shows that the protocol works on the hardware, not that the crossing is robust against any phase.
 
 **The clock of the card identification.** The specification asks for 400 kHz at most until the card is initialised; `SD.SYS` starts with `DIV0 = 27` (octal, 23), which is f / 84: 595 kHz at 50 MHz and 1.19 MHz at 100 MHz, the test tapes use 0374 (f / 1000: 50 kHz at 50 MHz). The cards in use accept it. Not changed (the comment in `rt11/SD.MAC`, line 67, still shows the old formula).

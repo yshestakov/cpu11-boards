@@ -15,6 +15,14 @@ localparam R_CMD = 0, R_ARG = 1, R_FIFOA = 2, R_FIFOB = 3, R_PHY = 4;
 
 reg         clk = 0, rst = 1;
 always #10 clk = ~clk;                        // 50 MHz
+`ifdef TB_ASYNC                                   // the SD controller in its own, unrelated clock (wb_sdio ASYNC = 1): `SDHALF ns half period
+localparam ASY = 1;
+reg sdclk = 0;
+initial #3 forever #(`SDHALF) sdclk = ~sdclk;
+`else
+localparam ASY = 0;
+wire sdclk = clk;
+`endif
 
 // the stream of the channel
 reg  [7:0]  rx_data = 0;
@@ -36,9 +44,9 @@ wire        sd_clk;
 tri1        sd_cmd;
 tri1  [3:0] sd_dat;
 
-wb_sdio #(.ADDR_W(22), .LGFIFO(10), .NUMIO(4)) sdio
+wb_sdio #(.ADDR_W(22), .LGFIFO(10), .NUMIO(4), .ASYNC(ASY)) sdio
 (
-   .wb_clk_i(clk), .wb_rst_i(rst), .wb_adr_i(adr), .wb_dat_i(16'h0), .wb_dat_o(dat_o),
+   .wb_clk_i(clk), .wb_rst_i(rst), .sdclk_i(sdclk), .wb_adr_i(adr), .wb_dat_i(16'h0), .wb_dat_o(dat_o),
    .wb_cyc_i(cyc), .wb_stb_i(stb), .wb_we_i(we), .wb_sel_i(2'b11), .wb_ack_o(ack),
    .sd_clk_o(sd_clk), .sd_cmd_io(sd_cmd), .sd_dat_io(sd_dat), .irq_o(), .init_i(1'b0),
    .m_cyc_i(m_cyc), .m_stb_i(m_stb), .m_we_i(m_we), .m_adr_i(m_adr), .m_dat_i(m_dato), .m_sel_i(m_sel),
@@ -225,7 +233,7 @@ initial begin
    command((CMD | R1 | SDIO_ERR) + 8, 32'h1AA, st, rsp);                                 // CMD8
    if (st & SDIO_ERR || rsp[11:0] !== 12'h1AA) begin $display("FAIL: CMD8 %h %h", st, rsp); errors = errors + 1; end
    rsp = 0;
-   for (tries = 0; tries < 20 && !rsp[31]; tries = tries + 1) begin
+   for (tries = 0; tries < 400 && !rsp[31]; tries = tries + 1) begin
       command((CMD | R1 | SDIO_ERR) + 55, 0, st, rsp);
       command((CMD | R1 | SDIO_ERR) + 41, 32'h00FF_8000, st, rsp);
    end

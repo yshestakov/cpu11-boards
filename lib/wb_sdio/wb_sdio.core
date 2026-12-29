@@ -6,6 +6,7 @@ filesets:
   rtl:
     files:
       - rtl/wb_sdio.v
+      - rtl/wb_sdio_cdc.v
     file_type: verilogSource
     depend: [yshestakov:ip:sdio]
 
@@ -71,5 +72,60 @@ targets:
     tools:
       icarus:
         iverilog_options: [-g2012]
+
+  sim_async_s:
+    <<: *default
+    description: "sim with wb_sdio ASYNC = 1, the SD controller in an unrelated clock of 13 ns half period (slower than the 50 MHz bus clock)"
+    filesets: [rtl, tb]
+    flags: {sdio_models: true}
+    toplevel: wb_sdio_tb
+    default_tool: icarus
+    tools:
+      icarus:
+        iverilog_options: [-g2012, -DTB_ASYNC, "-DSDHALF=13"]
+
+  sim_async_f:
+    <<: *default
+    description: "sim with wb_sdio ASYNC = 1, the SD controller in an unrelated clock of 7 ns half period (faster than the 50 MHz bus clock)"
+    filesets: [rtl, tb]
+    flags: {sdio_models: true}
+    toplevel: wb_sdio_tb
+    default_tool: icarus
+    tools:
+      icarus:
+        iverilog_options: [-g2012, -DTB_ASYNC, "-DSDHALF=7"]
+
+  sim_copy_async_s:
+    <<: *default
+    description: "sim_copy with wb_sdio ASYNC = 1, the SD controller in an unrelated clock of 13 ns half period (slower than the 50 MHz bus clock)"
+    filesets: [rtl, tb_copy]
+    flags: {sdio_models: true}
+    toplevel: wb_sdcopy_tb
+    default_tool: icarus
+    tools:
+      icarus:
+        iverilog_options: [-g2012, -DTB_ASYNC, "-DSDHALF=13"]
+
+  sim_copy_async_f:
+    <<: *default
+    description: "sim_copy with wb_sdio ASYNC = 1, the SD controller in an unrelated clock of 7 ns half period (faster than the 50 MHz bus clock)"
+    filesets: [rtl, tb_copy]
+    flags: {sdio_models: true}
+    toplevel: wb_sdcopy_tb
+    default_tool: icarus
+    tools:
+      icarus:
+        iverilog_options: [-g2012, -DTB_ASYNC, "-DSDHALF=7"]
+
+  sim_copy_async_h:
+    <<: *default
+    description: "sim_copy with wb_sdio ASYNC = 1 and the SD clock at half the bus clock (20 ns half period against the 20 ns period of the bus: the 100 MHz targets of the QA7 have 100 MHz and 50 MHz)"
+    filesets: [rtl, tb_copy]
+    flags: {sdio_models: true}
+    toplevel: wb_sdcopy_tb
+    default_tool: icarus
+    tools:
+      icarus:
+        iverilog_options: [-g2012, -DTB_ASYNC, "-DSDHALF=20"]
 
 # vim: set ts=2 sw=2 et:

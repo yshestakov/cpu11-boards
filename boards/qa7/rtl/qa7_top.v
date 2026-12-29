@@ -241,7 +241,12 @@ wb_ddr3_mig #(.ADDR_W(22), .CACHE_AW(`QA7_DDR3_CACHE_AW), .PRELOAD_LINES(`QA7_DD
    .cnt_hit(cnt_hit), .cnt_miss(cnt_miss), .cnt_evict(cnt_evict), .lat_max(lat_max), .cnt_slow(cnt_slow)
 );
 
-qa7_ui_pll #(.DIV(`QA7_DDR3_DIV)) uipll (.clk_in(ui_clk), .c0(sys_clk_p), .c1(sys_clk_n), .locked(sys_plock));   // the clock of the SoC
+`ifdef QA7_SDASYNC
+wire        sd_ctl_clk;                                          // the clock of the SD controller: 50 MHz from the same MMCM, whatever the clock of the SoC (wb_sdio ASYNC = 1)
+qa7_ui_pll #(.DIV(`QA7_DDR3_DIV), .SD_DIV(16)) uipll (.clk_in(ui_clk), .c0(sys_clk_p), .c1(sys_clk_n), .c2(sd_ctl_clk), .locked(sys_plock));   // the clock of the SoC
+`else
+qa7_ui_pll #(.DIV(`QA7_DDR3_DIV)) uipll (.clk_in(ui_clk), .c0(sys_clk_p), .c1(sys_clk_n), .c2(), .locked(sys_plock));   // the clock of the SoC
+`endif
 
 reg [1:0] calib_s;                                               // the level crosses into the clock of the SoC
 always @(posedge sys_clk_p) calib_s <= {calib_s[0], ddr3_calib};
@@ -419,12 +424,21 @@ wb_sdsrv #(.CLK_HZ(SYSCLK)) sdsrv
 `else
 assign sv_cyc = 1'b0, sv_stb = 1'b0, sv_we = 1'b0, sv_adr = 4'h0, sv_dato = 32'h0, sv_sel = 4'h0;
 `endif
+`ifdef QA7_SDASYNC
+`define QA7_SDCLK sd_ctl_clk
+`else
+`define QA7_SDCLK sys_clk_p
+`endif
 `ifdef QA7_SDCOPY
 // The SD.SYS configuration (as nano9k_top.v): 1-bit SD mode, BSWAP (FIFOAS / FIFOBS with the byte order of the PDP-11), the CSR with IE / INT / ERR at 17777474,
 // the interrupt and the copy engine (COPY = 1, docs/wb-sdcopy.md).
+`ifdef QA7_SDASYNC
+wb_sdio #(.ADDR_W(22), .LGFIFO(10), .BSWAP(1), .CSR(1), .COPY(1), .ASYNC(1), .CLK_HZ(50000000), .SD_MAX_HZ(25000000)) sdcard   // the controller in its own 50 MHz clock
+`else
 wb_sdio #(.ADDR_W(22), .LGFIFO(10), .BSWAP(1), .CSR(1), .COPY(1), .CLK_HZ(SYSCLK), .SD_MAX_HZ(25000000)) sdcard
+`endif
 (
-   .wb_clk_i(sys_clk_p), .wb_rst_i(sys_rst),
+   .wb_clk_i(sys_clk_p), .wb_rst_i(sys_rst), .sdclk_i(`QA7_SDCLK),
    .wb_adr_i(x_adr), .wb_dat_i(x_dat_w), .wb_dat_o(x_dat_r),
    .wb_cyc_i(x_cyc), .wb_stb_i(x_stb), .wb_we_i(x_we), .wb_sel_i(x_sel), .wb_ack_o(x_ack),
    .sd_clk_o(qa7_sd_clk), .sd_cmd_io(qa7_sd_cmd), .sd_dat_io(qa7_sd_dat0), .irq_o(x_irq), .init_i(x_init),
@@ -434,7 +448,7 @@ wb_sdio #(.ADDR_W(22), .LGFIFO(10), .BSWAP(1), .CSR(1), .COPY(1), .CLK_HZ(SYSCLK
 `elsif QA7_SDIO4
 wb_sdio #(.ADDR_W(22), .LGFIFO(10), .NUMIO(4)) sdcard
 (
-   .wb_clk_i(sys_clk_p), .wb_rst_i(sys_rst),
+   .wb_clk_i(sys_clk_p), .wb_rst_i(sys_rst), .sdclk_i(sys_clk_p),
    .wb_adr_i(x_adr), .wb_dat_i(x_dat_w), .wb_dat_o(x_dat_r),
    .wb_cyc_i(x_cyc), .wb_stb_i(x_stb), .wb_we_i(x_we), .wb_sel_i(x_sel), .wb_ack_o(x_ack),
    .sd_clk_o(qa7_sd_clk), .sd_cmd_io(qa7_sd_cmd), .sd_dat_io({qa7_sd_dat3, qa7_sd_dat2, qa7_sd_dat1, qa7_sd_dat0}), .irq_o(), .init_i(1'b0),
@@ -443,7 +457,7 @@ wb_sdio #(.ADDR_W(22), .LGFIFO(10), .NUMIO(4)) sdcard
 `else
 wb_sdio #(.ADDR_W(22), .LGFIFO(10)) sdcard
 (
-   .wb_clk_i(sys_clk_p), .wb_rst_i(sys_rst),
+   .wb_clk_i(sys_clk_p), .wb_rst_i(sys_rst), .sdclk_i(sys_clk_p),
    .wb_adr_i(x_adr), .wb_dat_i(x_dat_w), .wb_dat_o(x_dat_r),
    .wb_cyc_i(x_cyc), .wb_stb_i(x_stb), .wb_we_i(x_we), .wb_sel_i(x_sel), .wb_ack_o(x_ack),
    .sd_clk_o(qa7_sd_clk), .sd_cmd_io(qa7_sd_cmd), .sd_dat_io(qa7_sd_dat0), .irq_o(), .init_i(1'b0),

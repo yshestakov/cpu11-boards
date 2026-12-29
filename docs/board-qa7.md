@@ -460,10 +460,15 @@ Test (every CPU, after a reset): `SHOW CONFIGURATION`, `RUN SY:SDSCAN`, `COPY *.
 | `vm2_`, `vm1_ddr3_sd_rom_cp` with the divider limit (`CLK_HZ`) | 100 MHz | 25 MHz (divider 3) | ok | 0.9 s (vm2), 1.0 s (vm1) | ok | +0.142 / +0.009, +0.212 / +0.036 |
 | `f11_ddr3_sd_rom_cp` with the limit | 100 MHz | 25 MHz | ok | **stops in 5 of 6 runs** (after `DATIME.SAV` or `DEMOBG.MAC`) | not reached | +0.285 / +0.033 |
 | `f11_ddr3_sd_rom_cp_50` | 50 MHz | 25 MHz | ok | **crashes into ODT** (`153116`, `@`) at the first `COPY *.* NL:` (2 of 2) | not reached | +0.906 / +0.016 |
+| `vm3_ddr3_sd_rom_cp_as` (`ASYNC = 1`), first build: **the constraint file did not bind** (`No clocks found for command get_clocks -of_objects ...`: `qa7_sd_async.xdc` was read before `qa7.xdc` created the clock), the crossing was timed as synchronous | 50 MHz | 25 MHz, own clock | ok | 1.2 s, 6 of 6 resets | ok | +0.906 / +0.016 |
+| the same, second build: `sd_async` is the last fileset, no warning, the paths between `c0_i` and `c2_i` are datapath-only (slack 4.5 and 1.9 ns against 8 ns, no hold check) | 50 MHz | 25 MHz, own clock | ok | 1.2 s, 6 of 6 resets | ok (4 copies, no differences) | +0.282 / +0.020 |
+| `vm2_ddr3_sd_rom_cp_as` (`ASYNC = 1`) | 100 MHz | 25 MHz, own clock | not run | not run | not run | **-0.203** / +0.008 (7 failing endpoints, in the vm2 core: `ea_trdy1` -> `wb_we`, the known thin half-cycle path at 100 MHz) |
 
 Findings:
 - **The SD clock of the 100 MHz targets was 50 MHz**, not 12.5 MHz (see [sdcard.md](sdcard.md), "The SD clock, read from `sdckgen.v`"): reads work, **writes fail**. A card in the default speed mode may be clocked at 25 MHz at most (50 MHz needs CMD6). With the divider limited to 25 MHz the writes work on the vm1 and vm2.
   The 50 MHz targets (vm3, lsi, am4) run the card at exactly 25 MHz and write correctly.
+- **`wb_sdio ASYNC = 1`** (the controller in its own 50 MHz clock, [sdcard.md](sdcard.md)) gives the vm3 the same result and speed as the single clock design, 6 of 6 resets.
+  The board test runs the two clocks from one MMCM (1:1, in phase), so it shows that the protocol works on the hardware; the crossing against any phase is shown by the simulations (clocks at 1.3:1, 0.7:1 and 2:1, not multiples).
 - **The f11 stops or crashes in `COPY *.* NL:` with the card at 25 MHz** (at 100 MHz and at 50 MHz CPU clock), and reads 6 of 6 times with the card at 50 MHz (the first build, which cannot write). The vm2 and vm3 repeat 6 of 6 at 25 MHz. The card rate alone is not the cause: the Nano 9K f11 passes the same
   `SD.SYS` `SDCPY` with the card at 11 MHz (22.5 MHz / 2). Candidates: the f11 with the DDR3 (`MEM_GNT`, the 64 clock bus timer, the arbiter) and the f11 with the engine. **Open.**
-- The vm2 at 100 MHz is at the edge of timing with every change of the logic (+0.142 and -0.001 ns in two builds): the path is in the CPU core.
+- The vm2 at 100 MHz is at the edge of timing with every change of the logic (+0.142, -0.001, -0.203 ns in three builds): the path is in the CPU core.

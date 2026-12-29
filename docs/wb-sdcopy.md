@@ -81,8 +81,37 @@ IE (bit 6); the request line and the vector are shared (0200, BR5): `irq_o` is o
 | Target | LUT/ALU before -> with the engine | Logic | CLS (of 4320), free | Fmax before -> with (22.5 MHz needed) |
 |--------|-----------------------------------|-------|---------------------|---------------------------------------|
 | vm2 | 5963 -> 6319 (+356) | 77 % | 3728 (86 %), 592 | 30.9 -> 23.3 MHz (margin 0.8) |
-| f11 | 7308 -> 7731 (+423) | 94 % | 4254 (98 %), 66 | 34.7 -> 34.9 MHz |
-| vm3 | 7542 -> 7837 (+295) | 95 % | 4276 (98 %), 44 | 25.9 -> 25.5 MHz |
+| f11 | 7308 -> 7731 (+423); with `wb_arb` 7686 (+378) | 94 %; 8082 of 8640 (93 %) | 4254 (98 %), 66; with `wb_arb` 4245 | 34.7 -> 34.9 MHz; with `wb_arb` 34.8 |
+| vm1 | with the engine 6005 | | CLS 3676 (85 %) | 34.1 MHz |
+| lsi | with the engine 5860 | | CLS 3670 (84 %) | 34.7 MHz |
+| am4 | with the engine 5105 | | CLS 3461 (80 %) | 30.8 MHz |
+| t11 | with the engine 5790 | | CLS 3634 (84 %) | 29.6 MHz |
+| vm3 | 7542 -> 7837 (+295); with `wb_arb` 7829 (+287) | 95 %; 8225 of 8640 (95 %) | 4276 (98 %), 44; with `wb_arb` 4271 | 25.9 -> 25.5 MHz; with `wb_arb` 24.5 (margin 2.0) |
+
+**All resources of the three large builds** (`<cpu>_psram_sd_rom_cp_22_5`, the RAM is the embedded PSRAM behind `wb_psram` (4 MB die, cache, no image, programs come from `.lda` tapes), the GW1NR-9C of the Tang Nano 9K; `project.rpt.txt` section 3, the builds with the `wb_arb` module, 2026-12-29):
+
+| Resource | f11 | vm3 | vm2 |
+|---|---|---|---|
+| Logic (of 8640) | 8082 (93 %) | 8225 (95 %) | 6672 (77 %) |
+| LUT + ALU | 7686 (7044 LUT, 642 ALU) | 7829 (7176 LUT, 653 ALU) | 6276 (5641 LUT, 635 ALU) |
+| SSRAM (RAM16) | 66 | 66 | 66 |
+| Registers (of 6771) | 3829 (56 %) | 4086 (60 %) | 3231 (47 %) |
+| CLS (of 4320) | 4245 (98 %) | 4271 (98 %) | 3726 (86 %) |
+| BSRAM (of 26) | 61 % (12 SDPB, 1 pROM, 3 pROMX9) | 46 % (11 SDPB, 1 pROM) | 46 % (11 SDPB, 1 pROM) |
+| IOLOGIC | 20 % (8 IDDR, 12 ODDR) | 20 % | 20 % |
+| I/O ports | 15 (14 buffered) | 15 | 15 |
+| PLL | 1 of 2 | 1 of 2 | 1 of 2 |
+| DSP, DCS, DQCE, OSC, User Flash | 0 | 0 | 0 |
+| Fmax (22.5 MHz needed) | 34.8 MHz | 24.5 MHz | 29.5 MHz |
+
+The f11 and vm3 are at the limit of the fabric: CLS is 98 % (75 and 49 slices free). The f11 uses more BSRAM (about 16 blocks) than the others (12); the three `pROMX9` blocks that the vm2 and vm3
+do not have are probably its microcode ROM (not checked). The engine's cost was compared for logic and CLS only (above), not for BSRAM. The engine writes to the PSRAM through the same cache path as the CPU,
+so part of the CPU time that `sdcpuload` does not give back (about 30 % at 16-sector streams) is probably the cache misses its writes cause (not measured separately).
+
+The rows vm1, lsi, am4 and t11 are the new `cp` targets (2026-12-29, built at 22.5 MHz, no engine-less build compared; lsi, am4 and t11 are loaded in the paragraph after vm1). **vm1 on the board (SRAM, 2026-12-29):** `sdcopy` A .. F 0000, `PN 001F`, OK; `sdcpuload` `CHK 0000`, 179 clocks per iteration idle, 16-sector streams 302.8 ms with the CPU copy (7.1 % left) and 227.4 ms with the engine (69.7 % left), 4-sector streams 343.0 ms (21.4 %) and 259.1 ms (77.2 %).
+**lsi, am4 and t11 on the board (SRAM, 2026-12-29, one run each; the first `sdcopy` run of the lsi printed nothing after the load and was repeated):** `sdcopy` A .. F 0000, OK on all three (`PN` 0020, 0020, 0013); `sdcpuload` `CHK 0000` on all three. CPU time left with the CPU copy / engine in 16-sector streams (time for 256 KB): lsi 8.5 % / 69.1 % (256.4 / 225.5 ms), am4 8.0 % / 65.4 % (260.5 / 223.7 ms), t11 6.3 % / 65.6 % (378.6 / 235.9 ms, the slowest core: the engine shortens the stream by 38 %); 4-sector streams: lsi 25.1 % / 78.2 %, am4 24.4 % / 77.3 %, t11 18.1 % / 74.4 %. All seven CPUs have now run both tapes with the copy engine.
+
+The rows "with `wb_arb`" are the rebuilds of 2026-12-29 after the arbiter became a module (same logic; the f11 build was loaded on the board (SRAM, 2026-12-29) and the tapes `sdcopy` (A .. F 0000, `PN 001F`, OK) and `sdcpuload` (CHK 0000; 16 sectors: CPU copy 7.6 % left, engine 69.9 %; the clocks equal the earlier runs within 0.01 %) were rerun with the same results; the vm3 build was loaded too (2026-12-29): `sdcopy` A .. F 0000, `PN 002A`, OK; `sdcpuload` `CHK 0000`, 109 clocks per iteration idle, 16-sector streams 244.6 ms with the CPU copy (8.1 % left) and 218.8 ms with the engine (68.4 % left), 4-sector streams 286.0 ms (26.3 %) and 250.5 ms (78.7 %); the vm2 6276 LUT / 29.5 MHz is the build after the split).
 
 The real engine is **larger than the stub** of the fit probe (+164 .. +209 LUT): about 300 .. 420 LUT, because it has the timeout, the I/O page check, the CMD / FIFO access check,
 `CPINT`, `DONE` / `ERR` with write-1-to-clear, and a 32-bit hold register. All three still place and meet 22.5 MHz, but the f11 and vm3 are at 98 % CLS and the vm2 lost 7.6 MHz of Fmax:
@@ -126,7 +155,18 @@ Non-vacuity (as for `BSWAP`): count the writes, the collisions with CPU requests
 caught**: byte order of the word, address increment by 1, `GO` ignoring `BUSY`, the first write dropped, the ack of the previous write not awaited, the count off by one,
 INT lost in the collision of case 9, `ERR` timeout missing.
 
-### 4.2 Arbiter: `lib/soc/tb` (or the existing `wb_soc` `--target=sim_vm2`)
+### 4.2 Arbiter: `lib/wb_common/tb/wb_arb_tb.v`
+
+**Implemented (2026-12-28).** The arbiter of `wb_soc` is the module `lib/wb_common/rtl/wb_arb.v` (a refactor of the code that was inline in `wb_soc`; same logic) and is tested alone:
+`fusesoc run --target=sim_arb yshestakov:wb:wb_common`. Master 0 (the CPU: single accesses and read-modify-write with `cyc` high and `stb` low between the two) and master 1 (the engine: two
+writes in a row with `cyc` and `stb` held) against a slave with a random latency (0, 3, 20 clocks), 5 gaps of the CPU (0 .. 20 clocks). Checked: the bus carries what the owner drives
+(address, data, `we`, `sel`, `cyc`, `stb`), an acknowledge goes only to the owner, master 1 never gets the bus while master 0 has a cycle open (the read-modify-write is not split), the CPU
+waits at most the slave latency + 5 clocks for the grant, neither master starves (at least 100 cycles each in every row). Measured, even with gap 0 (the CPU's `cyc` stays high between its
+cycles most of the time) both masters make progress: the engine's longest wait is 12 clocks (latency 0), 21 (latency 3), 71 (latency 20); the CPU's longest wait for the grant is 3, 6 and 23 clocks.
+7 mutations of `wb_arb` are caught (grant on `stb` only, acknowledge to both masters, grant never released, address / data / `we` / `sel` not multiplexed).
+Not tested: the CPU adapters' own `cyc` / `stb` behaviour (the testbench's master 0 is a model) and the bus timer hold (`cpu_gnt`); the whole `wb_soc` with a CPU and the engine is the board test (4.4).
+
+Plan text from before the implementation, kept for the items not done:
 
 A CPU stub that issues requests with a programmable gap (0 .. 20 clocks) and a DMA stub that writes continuously:
 - a CPU read-modify-write (`cyc` high, `stb` low between the two accesses; the models of vm1 .. t11 differ: check each adapter's `wbm_cyc_o`) is never split by a DMA cycle;
@@ -136,15 +176,44 @@ A CPU stub that issues requests with a programmable gap (0 .. 20 clocks) and a D
 
 ### 4.3 Handler and tapes (SIMH, then board)
 
-1. **SIMH model** (`/home/yu/work/simh`, `pdp11_sdio.c`): registers 12 .. 14 and the copy as an event of the model; `SDIO_STATS` gets counters (copies, double words).
-2. **`SD.SYS` option `SDCPY`**: the block event `SDMEV` issues the next block command and the copy `GO` for the arrived block; the copy-done INT replaces the CPU copy
+1. **SIMH model** (`/home/yu/work/simh`, `pdp11_sdio.c`, branch `feat/pdp11-sdio-copy` of the fork): **written (2026-12-28)**: registers 12 .. 14, CSR bit 4 `CPINT`, the copy as an event of a
+   second unit of the device (one double word per `CPDELAY` events, default 2), the ERR rules of 2.2 (GO / `CPADR` / `CPCNT` while BUSY, CMD write or FIFO read while BUSY, I/O page,
+   address beyond the memory), INIT stops it; registers `CPADR CPREM CPFB CPBUSY CPDONE CPERR CPINT CPDELAY NCP NCPW NCPERR` (`deposit` / `examine`). Differences from the RTL:
+   the model has a read pointer per FIFO (the controller has one shared pointer: the handler order of 2.2 is what makes both work), reads the FIFO word at once (no bridge arbitration),
+   and counts 0 = 256 double words from a 512-byte FIFO (the controller's FIFO is 1 KB). Not modelled: the timeout (a bus that never answers), CMD24 (read only engine).
+   Test: the tape `lib/soc/tst/sdcopy.s` (`sdcopy_nano.lda`, cases A .. F: 128 double words against the CPU read, one double word between guard words, the interrupt, GO while BUSY,
+   I/O page, RESET during a copy): `pdp11 tools/simh/bare.ini lib/soc/tst/sdcopy_nano.lda card.img` prints `A 0000 ... F 0000 PN <polls> OK`; passes at `CPDELAY` 0, 2 and 50;
+   three mutations of the model (halves swapped, GO while BUSY not an error, the event not cancelled by RESET) are caught after case F got its memory check (the first version missed the last).
+   **Board (2026-12-29, f11, `f11_psram_sd_rom_cp_22_5`, 22.5 MHz, SRAM load):** all six cases pass (`A 0000 .. F 0000`, `PN 001F`: the CPU polled 31 times while the engine copied 128 double words; the
+   data equal the CPU's own read of the sector, GO while BUSY gives ERR with the copy going on, the I/O page address gives ERR without a copy, RESET stops the engine, the end of a copy gives one interrupt
+   at vector 0200 with CPINT). The bitstream is the build of the commit with the inline arbiter (before `wb_arb` was split out; same logic). The first two runs of the tape failed in case C because of the
+   tape: the boot ROM starts the program at priority 7 (case C needs `psw0`), and cases A and B left INT set with IE = 1, a stale request that `wb_soc` latches. The other six CPUs were not tried
+   (the `cp` targets of vm1, lsi, am4 and t11 were added later; vm1 ran on the board, see below).
+   **`SD.SYS` with `SDCPY = 1` on the board (2026-12-29, f11, same bitstream):** RT-11FB boots from the card, `COPY *.* NL:` 4.1 s (twice) against 4.6 s with the CPU copy loop of the same
+   bitstream family (`BSWAP` build, divider 2) and 6.5 s with single sectors; `COPY` + `DIFFERENCES/BINARY` of `RT11FB.SYS` (93 blocks, read by streams) no differences. The gain is small (11 %): the card
+   (about 0.57 ms per sector at divider 2) is again the limit, not the copy; the point of the engine is the CPU time that the copy no longer takes, which the tape `sdcpuload` measures (4.3 item 4). `SDIO_STATS` does not print the copy counters yet.
+2. **`SD.SYS` option `SDCPY`** (**written and tested on the SIMH model, 2026-12-29**, see `rt11/README.md`; the text below is the plan it followed, the differences: the interrupt routine counts the INT and CPINT events and queues the fork block once, a copy error rolls the block back and the sectors are read singly, the last block's CMD12 goes out before the copy GO): the block event `SDMEV` issues the next block command and the copy `GO` for the arrived block; the copy-done INT replaces the CPU copy
    loop (`SDMCP`). Partial blocks and the odd buffer addresses stay with the CPU loop (the engine needs a word-aligned memory address, count in double words).
    The SDT cases (`PR0`, `PR300`, `PR257`), `sd_test.sh sdt|fs`, `boot_test.sh`, `scan_cases.py` and the fault injection runs of `mb_faults.sh` must give the same result as without it.
 3. **Tape `sdcopy.s`** (board, read only): the engine copies 16 and 512 sectors, a CPU read of the same sectors is the reference (`CHK 0000`), error cases of 2.2 (`GO` while `BUSY`,
    I/O page address) print their `CPSTA`.
-4. **Tape `sdcpuload.s`**: the figure the owner asks for: **how much CPU time is left during a stream.** A counting loop (iterations per second, the line clock or `wb_timer`) runs
-   during a 512-sector CMD18 stream with the CPU copy and with the engine; result "iterations per sector" and "MB/s". Prediction (to be confirmed or refuted): the CPU copy leaves
-   about 20 % of the time (0.1 of 0.53 ms per sector), the engine about 75 to 80 %, minus the cache misses of the PSRAM shared with the engine.
+4. **Tape `sdcpuload.s`** (`lib/soc/tst/sdcpuload.s`, `sdcpuload_nano.lda`; **run on the f11 board 2026-12-29**, bitstream `f11_psram_sd_rom_cp_22_5`, 22.5 MHz, SRAM; run twice, the results agree): the figure the owner asks for, **how much CPU time is left during a stream.**
+   The CPU waits for each event of the stream (INT of the controller, and CPINT with the engine) in a work loop that counts its iterations (register operations, a store and a load of the PSRAM, one poll of the
+   CSR; 202 clocks per iteration when nothing else runs, measured as the 64 CMD17 waits "IDLE" before and after). 512 sectors (256 KB) are read in streams of 16 and of 4 sectors (CMD18, polled, IE = 0, the order of
+   `SD.SYS`: next command or CMD12, then the copy GO, then wait); the CPU copy takes the blocks out of `FIFOAS` / `FIFOBS`, the engine takes them with `CPCTL`. Left = ITER / ITERidle * WAITidle / CLK:
+
+   | stream | mode | time for 256 KB | rate | CPU time left |
+   |---|---|---|---|---|
+   | 16 sectors | CPU copy | 289.7 ms | 0.90 MB/s | 7.6 % |
+   | 16 sectors | engine | 228.6 ms | 1.15 MB/s | 69.9 % |
+   | 4 sectors | CPU copy | 331.1 ms | 0.79 MB/s | 22.5 % |
+   | 4 sectors | engine | 262 ms | 1.00 MB/s | 79.0 % |
+
+   The engine takes the copy off the CPU: with 16-sector streams the CPU has 9 times the time left (7.6 % to 69.9 %) and the stream takes 21 % less time. The prediction above (CPU copy 20 %, engine 75 to 80 %) was
+   too optimistic for the CPU copy of long streams (the copy plus the command traffic need 92 % of the CPU at this clock) and about right for the engine; what the engine does not give back (30 % at 16
+   sectors) is the command traffic, the polls, and the cache misses of the PSRAM that the engine's writes cause. `CHK 0000`: the 16 sectors of both modes are identical. The SIMH model passes the same tape
+   (`CHK 0000`; its timer is not modelled, the counters mean nothing there). One caveat: the work loop polls the CSR and writes to the PSRAM like a program; a program that only computes from the cache
+   would have more time left in both modes.
 5. **Board regression** as for the CMD18 run (`cpu_session.sh`): boot, `SDSCAN`, `COPY` + `DIFFERENCES`, `COPY *.* NL:` time on f11, vm2 and vm3 (the largest cores first).
 
 ### 4.4 Build checks

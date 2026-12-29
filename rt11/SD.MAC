@@ -34,7 +34,22 @@ SDFIS	= SD$CSR+50		; FIFO A, PDP-11 byte order (wb_sdio BSWAP = 1, register 10)
 SDSWP	= 1			; 1: SDFIS (bitstream with BSWAP = 1), 0: SDFIF and SWAB
 SDFBS	= SD$CSR+54		; FIFO B, PDP-11 byte order (register 11, BSWAP = 1): the second block of a CMD18 stream
 SDPHY	= SD$CSR+20		; clock divider, width, block size
+SDCPY	= 0			; 1: the copy engine of wb_sdio (COPY = 1, docs/wb-sdcopy.md) moves the blocks of a CMD18 stream
+				; to memory (needs SDSWP = 1 and a bitstream with COPY = 1: registers 12 .. 14 do not exist otherwise)
+SDCPAL	= SD$CSR+60		; CPADR, low half: the byte address (even)
+SDCPAH	= SD$CSR+62		; ... high half: bits 21:16
+SDCPCN	= SD$CSR+64		; CPCNT: double words (0 = 256)
+SDCPCT	= SD$CSR+70		; CPCTL: bit 0 GO, bit 1 FIFO B
+SDCPST	= SD$CSR+72		; CPSTA: bit 15 BUSY, 14 DONE, 13 ERR (write 1 to bit 14 / 13 clears)
 SDCSR	= SD$CSR+74		; bit 7 INT (write 1 clears), bit 6 IE, bit 5 ERR (read only): MOV only
+
+	.IF NE SDCPY
+SDCLR	= 320			; CSR write: IE = 1, clear INT and CPINT (bit 4)
+SDOFF	= 220			; CSR write: IE = 0, clear INT and CPINT
+	.IFF
+SDCLR	= 300
+SDOFF	= 200
+	.ENDC
 
 SHDN	= 100000		; the PHY register: the SD clock stops between the blocks (CMD18)
 ERRB	= 100000		; CMD bit 15: a command word that carries it clears the latched error
@@ -175,7 +190,7 @@ SPRAW:	CLR	SDWR
 	BR	SDQGO
 
 ; ---- fork level: start the command for the current sector ----
-SDGO:	MOV	#300,@#SDCSR		; clear INT, IE = 1 (MOV: bit 7 is write-1-to-clear)
+SDGO:	MOV	#SDCLR,@#SDCSR	; clear INT, IE = 1 (MOV: bit 7 is write-1-to-clear)
 	MOV	SDLBL,R1
 	MOV	SDLBH,R2
 	TST	SDCCS
@@ -241,6 +256,7 @@ GETW:	TST	R4			; the next word of the buffer, zero after its end
 
 	.DRAST	SD,5
 ; ---- the interrupt: the command is done ----
+	.IF EQ SDCPY
 	MOV	@#SDCSR,SDCSV		; the CSR once
 	MOV	#300,@#SDCSR		; clear INT (write 1), IE stays
 	TST	SDACT
@@ -250,6 +266,35 @@ GETW:	TST	R4			; the next word of the buffer, zero after its end
 	BNE	2$
 	JMP	SPUR			; INT was not set: not the end of our command
 2$:	.FORK	SDFBLK
+	.IFF
+; with the copy engine two events come, INT (a command is done) and CPINT (the copy is done),
+; in either order and close together: each one is counted (INC is one instruction, the fork
+; routine takes them with DEC), only the bits that were read are cleared (a bit that rises
+; after the read is not lost), and the fork block is queued once (SDFPN) while a fork is pending
+	MOV	@#SDCSR,SDCSV		; the CSR once
+	MOV	SDCSV,SDCLW
+	BIC	#^C220,SDCLW		; INT and CPINT as read
+	BIS	#100,SDCLW		; IE stays
+	MOV	SDCLW,@#SDCSR
+	TST	SDACT
+	BNE	1$
+	JMP	SPUR			; no request: a latched request that was already served
+1$:	BIT	#220,SDCSV
+	BNE	2$
+	JMP	SPUR			; neither INT nor CPINT: not ours
+2$:	BIT	#200,SDCSV
+	BEQ	4$
+	INC	SDNA			; a command is done
+4$:	BIT	#20,SDCSV
+	BEQ	5$
+	INC	SDNC			; the copy is done
+5$:	TST	SDFPN
+	BEQ	6$
+	RTS	PC			; the fork routine has not started: it takes these events too
+6$:	INC	SDFPN
+	.FORK	SDFBLK
+	CLR	SDFPN
+	.ENDC
 ; ---- fork level ----
 	TST	SDACT
 	BNE	3$
@@ -262,7 +307,11 @@ GETW:	TST	R4			; the next word of the buffer, zero after its end
 	.IF NE SDSWP
 	MOV	SDMUL,R0
 	BEQ	SDONE1
+	.IF NE SDCPY
+	JMP	SDMGT			; a CMD18 stream: wait for the events of the step
+	.IFF
 	JMP	SDMEV			; a CMD18 stream: the events of the stream
+	.ENDC
 SDONE1:
 	.ENDC
 	BIT	#ERRB,R4
@@ -330,7 +379,7 @@ SDONE1:
 9$:	JMP	SDGO1
 7$:	CLR	SDREM
 SDDONE:	CLR	SDACT
-	MOV	#200,@#SDCSR		; IE = 0, INT clear
+	MOV	#SDOFF,@#SDCSR	; IE = 0, INT clear
 	JMP	SDEXIT
 SDGO1:	JSR	PC,SDGO			; the next sector
 	RTS	PC
@@ -340,7 +389,7 @@ SDERR:	TST	SDRTY
 	JSR	PC,SDGO			; the same sector again (the data of a write are still in the user buffer)
 	RTS	PC
 1$:	CLR	SDACT
-	MOV	#200,@#SDCSR
+	MOV	#SDOFF,@#SDCSR
 	JMP	SDHERR
 SPUR:	RTS	PC
 
@@ -351,6 +400,12 @@ SPUR:	RTS	PC
 ; fork level, R1:R2 = the card address of the first sector
 SDMGO:	MOV	R1,-(SP)
 	MOV	R2,-(SP)
+	.IF NE SDCPY
+	CLR	SDNA
+	CLR	SDNC
+	MOV	#1,SDCPW		; the first block arrives
+	MOV	#60000,@#SDCPST		; DONE and ERR of an earlier copy cleared
+	.ENDC
 	MOV	#ERRB!200,@#SDCMD	; FIFO pointers to 0
 	CLR	@#SDCMD+2
 	MOV	SDDV1,R0
@@ -377,11 +432,20 @@ SDMSEL:	MOV	#SDFIS,SDFSL		; the registers of the FIFO that holds the block: low 
 SDMEV:	CMP	R0,#2
 	BEQ	SDMS2
 	CMP	R0,#3
-	BEQ	SDMS3
-	BIT	#ERRB,R4
+	BNE	13$
+	JMP	SDMS3
+13$:	BIT	#ERRB,R4
 	BNE	SDMERR
 	BIT	#XFERR,R5
 	BNE	SDMERR
+	.IF NE SDCPY
+	BIT	#20000,@#SDCPST		; the copy of the block before failed: its sector is read again
+	BEQ	8$
+	MOV	#60000,@#SDCPST
+	JSR	PC,SDCPRB
+	BR	SDMERR
+8$:
+	.ENDC
 	CMP	SDREM,#256.
 	BLOS	3$			; this is the last block
 	MOV	#MEMB,R0		; the next block goes into the other FIFO, while this one is copied
@@ -397,7 +461,29 @@ SDMEV:	CMP	R0,#2
 	MOV	#ERRB!CMDB!RT1B!14,@#SDCMD
 	CLR	@#SDCMD+2
 	MOV	SDREM,R4
-4$:	JSR	PC,SDMCP		; R4 words of the block into the user buffer
+4$:
+	.IF NE SDCPY
+	MOV	#1,SDCPW		; the event of the next block (or of CMD12); +1 for the copy by the engine
+	CMP	R4,#256.
+	BNE	9$			; a part of a block: the CPU copies it
+	BIT	#1,SDBUF
+	BNE	9$			; an odd buffer address: the CPU copies it
+	MOV	SDBUF,@#SDCPAL		; the engine: the next command is out and the pointer is at 0;
+				; until CPINT nothing may be written to CMD or read from a FIFO
+	CLR	@#SDCPAH
+	MOV	#128.,@#SDCPCN
+	MOV	#1,R0
+	TST	SDFPAR
+	BEQ	10$
+	MOV	#3,R0			; FIFO B
+10$:	MOV	R0,@#SDCPCT		; GO
+	ADD	#1000,SDBUF		; the buffer after the block
+	INC	SDCPW
+	BR	11$
+9$:
+	.ENDC
+	JSR	PC,SDMCP		; R4 words of the block into the user buffer
+11$:
 	CMP	SDREM,#256.
 	BLOS	5$
 	SUB	#256.,SDREM
@@ -415,8 +501,19 @@ SDMERR:	CLR	@#SDARG			; an error in the stream: stop it, then the sector is read
 	MOV	#ERRB!CMDB!RT1B!14,@#SDCMD
 	CLR	@#SDCMD+2
 	MOV	#3,SDMUL
+	.IF NE SDCPY
+	MOV	#1,SDCPW		; the interrupt of the CMD12
+	.ENDC
 	RTS	PC
 SDMS2:	JSR	PC,SDMBZ
+	.IF NE SDCPY
+	BIT	#20000,@#SDCPST		; the copy of the last block failed: the sectors are read again, one by one
+	BEQ	12$
+	MOV	#60000,@#SDCPST
+	JSR	PC,SDCPRB
+	BR	SDMS3
+12$:
+	.ENDC
 	CLR	SDMUL
 	MOV	SDDV1,R0		; the clock runs between the blocks again
 	JSR	PC,SDPHYS
@@ -427,6 +524,39 @@ SDMS3:	JSR	PC,SDMBZ
 	MOV	SDDV1,R0
 	JSR	PC,SDPHYS
 	JMP	SDERR
+	.IF NE SDCPY
+; the gate of the stream: one step needs SDCPW events (INT of a command, CPINT of a copy); fork level, R4:R5 = the CMD status
+SDMGT:	TST	SDNA
+	BEQ	1$
+	DEC	SDNA
+	DEC	SDCPW
+	BR	SDMGT
+1$:	TST	SDNC
+	BEQ	2$
+	DEC	SDNC
+	DEC	SDCPW
+	BR	SDMGT
+2$:	TST	SDCPW
+	BLE	3$
+	RTS	PC			; the other event is still to come
+3$:	MOV	@#SDCMD,R4		; the status as it is now (the events were counted after the first read)
+	MOV	@#SDCMD+2,R5
+	MOV	R4,SDLSL
+	MOV	R5,SDLSH
+	MOV	SDMUL,R0
+	JMP	SDMEV
+; the copy of a block failed: the buffer, the count and the sector go back by one block
+; (the last block has not advanced the sector)
+SDCPRB:	SUB	#1000,SDBUF
+	ADD	#256.,SDREM
+	CMP	SDMUL,#2
+	BEQ	1$
+	TST	SDLBL
+	BNE	2$
+	DEC	SDLBH
+2$:	DEC	SDLBL
+1$:	RTS	PC
+	.ENDC
 SDMBZ:	MOV	#40,R3			; wait until CMD12 and the card are idle (an early interrupt must not end the request)
 1$:	CLR	R0
 2$:	MOV	@#SDCMD,R4
@@ -498,7 +628,7 @@ SDPHYS:	MOV	R0,R1			; R0 = the divider: push-pull CMD and DAT, 1 bit, blocks of 
 	MOV	R1,@#SDPHY
 	MOV	#4400,@#SDPHY+2
 	RTS	PC
-SDINIT:	MOV	#200,@#SDCSR		; IE = 0 during the polled commands
+SDINIT:	MOV	#SDOFF,@#SDCSR		; IE = 0 during the polled commands
 	MOV	#DIV0,R0
 	JSR	PC,SDPHYS
 	MOV	#ERRB!CMDB,R0		; CMD0
@@ -666,6 +796,13 @@ SDLSH:	.WORD	0
 SDCSV:	.WORD	0			; the CSR at the interrupt
 SDMUL:	.WORD	0			; the CMD18 state, see SDMGO
 SDNOMU:	.WORD	0			; nonzero: no CMD18 in this request (a stream failed)
+	.IF NE SDCPY
+SDFPN:	.WORD	0			; a fork is pending
+SDNA:	.WORD	0			; INT events not yet taken by the fork routine
+SDNC:	.WORD	0			; CPINT events
+SDCPW:	.WORD	0			; events the step waits for
+SDCLW:	.WORD	0			; the CSR write of the interrupt
+	.ENDC
 SDFPAR:	.WORD	0			; the block in FIFO A (0) or FIFO B (-1)
 SDFSL:	.WORD	0			; the register of the FIFO of the block: low half
 SDFSH:	.WORD	0			; ... high half

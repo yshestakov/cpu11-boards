@@ -82,7 +82,13 @@ IE (bit 6); the request line and the vector are shared (0200, BR5): `irq_o` is o
 |--------|-----------------------------------|-------|---------------------|---------------------------------------|
 | vm2 | 5963 -> 6319 (+356) | 77 % | 3728 (86 %), 592 | 30.9 -> 23.3 MHz (margin 0.8) |
 | f11 | 7308 -> 7731 (+423); with `wb_arb` 7686 (+378) | 94 %; 8082 of 8640 (93 %) | 4254 (98 %), 66; with `wb_arb` 4245 | 34.7 -> 34.9 MHz; with `wb_arb` 34.8 |
+| vm1 | with the engine 6005 | | CLS 3676 (85 %) | 34.1 MHz |
+| lsi | with the engine 5860 | | CLS 3670 (84 %) | 34.7 MHz |
+| am4 | with the engine 5105 | | CLS 3461 (80 %) | 30.8 MHz |
+| t11 | with the engine 5790 | | CLS 3634 (84 %) | 29.6 MHz |
 | vm3 | 7542 -> 7837 (+295); with `wb_arb` 7829 (+287) | 95 %; 8225 of 8640 (95 %) | 4276 (98 %), 44; with `wb_arb` 4271 | 25.9 -> 25.5 MHz; with `wb_arb` 24.5 (margin 2.0) |
+
+The rows vm1, lsi, am4 and t11 are the new `cp` targets (2026-12-29, built at 22.5 MHz, no engine-less build compared; lsi, am4 and t11 were not loaded on a board). **vm1 on the board (SRAM, 2026-12-29):** `sdcopy` A .. F 0000, `PN 001F`, OK; `sdcpuload` `CHK 0000`, 179 clocks per iteration idle, 16-sector streams 302.8 ms with the CPU copy (7.1 % left) and 227.4 ms with the engine (69.7 % left), 4-sector streams 343.0 ms (21.4 %) and 259.1 ms (77.2 %).
 
 The rows "with `wb_arb`" are the rebuilds of 2026-12-29 after the arbiter became a module (same logic; the f11 build was loaded on the board (SRAM, 2026-12-29) and the tapes `sdcopy` (A .. F 0000, `PN 001F`, OK) and `sdcpuload` (CHK 0000; 16 sectors: CPU copy 7.6 % left, engine 69.9 %; the clocks equal the earlier runs within 0.01 %) were rerun with the same results; the vm3 build was loaded too (2026-12-29): `sdcopy` A .. F 0000, `PN 002A`, OK; `sdcpuload` `CHK 0000`, 109 clocks per iteration idle, 16-sector streams 244.6 ms with the CPU copy (8.1 % left) and 218.8 ms with the engine (68.4 % left), 4-sector streams 286.0 ms (26.3 %) and 250.5 ms (78.7 %); the vm2 6276 LUT / 29.5 MHz is the build after the split).
 
@@ -161,7 +167,7 @@ A CPU stub that issues requests with a programmable gap (0 .. 20 clocks) and a D
    data equal the CPU's own read of the sector, GO while BUSY gives ERR with the copy going on, the I/O page address gives ERR without a copy, RESET stops the engine, the end of a copy gives one interrupt
    at vector 0200 with CPINT). The bitstream is the build of the commit with the inline arbiter (before `wb_arb` was split out; same logic). The first two runs of the tape failed in case C because of the
    tape: the boot ROM starts the program at priority 7 (case C needs `psw0`), and cases A and B left INT set with IE = 1, a stale request that `wb_soc` latches. The other six CPUs were not tried
-   (no `cp` targets for them yet: the targets exist for vm2, vm3 and f11).
+   (the `cp` targets of vm1, lsi, am4 and t11 were added later; vm1 ran on the board, see below).
    **`SD.SYS` with `SDCPY = 1` on the board (2026-12-29, f11, same bitstream):** RT-11FB boots from the card, `COPY *.* NL:` 4.1 s (twice) against 4.6 s with the CPU copy loop of the same
    bitstream family (`BSWAP` build, divider 2) and 6.5 s with single sectors; `COPY` + `DIFFERENCES/BINARY` of `RT11FB.SYS` (93 blocks, read by streams) no differences. The gain is small (11 %): the card
    (about 0.57 ms per sector at divider 2) is again the limit, not the copy; the point of the engine is the CPU time that the copy no longer takes, which the tape `sdcpuload` measures (4.3 item 4). `SDIO_STATS` does not print the copy counters yet.

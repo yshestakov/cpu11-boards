@@ -63,8 +63,10 @@ IE (bit 6); the request line and the vector are shared (0200, BR5): `irq_o` is o
    probe), so the CPU's wait for the bridge is at most one controller access (about 7 clocks).
 4. The engine reads the same 32 bits the bridge would return for `FIFOAS` / `FIFOBS` (byte order of the word as in `wb_sdio`). It must **not** use `rd32` of the bridge: `rd32`
    holds the high half between the low-half read and the high-half read of a CPU access, and the bridge is idle in between (rule 3), so the engine would overwrite it.
-   Saving instead: the **first** 16-bit word goes to the memory write straight from the controller's `sd_rdata` (held on the memory port until the ack), and only the second
-   16 bits are kept in a 16-bit hold register (the probe kept all 32).
+   The engine therefore keeps all 32 bits in a hold register (`cw`, loaded when the controller acknowledges). A saving that was considered and **rejected (2026-12-29)**: the first 16-bit
+   word straight from the controller's `sd_rdata`, only the second half in a 16-bit register. It is unsafe: `sd_rdata` is the shared read-data output of the controller and changes on every
+   controller access, and during the two memory writes (up to about 65 clocks after a PSRAM miss) nothing stops one: a CPU read of `CMD`, `ARG` or `PHY` (only a write to `CMD` and the FIFO reads
+   are flagged by `viol`), or the second master (`wb_sdsrv`), which takes the controller whenever `e_own` is low. The first word would be corrupted without any error.
 
 ### 2.3 Arbiter (`wb_soc`, `DMA = 1`)
 
@@ -80,7 +82,7 @@ IE (bit 6); the request line and the vector are shared (0200, BR5): `irq_o` is o
 
 | Target | LUT/ALU before -> with the engine | Logic | CLS (of 4320), free | Fmax before -> with (22.5 MHz needed) |
 |--------|-----------------------------------|-------|---------------------|---------------------------------------|
-| vm2 | 5963 -> 6319 (+356) | 77 % | 3728 (86 %), 592 | 30.9 -> 23.3 MHz (margin 0.8) |
+| vm2 | 5963 -> 6319 (+356) | 77 % | 3728 (86 %), 592 | 30.9 -> 23.3 MHz (margin 0.8); with `wb_arb` (rebuild 2026-12-29) 6276 LUT (+313), 3726 CLS (86 %), **29.5 MHz (margin 7.0)** |
 | f11 | 7308 -> 7731 (+423); with `wb_arb` 7686 (+378) | 94 %; 8082 of 8640 (93 %) | 4254 (98 %), 66; with `wb_arb` 4245 | 34.7 -> 34.9 MHz; with `wb_arb` 34.8 |
 | vm1 | with the engine 6005 | | CLS 3676 (85 %) | 34.1 MHz |
 | lsi | with the engine 5860 | | CLS 3670 (84 %) | 34.7 MHz |
@@ -114,14 +116,15 @@ The rows vm1, lsi, am4 and t11 are the new `cp` targets (2026-12-29, built at 22
 The rows "with `wb_arb`" are the rebuilds of 2026-12-29 after the arbiter became a module (same logic; the f11 build was loaded on the board (SRAM, 2026-12-29) and the tapes `sdcopy` (A .. F 0000, `PN 001F`, OK) and `sdcpuload` (CHK 0000; 16 sectors: CPU copy 7.6 % left, engine 69.9 %; the clocks equal the earlier runs within 0.01 %) were rerun with the same results; the vm3 build was loaded too (2026-12-29): `sdcopy` A .. F 0000, `PN 002A`, OK; `sdcpuload` `CHK 0000`, 109 clocks per iteration idle, 16-sector streams 244.6 ms with the CPU copy (8.1 % left) and 218.8 ms with the engine (68.4 % left), 4-sector streams 286.0 ms (26.3 %) and 250.5 ms (78.7 %); the vm2 6276 LUT / 29.5 MHz is the build after the split).
 
 The real engine is **larger than the stub** of the fit probe (+164 .. +209 LUT): about 300 .. 420 LUT, because it has the timeout, the I/O page check, the CMD / FIFO access check,
-`CPINT`, `DONE` / `ERR` with write-1-to-clear, and a 32-bit hold register. All three still place and meet 22.5 MHz, but the f11 and vm3 are at 98 % CLS and the vm2 lost 7.6 MHz of Fmax:
+`CPINT`, `DONE` / `ERR` with write-1-to-clear, and a 32-bit hold register. All three still place and meet 22.5 MHz, but the f11 and vm3 are at 98 % CLS and the vm2 lost 7.6 MHz of Fmax **in the first build** (23.3 MHz; the rebuild with the arbiter as a module `wb_arb`, same logic, reaches 29.5 MHz: the difference is placement, not understood):
 the critical path of the vm2 starts at the address register of the engine (`cadr`), goes through the address multiplexer of the arbiter (`dma_own ? dma_adr : c_adr`) and the address decode,
 and ends at the reset of the CPU's bus timeout latch (a half-clock path). The CPU's own address does not have that multiplexer level in the build without the engine.
+**Timing paths of the `wb_arb` builds (2026-12-29, `project.timing_paths`):** the engine address register `g_cp.cadr` is still the start of the worst listed paths of the vm2 (12 of 25: `cadr` -> address mux and decode of `wb_soc` -> the PSRAM ack -> the bus timeout `tend` of the CPU), but the path is logically false (while the engine owns the bus the CPU gets no ack: `m0_ack_o = bus_ack_i & ~own`, and `cpu_gnt` is held low) and the vm2 has 7 MHz of margin. The worst paths of the vm3 (24.5 MHz, the tightest) and of the f11 (34.8 MHz) are inside the CPU core (`soc/cpu/cpu_0/...`); none of the listed paths starts at the engine address. So the engine address does not limit any target now.
 
 **Ways to get smaller or faster (not done; each needs a decision):**
-- The 16-bit hold register of rule 4 (first word straight from `sd_rdata`) instead of the 32-bit `cw`: about 16 flip-flops and a multiplexer.
-- Take the engine's address out of the CPU's decode path (a separate decode for the engine's cycle, or a two-clock engine cycle): it removes the multiplexer level that limits the vm2.
-- Drop the readback of `CPADR` (the tests use it; a handler does not need it): the 16-bit read multiplexer.
+- The 16-bit hold register of rule 4 (first word straight from `sd_rdata`) instead of the 32-bit `cw`: about 16 flip-flops and a multiplexer. **Decided 2026-12-29: not done, and not safe**: `sd_rdata` can change while the first word waits for the memory ack (rule 4); it would need the CPU and the host stalled from the controller during both writes.
+- Take the engine's address out of the CPU's decode path (a separate decode for the engine's cycle, or a two-clock engine cycle): it removes the multiplexer level on the false path of the vm2. **Decided 2026-12-29: not done**: the vm2 has 7 MHz of margin and the vm3 and f11 are limited inside the CPU core, so it would gain nothing now. How, if it is needed later: the engine drives the RAM slave directly (memory only; its own check that the address is RAM, no ack otherwise as today) and the intercon sees only the CPU, its strobe held off while the engine owns the bus; the cheap alternative is a false-path constraint from `cadr` to the CPU's timeout logic in the Gowin timing file.
+- Drop the readback of `CPADR` (the tests use it; a handler does not need it): the 16-bit read multiplexer. **Decided 2026-12-29: keep it.** It saves about 16 LUT (an estimate, about 0.2 % of the f11 / vm3; both fit with 75 and 49 CLS free). `CPADR` is the only way to see on a board that the engine ran and where it stopped (`EXAMINE` is not available under RT-11 here), and `wb_sdcopy_tb` checks it (`CPADRL` after the load and after the copy, `A + 512`) for some of its mutations. Dropping it would need the testbench changed and its 19 mutations rerun. Reconsider only if a target stops fitting.
 
 ## 4. Test plan
 

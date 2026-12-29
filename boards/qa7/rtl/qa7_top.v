@@ -272,6 +272,14 @@ wire [21:0] x_adr;
 wire [15:0] x_dat_w, x_dat_r;
 wire        x_cyc, x_stb, x_we, x_ack;
 wire  [1:0] x_sel;
+`ifdef QA7_SDCOPY
+wire        x_irq;                // the interrupt of wb_sdio (vector 0200, BR5), latched by wb_soc (XIRQ)
+wire        x_init;               // INIT of the CPU: clears IE and INT of the CSR of wb_sdio
+wire [21:0] cp_adr;               // the copy engine of wb_sdio: the second master of wb_soc (DMA = 1, docs/wb-sdcopy.md)
+wire [15:0] cp_dat;
+wire        cp_cyc, cp_stb, cp_we, cp_ack, cp_gnt;
+wire  [1:0] cp_sel;
+`endif
 `endif
 
 wb_soc #(
@@ -294,6 +302,10 @@ wb_soc #(
    .TIMER(`QA7_TIMER),
 `ifdef QA7_SDIO
    .XSLV(1),
+`ifdef QA7_SDCOPY
+   .XIRQ(1),                        // SD.SYS is interrupt driven: vector 0200, BR5 (the default X_PRIO)
+   .DMA(1),                         // the copy engine of wb_sdio: the second master and the arbiter
+`endif
 `endif
    .MEM_TYPE(`QA7_MEM_TYPE),
    .MEM_KB_LOG2(`QA7_MEM_KB_LOG2),
@@ -374,6 +386,11 @@ wb_soc #(
 
    .x_adr_o(x_adr), .x_dat_o(x_dat_w), .x_dat_i(x_dat_r), .x_cyc_o(x_cyc), .x_stb_o(x_stb),
    .x_we_o(x_we), .x_sel_o(x_sel), .x_ack_i(x_ack)
+`ifdef QA7_SDCOPY
+   ,
+   .x_irq_i(x_irq), .x_init_o(x_init),
+   .dma_adr_i(cp_adr), .dma_dat_i(cp_dat), .dma_cyc_i(cp_cyc), .dma_stb_i(cp_stb), .dma_we_i(cp_we), .dma_sel_i(cp_sel), .dma_ack_o(cp_ack), .dma_gnt_o(cp_gnt)
+`endif
 `else
    .mem_adr_o(mem_adr), .mem_dat_o(mem_dat_w), .mem_dat_i(mem_dat_r), .mem_cyc_o(mem_cyc),
    .mem_stb_o(mem_stb), .mem_we_o(mem_we), .mem_sel_o(mem_sel), .mem_ack_i(mem_ack)
@@ -402,7 +419,19 @@ wb_sdsrv #(.CLK_HZ(SYSCLK)) sdsrv
 `else
 assign sv_cyc = 1'b0, sv_stb = 1'b0, sv_we = 1'b0, sv_adr = 4'h0, sv_dato = 32'h0, sv_sel = 4'h0;
 `endif
-`ifdef QA7_SDIO4
+`ifdef QA7_SDCOPY
+// The SD.SYS configuration (as nano9k_top.v): 1-bit SD mode, BSWAP (FIFOAS / FIFOBS with the byte order of the PDP-11), the CSR with IE / INT / ERR at 17777474,
+// the interrupt and the copy engine (COPY = 1, docs/wb-sdcopy.md).
+wb_sdio #(.ADDR_W(22), .LGFIFO(10), .BSWAP(1), .CSR(1), .COPY(1)) sdcard
+(
+   .wb_clk_i(sys_clk_p), .wb_rst_i(sys_rst),
+   .wb_adr_i(x_adr), .wb_dat_i(x_dat_w), .wb_dat_o(x_dat_r),
+   .wb_cyc_i(x_cyc), .wb_stb_i(x_stb), .wb_we_i(x_we), .wb_sel_i(x_sel), .wb_ack_o(x_ack),
+   .sd_clk_o(qa7_sd_clk), .sd_cmd_io(qa7_sd_cmd), .sd_dat_io(qa7_sd_dat0), .irq_o(x_irq), .init_i(x_init),
+   .cp_adr_o(cp_adr), .cp_dat_o(cp_dat), .cp_cyc_o(cp_cyc), .cp_stb_o(cp_stb), .cp_we_o(cp_we), .cp_sel_o(cp_sel), .cp_ack_i(cp_ack), .cp_gnt_i(cp_gnt),
+   .m_cyc_i(sv_cyc), .m_stb_i(sv_stb), .m_we_i(sv_we), .m_adr_i(sv_adr), .m_dat_i(sv_dato), .m_sel_i(sv_sel), .m_stall_o(sv_stall), .m_ack_o(sv_ack), .m_dat_o(sv_dati)
+);
+`elsif QA7_SDIO4
 wb_sdio #(.ADDR_W(22), .LGFIFO(10), .NUMIO(4)) sdcard
 (
    .wb_clk_i(sys_clk_p), .wb_rst_i(sys_rst),

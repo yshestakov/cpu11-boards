@@ -28,9 +28,9 @@ separate library, like `sdram_controller`).
 Settings for the DE0:
 
 - `NUMIO = 1`, `OPT_EMMC = 0`, `OPT_SERDES = 0`, `OPT_DDR = 0`, `OPT_DMA = 0`, `OPT_1P8V = 0`, `OPT_CARD_DETECT = 0` (tie `i_card_detect` high).
-  `OPT_DDR = 1` wants DDR IO cells and is not needed: with both options 0 the SD clock is the system clock / 4 at most.
-- Clock the controller from the 50 MHz clock of the SoC: SD clock 12.5 MHz at most, no clock crossing. The 100 MHz clock (the cache) would give
-  25 MHz but needs a crossing; not worth it for a 16 MB card.
+  `OPT_DDR = 1` wants DDR IO cells and is not needed: with both options 0 the SD clock is the system clock / 2 at most (divider 0 .. 2; section "The SD clock, read from `sdckgen.v`").
+- Clock the controller from the 50 MHz clock of the SoC: SD clock 25 MHz at most (the divider 2; the **earlier text said 12.5 MHz, which was wrong**, see the section "The SD clock, read from `sdckgen.v`"), no clock crossing. A 100 MHz SoC clock would give 50 MHz,
+  which is over the limit of a card in the default speed mode: `wb_sdio` limits the divider (`CLK_HZ`, `SD_MAX_HZ`) or (not in this change) runs the controller in its own clock.
 - `LGFIFO = 10` or 11 (1 or 2 KB, one or two M9K blocks): enough for a 512-byte block. The data moves by the CPU through the FIFO registers (`FIFOA`, `FIFOB`),
   no DMA master is needed.
 - `i_hsclk` is not used without SERDES; tie it to the clock.
@@ -110,7 +110,7 @@ is about 50 kHz, a block takes about 80 ms), so the wait is 32 times longer now.
 
 **The clock.** The divider is the low byte of the PHY register. With `OPT_DDR = OPT_SERDES = 0` the SD clock goes down as 1 / n (the smallest divider is 2; the default 0xFC is about 100 kHz on a 100 MHz clock). **The first guess of this section, the system clock / (2 * n), was wrong:
 the throughput measured below says the clock is lower for the larger dividers (n = 16 needs 5.4 ms for 4112 bits, so at most 0.8 MHz: about the system clock / (4 * n) or a little less); the exact values were not measured on the pins.** The program reads block 0 at the default divider as the reference, then at n = 2, 3, 4, 6, 8, 12, 16 and compares the 512 bytes: **all seven read the same bytes as the
-reference** (n = 2, 12.5 MHz, included). It keeps the fastest passing divider plus one step as a margin (`USE 0003`: 8.3 MHz). A new divider takes effect at the next edge of the SD clock, so the PHY register
+reference** (n = 2: **25 MHz** at the 50 MHz clock of the DE0, see the section "The SD clock, read from `sdckgen.v`", included). It keeps the fastest passing divider plus one step as a margin (`USE 0003`: 12.5 MHz at 50 MHz, the value of this line was 8.3 MHz before the generator was read). A new divider takes effect at the next edge of the SD clock, so the PHY register
 reads back the old value for a while after a write (the first test of the bridge saw that). One card, one board, room temperature, one read per divider: not a stress test.
 
 **The volume.** Block 0 is an MBR, the partition starts at LBA 57 (`PART 0000 0039`) and is FAT12 with 32 sectors per cluster, 2 FATs of 3 sectors, 512 root entries; the root directory is at LBA 0x40 (57 + 1 reserved
@@ -285,7 +285,7 @@ Targets `<cpu>_psram_sd_rom_22_5` (all seven CPUs, RAM in the PSRAM, boot ROM an
 Differences from the DE0 and the QA7:
 
 - **The program is an `.lda` tape** loaded by the boot ROM (the first targets carried a RAM image that `wb_psram` copied into the PSRAM; see the history above): `build_sd_nano.sh` makes `sdtest_nano.lda`, `sdirq_nano.lda`, `sdrawspeed_nano.lda`, `sdls_nano.lda`, `sdspeed_nano.lda`.
-- **The SD clock** is the system clock / (4 x divider) (the PHY divider of the controller counts system clocks): at 22.5 MHz the divider 0xFC of the DE0 would give 22 kHz, so the tape sets 027 octal (about 240 kHz, `PHYINIT` of `sdtest.s`; the DE0 and QA7 builds of `sdtest.s` keep 0374).
+- **The SD clock** is the system clock / (4 x (divider - 2)) for the divider 3 and up, the system clock / 2 below (this line said / (4 x divider): see the section "The SD clock, read from `sdckgen.v`"; the PHY divider of the controller counts system clocks): at 22.5 MHz the divider 0xFC of the DE0 would give 22 kHz, so the tape sets 027 octal (about 240 kHz, `PHYINIT` of `sdtest.s`; the DE0 and QA7 builds of `sdtest.s` keep 0374).
 - **SDHC / SDXC**: the card of this board is a 64 GB microSDXC. `sdlib.s` sent ACMD41 without HCS (written for cards of 2 GB or less), which leaves a high capacity card busy for ever; it now sets HCS (bit 30) when CMD8 was answered by the card (the error bit of the CMD8 status is clear: the card answered; a card that does not answer, an SD 1.x card, is initialised as before). On the 9K card the OCR is `C0FF8000` (ready and CCS: high capacity). **The DE0 and QA7 programs and tapes were not rebuilt or re-run with this change** (the committed `.lda` files are the old ones).
 - **Gowin**: see "FuseSoC conventions" in `AGENTS.md` (one `.cst`, the `default_nettype` leak of the controller files).
 
@@ -532,3 +532,30 @@ A read of more than one sector (RT-11 file copies ask for 16 or more blocks at o
 **`SD.SYS` itself on the board** (2026-12-28, f11, BSWAP bitstream): boot, `SDSCAN`, `COPY` + `DIFFERENCES/BINARY` of three files (60, 132 and 6 blocks) without differences, and `COPY *.* NL:` of about 4100 blocks in 4.6 s (about 458 KB/s end to end, 6.5 s with the CMD17 handler); see docs/rt11_sd.md, section 8.4.
 
 **SIMH** (the model has FIFO B, CMD18, CMD12 and the data-only commands; `SDIO_STATS=1` prints the counters at exit): `sd_test.sh sdt` and `fs`, `boot_test.sh` and `scan_cases.py` pass; `sdt` ran 7 CMD18 (63 blocks after the first) and `fs` 10 CMD18; the model drops a streamed block when the PHY register has no `SHDN` (the data are lost on the real controller). With injected faults (`failn` / `failskip` / `badcrc` hit the blocks of a stream too) the handler recovers by single sectors; the failing runs of `sd_test.sh -n 2 -s 20`, `-n 6 -s 25` and `-n 4 -s 60` (the write retry is 1) give the same SDT output with the single-sector handler and with the stream handler (the status lines are identical). The SDT cases `PR300` / `PR257` read 300 and 257 words (a partial last block) and check the rest of the buffer; a handler that copies a whole block there is caught (324 / 377 words overwritten).
+
+
+## The SD clock, read from `sdckgen.v` (2026-12-29)
+
+**The formula.** The clock generator of the ZipCPU controller (`deps/sdspi/rtl/sdio/sdckgen.v`, `OPT_DDR = OPT_SERDES = 0`) counts a 2-bit phase with a prescaler: the prescaler reloads `divider - 3` and gives a strobe every `divider - 2` clocks
+(every clock for the divider 3), four strobes make one period of the SD clock. So, with the PHY divider `n` (the low byte of register 4) and the system clock `f`:
+
+| divider `n` | SD clock | at 50 MHz | at 100 MHz |
+|-------------|----------|-----------|------------|
+| 0, 1, 2 (the controller takes 2) | `f / 2` | 25 MHz | **50 MHz** |
+| 3 | `f / 4` | 12.5 MHz | 25 MHz |
+| 4 | `f / 8` | 6.25 MHz | 12.5 MHz |
+| `n >= 3` | `f / (4 (n - 2))` | | |
+| 0xFC (the power-up value) | `f / 1000` | 50 kHz | 100 kHz |
+
+`wb_sdio_cap_tb` counts the clocks between the edges of `sd_clk_o` for several dividers and clocks and checks this table. Earlier texts of this repository used `f / (4 n)`, `f / 4` as the maximum and 12.5 MHz for the divider 2 at 50 MHz; those were guesses
+that the throughput figures did not contradict at large dividers; **the figures of the QA7 below show the real clock**: at 100 MHz the copy of 4500 blocks takes 0.6 s (about 4 MB/s), more than a 1-bit bus carries at 25 MHz.
+
+**What the spec allows.** An SD card in the default speed mode (every card after the identification; the host never sends CMD6) may be clocked at up to **25 MHz**; 50 MHz needs the high speed mode (CMD6 function 1). `SD.SYS` and the test tapes use the divider 2.
+So the 50 MHz targets (the DE0, the QA7 vm3, lsi and am4 at 50 MHz) run the card at exactly 25 MHz, with no margin, and an SoC clock above 50 MHz runs it **above** the limit with the divider 2. Reads of the new 64 GB card still worked at 50 MHz; **writes failed** (the QA7 vm1, vm2 and f11
+at 100 MHz: `?PIP-F-Output error`, and `?LD-W-Unable to update disk copy of LD handler` at the start of RT-11). The writes need the CRC status token and the busy line to be sampled right.
+
+**The limit in `wb_sdio`.** Parameters `CLK_HZ` (the frequency of the controller clock; 0 = unknown, no limit) and `SD_MAX_HZ` (25 MHz): a write to the low byte of the PHY register below `DIV_MIN` is raised to it, for the bridge, the copy engine and `wb_sdsrv`.
+`DIV_MIN = 2 + ceil(CLK_HZ / (4 SD_MAX_HZ))` when `CLK_HZ / 2 > SD_MAX_HZ`, else 0: 3 at 100 MHz (25 MHz), 4 at 125 MHz (15.6 MHz), 6 at 400 MHz. The first version of this limit (n = ceil(f / (4 SD_MAX))) was wrong by two and was caught by reading the generator.
+`wb_sdio_cap_tb` (`--target=sim_cap`: 4 clocks, 28 register reads, the period of `sd_clk_o` counted, mutation: the limit off is caught).
+
+**The clock of the card identification.** The specification asks for 400 kHz at most until the card is initialised; `SD.SYS` starts with `DIV0 = 27` (octal, 23), which is f / 84: 595 kHz at 50 MHz and 1.19 MHz at 100 MHz, the test tapes use 0374 (f / 1000: 50 kHz at 50 MHz). The cards in use accept it. Not changed (the comment in `rt11/SD.MAC`, line 67, still shows the old formula).

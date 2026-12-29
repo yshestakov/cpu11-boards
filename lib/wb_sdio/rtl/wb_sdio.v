@@ -51,6 +51,10 @@
 // The SD clock is at most wb_clk_i / 4 (no DDR, no SERDES): the clock divider of the PHY register is relative to a 100 MHz clock, see wb_clk_i
 // in the header of sdio_top.v; at 50 MHz the divider values are half as fast.
 //
+// SD CLOCK (sdckgen.v, OPT_DDR = OPT_SERDES = 0): divider 0 .. 2 give wb_clk_i / 2, divider n >= 3 gives wb_clk_i / (4 (n - 2)) (a strobe every n - 2 clocks, four
+// strobes a period; wb_sdio_cap_tb counts the clocks between the edges of sd_clk_o). So 50 MHz at 100 MHz and the divider 2, which is over the 25 MHz of the default
+// speed mode (reads work, writes of a card fail), and 25 MHz at the divider 3. With CLK_HZ set, a write to the low byte of the PHY register (register 4) below DIV_MIN is raised to DIV_MIN, for both masters and the copy engine.
+//
 // Without a vendor IO primitive: the pins are inout ports with the generic IOBUF of the core yshestakov:ip:sdio (rtl/iobuf_generic.v).
 //
 module wb_sdio #(
@@ -59,6 +63,9 @@ module wb_sdio #(
    parameter NUMIO  = 1,                 // the data lines of the card: 1 (SD mode, 1 bit), 4 (the bus width 4 can be set: ACMD6 and the PHY register, bits 11:10 = 01)
    parameter BSWAP  = 0,                 // 1: the registers 10 / 11 are FIFOA / FIFOB with the byte order of the PDP-11 (see above), 0: none
    parameter CSR    = 0,                 // 1: the control and status word INT / IE at register 15 (see above), 0: none, irq_o is the pulse of the controller
+   parameter CLK_HZ = 0,                 // wb_clk_i in Hz, only for SD_MAX_HZ (0: unknown, the divider is not limited)
+   parameter SD_MAX_HZ = 25000000,       // with CLK_HZ: the highest SD clock; the divider written to the PHY register is raised to the smallest one that keeps the SD clock below it
+                                         // (25 MHz is the limit of the default speed mode of an SD card, CMD6 high speed is not used here)
    parameter COPY   = 0                  // 1: FIT PROBE of the copy engine of docs/dma-plan.md, option B (registers 12 / 13, master port cp_*); needs BSWAP = 1 and CSR = 1; NOT a verified design
 )(
    input                wb_clk_i,
@@ -97,6 +104,9 @@ module wb_sdio #(
    output               m_ack_o,
    output [31:0]        m_dat_o
 );
+// DIV_MIN: 0 - no limit (CLK_HZ unknown, or wb_clk_i / 2 is not above SD_MAX_HZ); else the smallest divider n >= 3 with wb_clk_i / (4 (n - 2)) <= SD_MAX_HZ
+localparam integer DIV_Q   = (CLK_HZ + 4 * SD_MAX_HZ - 1) / (4 * SD_MAX_HZ);       // ceil(CLK_HZ / (4 SD_MAX_HZ)) = n - 2
+localparam [7:0]   DIV_MIN = (CLK_HZ == 0 || SD_MAX_HZ == 0 || CLK_HZ / 2 <= SD_MAX_HZ) ? 8'd0 : (DIV_Q < 1) ? 8'd3 : (DIV_Q > 253) ? 8'd255 : (DIV_Q + 2);
 localparam [2:0] S_IDLE = 3'd0, S_ISSUE = 3'd1, S_WAIT = 3'd2, S_DONE = 3'd3;
 
 reg  [2:0]  state;
@@ -348,6 +358,10 @@ wire  [7:0] dma_sel_unused;
 wire [31:0] sdm_data_unused;
 wire        hwreset_unused, v1p8_unused;
 
+wire  [3:0] sd_a = own ? m_adr_i : sd_reg;
+wire [31:0] sd_d0 = own ? m_dat_i : sd_wdata;
+wire [31:0] sd_d  = (DIV_MIN != 0 && sd_a == 4'd4 && sd_d0[7:0] < DIV_MIN) ? {sd_d0[31:8], DIV_MIN} : sd_d0;   // the PHY register: not a faster SD clock than SD_MAX_HZ
+
 sdio_top #(
    .LGFIFO(LGFIFO), .NUMIO(NUMIO), .OPT_DMA(1'b0), .OPT_EMMC(1'b0), .OPT_SERDES(1'b0), .OPT_DDR(1'b0),
    .OPT_1P8V(1'b0), .OPT_CARD_DETECT(1'b0), .OPT_BOOTEN(1'b0)
@@ -355,7 +369,7 @@ sdio_top #(
 (
    .i_clk(wb_clk_i), .i_reset(wb_rst_i), .i_hsclk(wb_clk_i),
    .i_wb_cyc(sd_cyc), .i_wb_stb(sd_stb), .i_wb_we(own ? m_we_i : sd_we),
-   .i_wb_addr(own ? m_adr_i : sd_reg), .i_wb_data(own ? m_dat_i : sd_wdata),
+   .i_wb_addr(sd_a), .i_wb_data(sd_d),
    .i_wb_sel(own ? m_sel_i : ((is_wr & ~e_own) ? sd_wsel : 4'hf)),
    .o_wb_stall(sd_stall), .o_wb_ack(sd_ack), .o_wb_data(sd_rdata),
    .o_dma_cyc(dma_cyc_unused), .o_dma_stb(dma_stb_unused), .o_dma_we(dma_we_unused),

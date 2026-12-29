@@ -442,3 +442,28 @@ through the 16-bit bridge in about 0.27 ms, not the card. Not tried: multi-block
 **Traps met while testing** (all in the test programs, none in the controller): `readsec` and `cmd` return the status in `r4:r5`, so a pointer kept in `r4` is destroyed after the first read; `put16` clobbers `r3`; a sector is 01000 (512) bytes, not 0750;
 and a testbench that reads FIFOB right after reading FIFOA without a command in between reads it from word 128 (the shared pointer), which looks like missing data.
 
+
+
+## RT-11 from the microSD card on the DDR3 targets (2026-12-29)
+
+Targets `<cpu>_ddr3_sd_rom_cp` (vm1, vm2, vm3, lsi, f11, am4; macro `QA7_SDCOPY`): the RAM in the DDR3 (64 KB window), the boot ROM and the reader, `wb_sdio` as on the Nano 9K (`BSWAP`, the CSR, the interrupt, the copy engine `COPY = 1`, the arbiter `DMA = 1` of `wb_soc`), 1-bit SD mode,
+`SD.SYS` with `SDCPY`. The boot tape `lib/soc/tst/sdboot_nano.lda` is served by `cpu11_mux.py --lda` (the bridge needs `--channels 4`; the tape runs at each reset: `kill -USR1 <pid of the bridge>`). The card: the owner's 64 GB SDXC card, an exFAT partition,
+`RT11SDIO.INI`, `SYS.DSK` (LBA 0x1B00, 20481 blocks) and empty `DISK1.DSK` .. `DISK3.DSK`, the boot record in sector 1.
+Clocks: vm1, vm2, f11 100 MHz, vm3, lsi, am4 50 MHz (as the `_ddr3_rom` targets). `f11_ddr3_sd_rom_cp_50` is the f11 at 50 MHz.
+Test (every CPU, after a reset): `SHOW CONFIGURATION`, `RUN SY:SDSCAN`, `COPY *.* NL:` (144 files, about 4500 blocks), `COPY` of `RT11FB.SYS` (93 blocks), `SYSMAC.SML`, `HELP.SAV`, `KMOVLY.MAC` to `.TMP` files and `DIFFERENCES/BINARY` of each, `UNPROTECT` and `DELETE` of the copies, free blocks 15349 again.
+
+| target | SoC clock | SD clock | boot, `SDSCAN` | `COPY *.* NL:` | writes and `DIFFERENCES/BINARY` | WNS / WHS |
+|--------|-----------|----------|----------------|----------------|-------------------------------|-----------|
+| `vm2_ddr3_sd_rom_cp`, first build | 100 MHz | 50 MHz (divider 2) | ok | 0.6 s | **fail**: `?PIP-F-Output error`, `?LD-W-Unable to update disk copy of LD handler` at the start | -0.001 / +0.012 |
+| `vm1_ddr3_sd_rom_cp`, `f11_ddr3_sd_rom_cp` (first builds) | 100 MHz | 50 MHz | ok | 0.7 s | **fail**, the same | +0.237 / +0.012, +0.285 / +0.033 |
+| `vm3_`, `lsi_`, `am4_ddr3_sd_rom_cp` | 50 MHz | 25 MHz | ok | 1.2 .. 1.3 s | ok (no differences) | +0.906 / +0.012 .. +0.019 |
+| `vm2_`, `vm1_ddr3_sd_rom_cp` with the divider limit (`CLK_HZ`) | 100 MHz | 25 MHz (divider 3) | ok | 0.9 s (vm2), 1.0 s (vm1) | ok | +0.142 / +0.009, +0.212 / +0.036 |
+| `f11_ddr3_sd_rom_cp` with the limit | 100 MHz | 25 MHz | ok | **stops in 5 of 6 runs** (after `DATIME.SAV` or `DEMOBG.MAC`) | not reached | +0.285 / +0.033 |
+| `f11_ddr3_sd_rom_cp_50` | 50 MHz | 25 MHz | ok | **crashes into ODT** (`153116`, `@`) at the first `COPY *.* NL:` (2 of 2) | not reached | +0.906 / +0.016 |
+
+Findings:
+- **The SD clock of the 100 MHz targets was 50 MHz**, not 12.5 MHz (see [sdcard.md](sdcard.md), "The SD clock, read from `sdckgen.v`"): reads work, **writes fail**. A card in the default speed mode may be clocked at 25 MHz at most (50 MHz needs CMD6). With the divider limited to 25 MHz the writes work on the vm1 and vm2.
+  The 50 MHz targets (vm3, lsi, am4) run the card at exactly 25 MHz and write correctly.
+- **The f11 stops or crashes in `COPY *.* NL:` with the card at 25 MHz** (at 100 MHz and at 50 MHz CPU clock), and reads 6 of 6 times with the card at 50 MHz (the first build, which cannot write). The vm2 and vm3 repeat 6 of 6 at 25 MHz. The card rate alone is not the cause: the Nano 9K f11 passes the same
+  `SD.SYS` `SDCPY` with the card at 11 MHz (22.5 MHz / 2). Candidates: the f11 with the DDR3 (`MEM_GNT`, the 64 clock bus timer, the arbiter) and the f11 with the engine. **Open.**
+- The vm2 at 100 MHz is at the edge of timing with every change of the logic (+0.142 and -0.001 ns in two builds): the path is in the CPU core.

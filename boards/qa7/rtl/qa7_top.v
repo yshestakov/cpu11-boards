@@ -422,7 +422,7 @@ assign sv_cyc = 1'b0, sv_stb = 1'b0, sv_we = 1'b0, sv_adr = 4'h0, sv_dato = 32'h
 `ifdef QA7_SDCOPY
 // The SD.SYS configuration (as nano9k_top.v): 1-bit SD mode, BSWAP (FIFOAS / FIFOBS with the byte order of the PDP-11), the CSR with IE / INT / ERR at 17777474,
 // the interrupt and the copy engine (COPY = 1, docs/wb-sdcopy.md).
-wb_sdio #(.ADDR_W(22), .LGFIFO(10), .BSWAP(1), .CSR(1), .COPY(1)) sdcard
+wb_sdio #(.ADDR_W(22), .LGFIFO(10), .BSWAP(1), .CSR(1), .COPY(1), .CLK_HZ(SYSCLK), .SD_MAX_HZ(25000000)) sdcard
 (
    .wb_clk_i(sys_clk_p), .wb_rst_i(sys_rst),
    .wb_adr_i(x_adr), .wb_dat_i(x_dat_w), .wb_dat_o(x_dat_r),

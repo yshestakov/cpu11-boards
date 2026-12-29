@@ -21,6 +21,12 @@ filesets:
     file_type: verilogSource
     depend: ["yshestakov:ip:sdio"]
 
+  tb_cap:
+    files:
+      - tb/wb_sdio_cap_tb.v
+    file_type: verilogSource
+    depend: ["yshestakov:ip:sdio"]
+
 targets:
   default: &default
     filesets: [rtl]
@@ -51,6 +57,16 @@ targets:
     filesets: [rtl, tb_copy]
     flags: {sdio_models: true}
     toplevel: wb_sdcopy_tb
+    default_tool: icarus
+    tools:
+      icarus:
+        iverilog_options: [-g2012]
+
+  sim_cap:
+    <<: *default
+    description: "the limit of the SD clock (CLK_HZ, SD_MAX_HZ), the divider written to the PHY register is raised to DIV_MIN"
+    filesets: [rtl, tb_cap]
+    toplevel: wb_sdio_cap_tb
     default_tool: icarus
     tools:
       icarus:

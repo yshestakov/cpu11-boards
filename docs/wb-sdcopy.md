@@ -261,3 +261,9 @@ Each item protects against a failure that the rest of the design does not catch.
 Facts still **unverified** (to settle before the RTL): whether the read pointer reset by a command that does not ask for data (e.g. CMD12, a status read) can fall inside a copy
 (rule 1 forbids CMD writes during `BUSY`, but the controller's own *internal* resets, e.g. `dma_busy`-related, were not traced); whether every `cpu11` adapter keeps `cyc` low between
 bus cycles, except for the read-modify-write case (adapter headers not yet read for this); the Fmax effect on the vm3 of a real engine (the probe gave 24.1 against 25.9 MHz before).
+
+
+## The QA7 (DDR3) with the copy engine (2026-12-29)
+
+The targets `<cpu>_ddr3_sd_rom_cp` of the QA7 ([board-qa7.md](board-qa7.md), "RT-11 from the microSD card on the DDR3 targets") use the same `wb_sdio` and `SD.SYS` `SDCPY`. vm1, vm2, vm3, lsi and am4 boot RT-11FB from the card and pass `COPY` + `DIFFERENCES/BINARY`;
+the **f11 stops or crashes in `COPY *.* NL:` when the card runs at 25 MHz** (not isolated: the engine, the DDR3 with the f11, or the interrupt path; the Nano 9K f11 with the same handler passes, so it is not the handler alone; open). The copy times are 0.6 .. 1.3 s for about 4500 blocks, the same order as the Nano 9K.

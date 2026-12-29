@@ -132,6 +132,10 @@ PSRAM_SOC = [
     ('vm2_psram_sd_rom_cp_22_5', 'vm2', 'image_none', 15, 0, 'the copy engine of wb_sdio (COPY = 1, docs/wb-sdcopy.md) and the arbiter of wb_soc (DMA = 1), with the boot ROM and the paper tape reader', 22.5),
     ('vm3_psram_sd_rom_cp_22_5', 'vm3', 'image_none', 15, 0, 'the copy engine of wb_sdio (COPY = 1, docs/wb-sdcopy.md) and the arbiter of wb_soc (DMA = 1), with the boot ROM and the paper tape reader', 22.5),
     ('f11_psram_sd_rom_cp_22_5', 'f11', 'image_none', 15, 0, 'the copy engine of wb_sdio (COPY = 1, docs/wb-sdcopy.md) and the arbiter of wb_soc (DMA = 1), with the boot ROM and the paper tape reader', 22.5),
+    ('vm1_psram_sd_rom_cp_22_5', 'vm1', 'image_none', 15, 0, 'the copy engine of wb_sdio (COPY = 1, docs/wb-sdcopy.md) and the arbiter of wb_soc (DMA = 1), with the boot ROM and the paper tape reader', 22.5),
+    ('lsi_psram_sd_rom_cp_22_5', 'lsi', 'image_none', 15, 0, 'the copy engine of wb_sdio (COPY = 1, docs/wb-sdcopy.md) and the arbiter of wb_soc (DMA = 1), with the boot ROM and the paper tape reader', 22.5),
+    ('am4_psram_sd_rom_cp_22_5', 'am4', 'image_none', 15, 0, 'the copy engine of wb_sdio (COPY = 1, docs/wb-sdcopy.md) and the arbiter of wb_soc (DMA = 1), with the boot ROM and the paper tape reader', 22.5),
+    ('t11_psram_sd_rom_cp_22_5', 't11', 'image_none', 15, 0, 'the copy engine of wb_sdio (COPY = 1, docs/wb-sdcopy.md) and the arbiter of wb_soc (DMA = 1), with the boot ROM and the paper tape reader', 22.5),
     ('f11_psram_sd_rom_22_5', 'f11', 'image_none', 15, 0, 'the boot ROM and the paper tape reader, the program is an .lda tape (the SD card tests)', 22.5),
     ('t11_psram_sd_rom_22_5', 't11', 'image_none', 15, 0, 'the boot ROM and the paper tape reader, the program is an .lda tape (the SD card tests)', 22.5),
     ('lsi_psram_sd_rom_49_5', 'lsi', 'image_none', 15, 0, 'the boot ROM and the paper tape reader, the program is an .lda tape (the SD card tests)', 49.5),]

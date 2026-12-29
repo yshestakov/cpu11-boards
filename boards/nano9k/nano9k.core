@@ -459,6 +459,22 @@ filesets:
     files:
       - syn/nano9k_f11_psram_sd_rom_cp_22_5.v: {file_type: verilogSource}
 
+  defs_vm1_psram_sd_rom_cp_22_5:
+    files:
+      - syn/nano9k_vm1_psram_sd_rom_cp_22_5.v: {file_type: verilogSource}
+
+  defs_lsi_psram_sd_rom_cp_22_5:
+    files:
+      - syn/nano9k_lsi_psram_sd_rom_cp_22_5.v: {file_type: verilogSource}
+
+  defs_am4_psram_sd_rom_cp_22_5:
+    files:
+      - syn/nano9k_am4_psram_sd_rom_cp_22_5.v: {file_type: verilogSource}
+
+  defs_t11_psram_sd_rom_cp_22_5:
+    files:
+      - syn/nano9k_t11_psram_sd_rom_cp_22_5.v: {file_type: verilogSource}
+
   defs_f11_psram_sd_rom_22_5:
     files:
       - syn/nano9k_f11_psram_sd_rom_22_5.v: {file_type: verilogSource}
@@ -1167,6 +1183,30 @@ targets:
     description: F11 SoC at 22.5 MHz with the RAM in the embedded PSRAM, the copy engine of wb_sdio (COPY = 1, docs/wb-sdcopy.md) and the arbiter of wb_soc (DMA = 1), with the boot ROM and the paper tape reader
     filesets: [defs_f11_psram_sd_rom_cp_22_5, sdio, rtl, psram_soc, constraints]
     flags: {cpu_f11: true, image_none: true}
+
+  vm1_psram_sd_rom_cp_22_5:
+    <<: *default
+    description: VM1 SoC at 22.5 MHz with the RAM in the embedded PSRAM, the copy engine of wb_sdio (COPY = 1, docs/wb-sdcopy.md) and the arbiter of wb_soc (DMA = 1), with the boot ROM and the paper tape reader
+    filesets: [defs_vm1_psram_sd_rom_cp_22_5, sdio, rtl, psram_soc, constraints]
+    flags: {cpu_vm1: true, image_none: true}
+
+  lsi_psram_sd_rom_cp_22_5:
+    <<: *default
+    description: LSI SoC at 22.5 MHz with the RAM in the embedded PSRAM, the copy engine of wb_sdio (COPY = 1, docs/wb-sdcopy.md) and the arbiter of wb_soc (DMA = 1), with the boot ROM and the paper tape reader
+    filesets: [defs_lsi_psram_sd_rom_cp_22_5, sdio, rtl, psram_soc, constraints]
+    flags: {cpu_lsi: true, image_none: true}
+
+  am4_psram_sd_rom_cp_22_5:
+    <<: *default
+    description: AM4 SoC at 22.5 MHz with the RAM in the embedded PSRAM, the copy engine of wb_sdio (COPY = 1, docs/wb-sdcopy.md) and the arbiter of wb_soc (DMA = 1), with the boot ROM and the paper tape reader
+    filesets: [defs_am4_psram_sd_rom_cp_22_5, sdio, rtl, psram_soc, constraints]
+    flags: {cpu_am4: true, image_none: true}
+
+  t11_psram_sd_rom_cp_22_5:
+    <<: *default
+    description: T11 SoC at 22.5 MHz with the RAM in the embedded PSRAM, the copy engine of wb_sdio (COPY = 1, docs/wb-sdcopy.md) and the arbiter of wb_soc (DMA = 1), with the boot ROM and the paper tape reader
+    filesets: [defs_t11_psram_sd_rom_cp_22_5, sdio, rtl, psram_soc, constraints]
+    flags: {cpu_t11: true, image_none: true}
 
   f11_psram_sd_rom_22_5:
     <<: *default

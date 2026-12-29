@@ -67,7 +67,7 @@ start:  mov     $01000, sp
         beq     5f
         add     $010, r0
         bis     r0, rA
-5:      mov     $0120, *$CSR            / clear CPINT
+5:      mov     $0220, *$CSR            / clear CPINT
         bit     $020, *$CSR
         beq     6f
         bis     $4000, rA
@@ -101,7 +101,7 @@ start:  mov     $01000, sp
 11:     cmp     BUF+2006, BUF2+2
         beq     12f
         bis     $4, rB
-12:     mov     $0120, *$CSR
+12:     mov     $0220, *$CSR            / INT and CPINT cleared, IE = 0: a stale INT with IE = 1 would be latched by wb_soc
         mov     $060000, *$CPSTA
         / C
         mov     $BUF, r0
@@ -110,10 +110,12 @@ start:  mov     $01000, sp
         jsr     pc, rdreq
         clr     icnt
         mov     $0320, *$CSR            / IE = 1, INT and CPINT cleared
+        jsr     pc, psw0                / the boot ROM starts the program at priority 7: the interrupt needs priority 0
         jsr     pc, cpgo
         jsr     pc, cpwait
         mov     $0144, r0
 13:     sob     r0, 13b                 / the interrupt is taken between the instructions
+        jsr     pc, psw7
         clr     rC
         cmp     icnt, $1
         beq     14f
@@ -143,7 +145,7 @@ start:  mov     $01000, sp
         tst     *$CPSTA
         beq     18f
         bis     $4, rD
-18:     mov     $0120, *$CSR
+18:     mov     $0220, *$CSR            / INT and CPINT cleared, IE = 0: a stale INT with IE = 1 would be latched by wb_soc
         / E
         mov     $0177000, *$CPADRL      / 17777000, the I/O page
         mov     $077, *$CPADRH
@@ -155,7 +157,7 @@ start:  mov     $01000, sp
         beq     19f
         mov     $1, rE
 19:     mov     $060000, *$CPSTA
-        mov     $0120, *$CSR
+        mov     $0220, *$CSR            / INT and CPINT cleared, IE = 0: a stale INT with IE = 1 would be latched by wb_soc
         / F
         mov     $BUF, r2
         mov     $0400, r1
@@ -261,6 +263,16 @@ pr:     jsr     pc, puts                / r0 = the name, r1 = the code
         mov     r1, r0
         jsr     pc, put16
         rts     pc
+
+/ psw0 / psw7: the PSW priority 0 / 7 by an RTI; clobbers r3
+psw0:   mov     (sp)+, r3
+        clr     -(sp)
+        mov     r3, -(sp)
+        rti
+psw7:   mov     (sp)+, r3
+        mov     $0340, -(sp)
+        mov     r3, -(sp)
+        rti
 
 isr:    inc     icnt
         mov     $0120, *$CSR            / IE stays, CPINT cleared

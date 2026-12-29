@@ -4,7 +4,7 @@
 
 For every case a card is made (make_card.py, some patched), both programs read it, and the printed mappings must be the same (blanks collapsed);
 for the cases that must be refused both must refuse, the INI line number must agree, and SDSCAN must not report "unit table loaded".
-Environment as sd_test.sh (SIMH, RT11_BASE, RT11_SCRIPTS, WORK, MKFS_EXFAT). One system disk is prepared once (SD.SYS installed, SDSCAN built).
+Environment as sd_test.sh (SIMH, RT11_BASE, RT11_SCRIPTS, WORK, MKFS_EXFAT); SDCPY=1 builds SD.SYS with the option SDCPY = 1. One system disk is prepared once (SD.SYS installed, SDSCAN built).
   scan_cases.py [case-name ...]"""
 import os, re, shutil, subprocess, sys
 
@@ -58,8 +58,17 @@ def patch(card, p):
 
 def prepare():
     shutil.copy(BASE, 'rt11-work.dsk')
-    for f in ('SD.MAC', 'SDSCAN.MAC'):
-        run(['python3', SCR + '/rt11fs.py', 'put', 'rt11-work.dsk', os.path.join(REPO, 'rt11', f)])
+    sdsrc = os.path.join(REPO, 'rt11', 'SD.MAC')
+    if os.environ.get('SDCPY') == '1':    # SD.SYS with the option SDCPY = 1 (copy engine of the model, docs/wb-sdcopy.md)
+        os.makedirs('cpy', exist_ok=True)
+        txt = open(sdsrc).read()
+        new = re.sub(r'^SDCPY\t= 0', 'SDCPY\t= 1', txt, flags=re.M)
+        if new == txt:
+            sys.exit('SDCPY option not set')
+        sdsrc = os.path.abspath(os.path.join('cpy', 'SD.MAC'))
+        open(sdsrc, 'w').write(new)
+    for f in (sdsrc, os.path.join(REPO, 'rt11', 'SDSCAN.MAC')):
+        run(['python3', SCR + '/rt11fs.py', 'put', 'rt11-work.dsk', f])
     shutil.copy(os.path.join(HERE, 'rt11.ini'), 'run.ini')
     run(['python3', os.path.join(HERE, 'make_card.py'), 'card.img', '--volume', 'A.DSK:64'])
     r = run(['python3', SCR + '/rt11_do.py', '--sim', SIMH, '--cmd-timeout', '100', 'run.ini', 'MACRO SD', 'LINK/EXECUTE:SD.SYS SD',

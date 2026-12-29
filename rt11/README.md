@@ -31,5 +31,11 @@ Notes:
 - `.FORK` is called from the initiation entry (the copy into the FIFO and the command run at fork level). Measured on the model: 600 one-block reads take 4 clock ticks, so
   the fork queue is not tick-bound. Whether this is legal under SJ was not checked.
 - Vector 200 is also the default of the LP11 (`LP`): do not install `LP` with `SD`.
+- **Option `SDCPY = 1`** (assembly symbol at the top of `SD.MAC`, default 0): the blocks of a CMD18 stream (full 512-byte blocks to an even buffer address) are moved to memory by the
+  copy engine of `wb_sdio` (`COPY = 1`, [docs/wb-sdcopy.md](../docs/wb-sdcopy.md)) instead of the CPU loop. A step of the stream waits for two events, the next block (INT) and the copy
+  (CPINT), counted by the interrupt routine and taken by the fork routine; the next block command (or CMD12) goes out before the copy starts and nothing is written to CMD or read from a
+  FIFO until CPINT. A copy that ends with ERR is rolled back (buffer, count, sector) and the sectors are read again one by one, as after a stream error. The option needs a bitstream with
+  `COPY = 1` (the targets `<cpu>_psram_sd_rom_cp_22_5`): without it registers 12 .. 14 do not exist. **Tested on the SIMH model only** (`SDCPY=1 tools/simh/sd_test.sh sdt|fs`, the
+  copy-failure hooks `CPFAILN` / `CPFAILSKIP`); **not run on a board**.
 - Not proven on the board: the FIFO pointer reset `ERRB!200` (`sdwr.s` writes plain 200) and the run clock divider `SDDV1 = 2` (the fastest; the read tapes pass at 22.5 MHz with it, the write tape `sdwr` was run at the old divider only: a write at divider 2 has not run on the board). Reads of more than one sector are one CMD18 (`SDMGO`, `SDMEV`; the two FIFOs, `FIFOBS` = register 11, the PHY bit `SHDN`); the register sequence ran on the board in the tape `sdstream`, the handler itself in SIMH only so far. `SDSWP = 1` (default) reads and writes the FIFO through register 10 of `wb_sdio` (`BSWAP = 1`, no `SWAB`): it needs the bitstream of 2026-12-28 or later; assemble with `SDSWP = 0` for an older one.
 - `tools/simh/sd_test.sh` ends with `verify: FAILED` for the injected failures that are expected to lose data: `-n 2 -s 5` 12 blocks, `-n 3 -s 40` 9 blocks, `-n 4` and above none (only reads fail).

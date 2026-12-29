@@ -1,0 +1,41 @@
+CAPI=2:
+name: yshestakov:wb:wb_sdsrv:0.1.0
+description: The SD card for the host without a CPU - a byte stream (a channel of wb_uart_mux) onto the second master port of wb_sdio
+
+filesets:
+  rtl:
+    files:
+      - rtl/wb_sdsrv.v
+    file_type: verilogSource
+
+  tb:
+    files:
+      - tb/wb_sdsrv_tb.v
+    file_type: verilogSource
+    depend: ["yshestakov:wb:wb_sdio", "yshestakov:ip:sdio"]
+
+targets:
+  default: &default
+    filesets: [rtl]
+    toplevel: wb_sdsrv
+
+  lint:
+    <<: *default
+    description: Elaborate the module with Icarus
+    default_tool: icarus
+    tools:
+      icarus:
+        iverilog_options: [-g2012]
+
+  sim:
+    <<: *default
+    description: Frames of the host against wb_sdio and the SD card model of ZipCPU/sdspi
+    filesets: [rtl, tb]
+    flags: {sdio_models: true}
+    toplevel: wb_sdsrv_tb
+    default_tool: icarus
+    tools:
+      icarus:
+        iverilog_options: [-g2012]
+
+# vim: set ts=2 sw=2 et:

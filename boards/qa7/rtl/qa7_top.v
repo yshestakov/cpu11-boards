@@ -202,6 +202,11 @@ wire        reset_btn_n = ~(panel_keys_o[0] | panel_keys_o[5]);  // either reset
 // channel 2 (supervisor console): echo, a link test that needs no PDP-11
 wire  [7:0] ch2_data;
 wire        ch2_valid, ch2_ready;
+wire  [7:0] ch2_tx_data;                // to the host: the echo, or with QA7_SDSRV the answers of wb_sdsrv
+wire        ch2_tx_valid, ch2_tx_ready;
+`ifndef QA7_SDSRV
+assign ch2_tx_data = ch2_data, ch2_tx_valid = ch2_valid, ch2_ready = ch2_tx_ready;   // the echo of the link test
+`endif
 // channel 1 (reader): bytes from the host are discarded, nothing is sent
 wire  [7:0] ch1_data;
 wire        ch1_valid;
@@ -341,9 +346,9 @@ wb_soc #(
    .ch2_rx_data_o(ch2_data),
    .ch2_rx_valid_o(ch2_valid),
    .ch2_rx_ready_i(ch2_ready),
-   .ch2_tx_data_i(ch2_data),
-   .ch2_tx_valid_i(ch2_valid),
-   .ch2_tx_ready_o(ch2_ready),
+   .ch2_tx_data_i(ch2_tx_data),
+   .ch2_tx_valid_i(ch2_tx_valid),
+   .ch2_tx_ready_o(ch2_tx_ready),
 
    .mux_rx_drops_o(),
    .mux_tx_drops_o(),
@@ -380,13 +385,31 @@ wb_soc #(
 //
 // The SD card: 16 registers of 4 bytes at 17777400 (the default of wb_soc XSLV)
 //
+// The second master of wb_sdio: with QA7_SDSRV the host drives the card through channel 2 of the link, without the CPU (wb_sdsrv, docs/sdsrv.md, tools/sdsrv.py);
+// without it channel 2 is the echo of the link test and the port is tied off.
+wire        sv_cyc, sv_stb, sv_we, sv_stall, sv_ack;
+wire  [3:0] sv_adr, sv_sel;
+wire [31:0] sv_dato, sv_dati;
+`ifdef QA7_SDSRV
+wb_sdsrv #(.CLK_HZ(SYSCLK)) sdsrv
+(
+   .clk_i(sys_clk_p), .rst_i(sys_rst),
+   .rx_data_i(ch2_data), .rx_valid_i(ch2_valid), .rx_ready_o(ch2_ready),
+   .tx_data_o(ch2_tx_data), .tx_valid_o(ch2_tx_valid), .tx_ready_i(ch2_tx_ready),
+   .m_cyc_o(sv_cyc), .m_stb_o(sv_stb), .m_we_o(sv_we), .m_adr_o(sv_adr), .m_dat_o(sv_dato), .m_sel_o(sv_sel),
+   .m_stall_i(sv_stall), .m_ack_i(sv_ack), .m_dat_i(sv_dati)
+);
+`else
+assign sv_cyc = 1'b0, sv_stb = 1'b0, sv_we = 1'b0, sv_adr = 4'h0, sv_dato = 32'h0, sv_sel = 4'h0;
+`endif
 `ifdef QA7_SDIO4
 wb_sdio #(.ADDR_W(22), .LGFIFO(10), .NUMIO(4)) sdcard
 (
    .wb_clk_i(sys_clk_p), .wb_rst_i(sys_rst),
    .wb_adr_i(x_adr), .wb_dat_i(x_dat_w), .wb_dat_o(x_dat_r),
    .wb_cyc_i(x_cyc), .wb_stb_i(x_stb), .wb_we_i(x_we), .wb_sel_i(x_sel), .wb_ack_o(x_ack),
-   .sd_clk_o(qa7_sd_clk), .sd_cmd_io(qa7_sd_cmd), .sd_dat_io({qa7_sd_dat3, qa7_sd_dat2, qa7_sd_dat1, qa7_sd_dat0}), .irq_o(), .init_i(1'b0)
+   .sd_clk_o(qa7_sd_clk), .sd_cmd_io(qa7_sd_cmd), .sd_dat_io({qa7_sd_dat3, qa7_sd_dat2, qa7_sd_dat1, qa7_sd_dat0}), .irq_o(), .init_i(1'b0),
+   .m_cyc_i(sv_cyc), .m_stb_i(sv_stb), .m_we_i(sv_we), .m_adr_i(sv_adr), .m_dat_i(sv_dato), .m_sel_i(sv_sel), .m_stall_o(sv_stall), .m_ack_o(sv_ack), .m_dat_o(sv_dati)
 );
 `else
 wb_sdio #(.ADDR_W(22), .LGFIFO(10)) sdcard
@@ -394,7 +417,8 @@ wb_sdio #(.ADDR_W(22), .LGFIFO(10)) sdcard
    .wb_clk_i(sys_clk_p), .wb_rst_i(sys_rst),
    .wb_adr_i(x_adr), .wb_dat_i(x_dat_w), .wb_dat_o(x_dat_r),
    .wb_cyc_i(x_cyc), .wb_stb_i(x_stb), .wb_we_i(x_we), .wb_sel_i(x_sel), .wb_ack_o(x_ack),
-   .sd_clk_o(qa7_sd_clk), .sd_cmd_io(qa7_sd_cmd), .sd_dat_io(qa7_sd_dat0), .irq_o(), .init_i(1'b0)
+   .sd_clk_o(qa7_sd_clk), .sd_cmd_io(qa7_sd_cmd), .sd_dat_io(qa7_sd_dat0), .irq_o(), .init_i(1'b0),
+   .m_cyc_i(sv_cyc), .m_stb_i(sv_stb), .m_we_i(sv_we), .m_adr_i(sv_adr), .m_dat_i(sv_dato), .m_sel_i(sv_sel), .m_stall_o(sv_stall), .m_ack_o(sv_ack), .m_dat_o(sv_dati)
 );
 `endif
 `endif

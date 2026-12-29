@@ -44,6 +44,10 @@
 // irq_o is one clock pulse on the rising edge of (INT and IE): the pulse that sets INT while IE = 1, or the write that sets IE while INT = 1
 // (wb_soc latches it until the CPU takes the vector). Write the CSR with MOV / MOVB, not BIS / BIC: the 1 that a read-modify-write writes back
 // into bit 7 would clear an INT that came between the read and the write.
+// SECOND MASTER (m_*, wb_sdsrv): a 32-bit pipelined Wishbone port straight onto the 16 registers of the controller, for a host that
+// drives the card without a CPU (docs/sdsrv.md). It is served only while the bridge is idle (between two accesses of the CPU) and keeps the
+// controller as long as m_cyc_i is high; the bridge starts no access of the CPU while m_cyc_i is high (the CPU is stalled, not lost).
+// A user that has no such master ties m_cyc_i, m_stb_i, m_we_i low and the other inputs to 0.
 // The SD clock is at most wb_clk_i / 4 (no DDR, no SERDES): the clock divider of the PHY register is relative to a 100 MHz clock, see wb_clk_i
 // in the header of sdio_top.v; at 50 MHz the divider values are half as fast.
 //
@@ -74,6 +78,7 @@ module wb_sdio #(
    output               irq_o,
    input                init_i,          // CSR = 1: clears IE and INT (INIT of the CPU); not used with CSR = 0 (tie it low)
 
+<<<<<<< Updated upstream
    output [ADDR_W-1:0]  cp_adr_o,        // COPY = 1: the master port of the copy engine (writes only); unused (0) with COPY = 0
    output [15:0]        cp_dat_o,
    output               cp_cyc_o,
@@ -82,6 +87,17 @@ module wb_sdio #(
    output [1:0]         cp_sel_o,
    input                cp_ack_i,
    input                cp_gnt_i         // the arbiter has given the bus to the copy engine (the timeout counts only then)
+=======
+   input                m_cyc_i,         // second master: the registers of the controller (32 bit), pipelined; see above
+   input                m_stb_i,
+   input                m_we_i,
+   input  [3:0]         m_adr_i,         // register number 0 .. 15
+   input  [31:0]        m_dat_i,
+   input  [3:0]         m_sel_i,
+   output               m_stall_o,       // 1: not yet the master of the controller (or the controller stalls)
+   output               m_ack_o,
+   output [31:0]        m_dat_o
+>>>>>>> Stashed changes
 );
 localparam [2:0] S_IDLE = 3'd0, S_ISSUE = 3'd1, S_WAIT = 3'd2, S_DONE = 3'd3;
 
@@ -96,8 +112,13 @@ reg  [1:0]  hi_sel;
 reg         swp;                          // the access in progress is to FIFOAS / FIFOBS: the bytes of the 32-bit word are reversed
 
 wire        hi    = wb_adr_i[1];
+<<<<<<< Updated upstream
 wire        e_own;                                    // the copy engine owns the port of the controller
 wire        req   = wb_cyc_i & wb_stb_i & ~wb_ack_o & (state == S_IDLE) & ~e_own;
+=======
+reg         own;                          // the second master has the controller
+wire        req   = wb_cyc_i & wb_stb_i & ~wb_ack_o & (state == S_IDLE) & ~m_cyc_i & ~own;
+>>>>>>> Stashed changes
 wire        local_acc = hi ? ~wb_we_i : wb_we_i;      // read of the high half, write of the low half: no controller access
 wire        csr_sel   = (CSR != 0) && (wb_adr_i[5:2] == 4'd15);
 wire        cp_ev;                                    // the copy engine (COPY = 1), see below: a copy ended or failed (one clock)
@@ -112,10 +133,14 @@ wire        csr_wr    = req & csr_sel & wb_we_i & ~hi & wb_sel_i[0];
 
 wire        sd_stall, sd_ack;
 wire [31:0] sd_rdata;
+<<<<<<< Updated upstream
 wire        e_stb;
 wire        sd_stb = (state == S_ISSUE) | e_stb;
 wire        sd_we  = is_wr & ~e_own;
 wire  [3:0] sd_reg;
+=======
+wire        sd_stb_b = (state == S_ISSUE);
+>>>>>>> Stashed changes
 
 always @(posedge wb_clk_i)
 begin
@@ -200,10 +225,26 @@ begin
 end
 assign irq_o = (CSR != 0) ? ((csr_int | csr_cp) & csr_ie & ~csr_q) : o_int;
 
+// the second master takes the controller when the bridge is idle and gives it back when its cyc falls
+always @(posedge wb_clk_i)
+   if (wb_rst_i) own <= 1'b0;
+   else if (!own) own <= m_cyc_i & (state == S_IDLE) & ~wb_ack_o;
+   else if (!m_cyc_i) own <= 1'b0;
+assign m_stall_o = ~own | sd_stall;
+assign m_ack_o   = own & sd_ack;
+assign m_dat_o   = sd_rdata;
+
 // the controller keeps its pipeline only while cyc is high
+<<<<<<< Updated upstream
 wire        sd_cyc  = (state == S_ISSUE) | (state == S_WAIT) | e_own;
 wire [31:0] sd_wdata = swp ? {lo_dat[7:0], lo_dat[15:8], hi_dat[7:0], hi_dat[15:8]} : {hi_dat, lo_dat};
 wire  [3:0] sd_wsel  = swp ? {lo_sel[0], lo_sel[1], hi_sel[0], hi_sel[1]} : {hi_sel, lo_sel};
+=======
+wire        sd_cyc  = own ? m_cyc_i : ((state == S_ISSUE) | (state == S_WAIT));
+wire        sd_stb  = own ? (m_stb_i & m_cyc_i) : sd_stb_b;
+wire [31:0] sd_wdata_b = swp ? {lo_dat[7:0], lo_dat[15:8], hi_dat[7:0], hi_dat[15:8]} : {hi_dat, lo_dat};
+wire  [3:0] sd_wsel_b  = swp ? {lo_sel[0], lo_sel[1], hi_sel[0], hi_sel[1]} : {hi_sel, lo_sel};
+>>>>>>> Stashed changes
 
 // ---- the copy engine (COPY = 1, needs CSR = 1): FIFOA / FIFOB -> memory (docs/wb-sdcopy.md; the first version is read only)
 //    register 12: base + 060 CPADRL (memory byte address 15:1), + 062 CPADRH (21:16);  register 13: + 064 CPCNT (double words, 0 = 256);
@@ -329,8 +370,14 @@ sdio_top #(
 ) sdio
 (
    .i_clk(wb_clk_i), .i_reset(wb_rst_i), .i_hsclk(wb_clk_i),
+<<<<<<< Updated upstream
    .i_wb_cyc(sd_cyc), .i_wb_stb(sd_stb), .i_wb_we(sd_we),
    .i_wb_addr(sd_reg), .i_wb_data(sd_wdata), .i_wb_sel((is_wr & ~e_own) ? sd_wsel : 4'hf),
+=======
+   .i_wb_cyc(sd_cyc), .i_wb_stb(sd_stb), .i_wb_we(own ? m_we_i : is_wr),
+   .i_wb_addr(own ? m_adr_i : reg_n), .i_wb_data(own ? m_dat_i : sd_wdata_b),
+   .i_wb_sel(own ? m_sel_i : (is_wr ? sd_wsel_b : 4'hf)),
+>>>>>>> Stashed changes
    .o_wb_stall(sd_stall), .o_wb_ack(sd_ack), .o_wb_data(sd_rdata),
    .o_dma_cyc(dma_cyc_unused), .o_dma_stb(dma_stb_unused), .o_dma_we(dma_we_unused),
    .o_dma_addr(dma_addr_unused), .o_dma_data(dma_data_unused), .o_dma_sel(dma_sel_unused),

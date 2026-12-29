@@ -9,6 +9,7 @@
 # 4. the board-like machine (boot.ini: 11/23, no RL, only the SDIO model) runs lib/soc/tst/sdboot_nano.lda and boots from the card:
 #    fb (line clock on), fbnoclk (line clock off), sj, fbscan (RUN SDSCAN with an INI that maps SD0 to another file: the boot unit must stay)
 # Environment as sd_test.sh: SIMH, RT11_BASE, RT11_SCRIPTS, WORK, MKFS_EXFAT; the tape: TAPE (default lib/soc/tst/sdboot_nano.lda)
+# SDCPY=1: SD.SYS is assembled with the option SDCPY = 1 (the copy engine of the model moves the blocks of a CMD18 stream, docs/wb-sdcopy.md)
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../.." && pwd)
@@ -32,7 +33,12 @@ BASE_BLOCKS=$(( $(stat -c %s "$RT11_BASE") / 512 ))
 echo "== the system volume"
 python3 "$HERE/make_card.py" cardA.img --mb 64 --content SYS.DSK="$RT11_BASE" --volume B.DSK:1024 --ini 'SD0=SYS.DSK\nSD1=B.DSK' >/dev/null
 cp cardA.img card.img; cp "$RT11_BASE" rt11-work.dsk; cp "$HERE/rt11.ini" run.ini
-for f in rt11/SD.MAC rt11/SDSCAN.MAC; do put rt11-work.dsk "$REPO/$f"; done
+SDSRC="$REPO/rt11/SD.MAC"
+if [ "${SDCPY:-0}" = 1 ]; then   # SD.SYS with the option SDCPY = 1 (the copy engine of the model moves the blocks of a CMD18 stream, docs/wb-sdcopy.md)
+  mkdir -p cpy; sed 's/^SDCPY\t= 0/SDCPY\t= 1/' "$SDSRC" > cpy/SD.MAC; SDSRC="$WORK/cpy/SD.MAC"
+  grep -q '^SDCPY.= 1' "$SDSRC" || { echo "SDCPY option not set"; exit 1; }
+fi
+for f in "$SDSRC" "$REPO/rt11/SDSCAN.MAC"; do put rt11-work.dsk "$f"; done
 DO run.ini "MACRO SD" "LINK/EXECUTE:SD.SYS SD" "INSTALL SD" "LOAD SD" "MACRO SDSCAN" "LINK SDSCAN" "RUN SDSCAN" \
    "COPY SD.SYS SD0:" "COPY SDSCAN.SAV SD0:" "UNPROTECT SD0:RK.SYS,SD0:RKX.SYS,SD0:DM.SYS,SD0:DMX.SYS,SD0:RF.SYS" "DELETE/NOQUERY SD0:RK.SYS,SD0:RKX.SYS,SD0:DM.SYS,SD0:DMX.SYS,SD0:RF.SYS" "COPY/BOOT:SD SD0:RT11FB.SYS SD0:" "DIRECTORY/BRIEF SD0:SDSCAN.SAV" > session.txt || true
 grep -E "^\?|Files copied|SDSCAN:" session.txt | head

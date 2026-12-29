@@ -159,15 +159,32 @@ A CPU stub that issues requests with a programmable gap (0 .. 20 clocks) and a D
    data equal the CPU's own read of the sector, GO while BUSY gives ERR with the copy going on, the I/O page address gives ERR without a copy, RESET stops the engine, the end of a copy gives one interrupt
    at vector 0200 with CPINT). The bitstream is the build of the commit with the inline arbiter (before `wb_arb` was split out; same logic). The first two runs of the tape failed in case C because of the
    tape: the boot ROM starts the program at priority 7 (case C needs `psw0`), and cases A and B left INT set with IE = 1, a stale request that `wb_soc` latches. The other six CPUs were not tried
-   (no `cp` targets for them yet: the targets exist for vm2, vm3 and f11). `SDIO_STATS` does not print the copy counters yet.
+   (no `cp` targets for them yet: the targets exist for vm2, vm3 and f11).
+   **`SD.SYS` with `SDCPY = 1` on the board (2026-12-29, f11, same bitstream):** RT-11FB boots from the card, `COPY *.* NL:` 4.1 s (twice) against 4.6 s with the CPU copy loop of the same
+   bitstream family (`BSWAP` build, divider 2) and 6.5 s with single sectors; `COPY` + `DIFFERENCES/BINARY` of `RT11FB.SYS` (93 blocks, read by streams) no differences. The gain is small (11 %): the card
+   (about 0.57 ms per sector at divider 2) is again the limit, not the copy; the point of the engine is the CPU time that the copy no longer takes, which the tape `sdcpuload` measures (4.3 item 4). `SDIO_STATS` does not print the copy counters yet.
 2. **`SD.SYS` option `SDCPY`** (**written and tested on the SIMH model, 2026-12-29**, see `rt11/README.md`; the text below is the plan it followed, the differences: the interrupt routine counts the INT and CPINT events and queues the fork block once, a copy error rolls the block back and the sectors are read singly, the last block's CMD12 goes out before the copy GO): the block event `SDMEV` issues the next block command and the copy `GO` for the arrived block; the copy-done INT replaces the CPU copy
    loop (`SDMCP`). Partial blocks and the odd buffer addresses stay with the CPU loop (the engine needs a word-aligned memory address, count in double words).
    The SDT cases (`PR0`, `PR300`, `PR257`), `sd_test.sh sdt|fs`, `boot_test.sh`, `scan_cases.py` and the fault injection runs of `mb_faults.sh` must give the same result as without it.
 3. **Tape `sdcopy.s`** (board, read only): the engine copies 16 and 512 sectors, a CPU read of the same sectors is the reference (`CHK 0000`), error cases of 2.2 (`GO` while `BUSY`,
    I/O page address) print their `CPSTA`.
-4. **Tape `sdcpuload.s`**: the figure the owner asks for: **how much CPU time is left during a stream.** A counting loop (iterations per second, the line clock or `wb_timer`) runs
-   during a 512-sector CMD18 stream with the CPU copy and with the engine; result "iterations per sector" and "MB/s". Prediction (to be confirmed or refuted): the CPU copy leaves
-   about 20 % of the time (0.1 of 0.53 ms per sector), the engine about 75 to 80 %, minus the cache misses of the PSRAM shared with the engine.
+4. **Tape `sdcpuload.s`** (`lib/soc/tst/sdcpuload.s`, `sdcpuload_nano.lda`; **run on the f11 board 2026-12-29**, bitstream `f11_psram_sd_rom_cp_22_5`, 22.5 MHz, SRAM; run twice, the results agree): the figure the owner asks for, **how much CPU time is left during a stream.**
+   The CPU waits for each event of the stream (INT of the controller, and CPINT with the engine) in a work loop that counts its iterations (register operations, a store and a load of the PSRAM, one poll of the
+   CSR; 202 clocks per iteration when nothing else runs, measured as the 64 CMD17 waits "IDLE" before and after). 512 sectors (256 KB) are read in streams of 16 and of 4 sectors (CMD18, polled, IE = 0, the order of
+   `SD.SYS`: next command or CMD12, then the copy GO, then wait); the CPU copy takes the blocks out of `FIFOAS` / `FIFOBS`, the engine takes them with `CPCTL`. Left = ITER / ITERidle * WAITidle / CLK:
+
+   | stream | mode | time for 256 KB | rate | CPU time left |
+   |---|---|---|---|---|
+   | 16 sectors | CPU copy | 289.7 ms | 0.90 MB/s | 7.6 % |
+   | 16 sectors | engine | 228.6 ms | 1.15 MB/s | 69.9 % |
+   | 4 sectors | CPU copy | 331.1 ms | 0.79 MB/s | 22.5 % |
+   | 4 sectors | engine | 262 ms | 1.00 MB/s | 79.0 % |
+
+   The engine takes the copy off the CPU: with 16-sector streams the CPU has 9 times the time left (7.6 % to 69.9 %) and the stream takes 21 % less time. The prediction above (CPU copy 20 %, engine 75 to 80 %) was
+   too optimistic for the CPU copy of long streams (the copy plus the command traffic need 92 % of the CPU at this clock) and about right for the engine; what the engine does not give back (30 % at 16
+   sectors) is the command traffic, the polls, and the cache misses of the PSRAM that the engine's writes cause. `CHK 0000`: the 16 sectors of both modes are identical. The SIMH model passes the same tape
+   (`CHK 0000`; its timer is not modelled, the counters mean nothing there). One caveat: the work loop polls the CSR and writes to the PSRAM like a program; a program that only computes from the cache
+   would have more time left in both modes.
 5. **Board regression** as for the CMD18 run (`cpu_session.sh`): boot, `SDSCAN`, `COPY` + `DIFFERENCES`, `COPY *.* NL:` time on f11, vm2 and vm3 (the largest cores first).
 
 ### 4.4 Build checks

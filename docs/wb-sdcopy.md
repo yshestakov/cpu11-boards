@@ -81,8 +81,10 @@ IE (bit 6); the request line and the vector are shared (0200, BR5): `irq_o` is o
 | Target | LUT/ALU before -> with the engine | Logic | CLS (of 4320), free | Fmax before -> with (22.5 MHz needed) |
 |--------|-----------------------------------|-------|---------------------|---------------------------------------|
 | vm2 | 5963 -> 6319 (+356) | 77 % | 3728 (86 %), 592 | 30.9 -> 23.3 MHz (margin 0.8) |
-| f11 | 7308 -> 7731 (+423) | 94 % | 4254 (98 %), 66 | 34.7 -> 34.9 MHz |
-| vm3 | 7542 -> 7837 (+295) | 95 % | 4276 (98 %), 44 | 25.9 -> 25.5 MHz |
+| f11 | 7308 -> 7731 (+423); with `wb_arb` 7686 (+378) | 94 %; 8082 of 8640 (93 %) | 4254 (98 %), 66; with `wb_arb` 4245 | 34.7 -> 34.9 MHz; with `wb_arb` 34.8 |
+| vm3 | 7542 -> 7837 (+295); with `wb_arb` 7829 (+287) | 95 %; 8225 of 8640 (95 %) | 4276 (98 %), 44; with `wb_arb` 4271 | 25.9 -> 25.5 MHz; with `wb_arb` 24.5 (margin 2.0) |
+
+The rows "with `wb_arb`" are the rebuilds of 2026-12-29 after the arbiter became a module (same logic; the f11 build was loaded on the board (SRAM, 2026-12-29) and the tapes `sdcopy` (A .. F 0000, `PN 001F`, OK) and `sdcpuload` (CHK 0000; 16 sectors: CPU copy 7.6 % left, engine 69.9 %; the clocks equal the earlier runs within 0.01 %) were rerun with the same results; the vm3 build was not loaded; the vm2 6276 LUT / 29.5 MHz is the build after the split).
 
 The real engine is **larger than the stub** of the fit probe (+164 .. +209 LUT): about 300 .. 420 LUT, because it has the timeout, the I/O page check, the CMD / FIFO access check,
 `CPINT`, `DONE` / `ERR` with write-1-to-clear, and a 32-bit hold register. All three still place and meet 22.5 MHz, but the f11 and vm3 are at 98 % CLS and the vm2 lost 7.6 MHz of Fmax:

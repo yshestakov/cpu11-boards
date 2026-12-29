@@ -147,7 +147,15 @@ A CPU stub that issues requests with a programmable gap (0 .. 20 clocks) and a D
 
 ### 4.3 Handler and tapes (SIMH, then board)
 
-1. **SIMH model** (`/home/yu/work/simh`, `pdp11_sdio.c`): registers 12 .. 14 and the copy as an event of the model; `SDIO_STATS` gets counters (copies, double words).
+1. **SIMH model** (`/home/yu/work/simh`, `pdp11_sdio.c`, branch `feat/pdp11-sdio-copy` of the fork): **written (2026-12-28)**: registers 12 .. 14, CSR bit 4 `CPINT`, the copy as an event of a
+   second unit of the device (one double word per `CPDELAY` events, default 2), the ERR rules of 2.2 (GO / `CPADR` / `CPCNT` while BUSY, CMD write or FIFO read while BUSY, I/O page,
+   address beyond the memory), INIT stops it; registers `CPADR CPREM CPFB CPBUSY CPDONE CPERR CPINT CPDELAY NCP NCPW NCPERR` (`deposit` / `examine`). Differences from the RTL:
+   the model has a read pointer per FIFO (the controller has one shared pointer: the handler order of 2.2 is what makes both work), reads the FIFO word at once (no bridge arbitration),
+   and counts 0 = 256 double words from a 512-byte FIFO (the controller's FIFO is 1 KB). Not modelled: the timeout (a bus that never answers), CMD24 (read only engine).
+   Test: the tape `lib/soc/tst/sdcopy.s` (`sdcopy_nano.lda`, cases A .. F: 128 double words against the CPU read, one double word between guard words, the interrupt, GO while BUSY,
+   I/O page, RESET during a copy): `pdp11 tools/simh/bare.ini lib/soc/tst/sdcopy_nano.lda card.img` prints `A 0000 ... F 0000 PN <polls> OK`; passes at `CPDELAY` 0, 2 and 50;
+   three mutations of the model (halves swapped, GO while BUSY not an error, the event not cancelled by RESET) are caught after case F got its memory check (the first version missed the last).
+   The same tape is meant for the board (targets `<cpu>_psram_sd_rom_cp_22_5`); **it was not run on a board**. `SDIO_STATS` does not print the copy counters yet.
 2. **`SD.SYS` option `SDCPY`**: the block event `SDMEV` issues the next block command and the copy `GO` for the arrived block; the copy-done INT replaces the CPU copy
    loop (`SDMCP`). Partial blocks and the odd buffer addresses stay with the CPU loop (the engine needs a word-aligned memory address, count in double words).
    The SDT cases (`PR0`, `PR300`, `PR257`), `sd_test.sh sdt|fs`, `boot_test.sh`, `scan_cases.py` and the fault injection runs of `mb_faults.sh` must give the same result as without it.

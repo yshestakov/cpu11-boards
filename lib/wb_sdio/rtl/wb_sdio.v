@@ -86,6 +86,7 @@ module wb_sdio #(
    inout                sd_cmd_io,
    inout  [NUMIO-1:0]   sd_dat_io,       // DAT0 (and DAT1 .. DAT3 with NUMIO = 4)
    output               irq_o,
+   output               lvl_o,           // the level (INT | CPINT) & IE of the CSR (debug: the request that irq_o makes a pulse of); 0 with CSR = 0
    input                init_i,          // CSR = 1: clears IE and INT (INIT of the CPU); not used with CSR = 0 (tie it low)
 
    output [ADDR_W-1:0]  cp_adr_o,        // COPY = 1: the master port of the copy engine (writes only); unused (0) with COPY = 0
@@ -228,6 +229,7 @@ begin
    csr_q <= (csr_int | csr_cp) & csr_ie;
    csr_wq <= csr_wr;
 end
+assign lvl_o = (CSR != 0) ? ((csr_int | csr_cp) & csr_ie) : 1'b0;
 // a write of the CSR that leaves the level high pulses again: an event that came between the read of the ISR and its clearing write (the bit of the
 // other kind, or the same kind in the clock of the write) would otherwise never make an edge, and the handler waits for it for ever
 assign irq_o = (CSR != 0) ? ((csr_int | csr_cp) & csr_ie & (~csr_q | csr_wq)) : o_int;

@@ -76,6 +76,10 @@
 `define QA7_MEM_GNT 0               // 1 (with the DDR3) - the grant of the CPU is withdrawn while a RAM access is outstanding: the bus timer of the CPU stands still (wb_soc MEM_GNT)
 `endif
 
+`ifndef QA7_XDBG
+`define QA7_XDBG 0              // 1: counters of the interrupt request path of wb_soc in the panel statistics record (debug, replaces the cache counters)
+`endif
+
 `ifdef QA7_DDR3
 // The RAM of the PDP-11 is the DDR3 (boards/qa7/ddr3, docs/ddr3.md): MIG + the cache bridge wb_ddr3; the SoC clock is made from the
 // ui_clk (100 MHz) of the MIG by an MMCM (QA7_DDR3_DIV), the CPU is held in reset until the DDR3 is calibrated.
@@ -88,7 +92,7 @@
 `define QA7_MEM_CACHE_BL 8          // a line is a burst of 8 16-bit words
 `define QA7_STAT_TYPE 1             // the panel reports the cache counters of wb_ddr3 (statistics record type 1, 36 nibbles, docs/panel.md)
 `define QA7_STAT_NIBBLES 36
-`define QA7_PANEL_STAT {112'd0, cnt_hit, cnt_miss, cnt_evict, cnt_slow, lat_max}
+`define QA7_PANEL_STAT ((`QA7_XDBG != 0) ? {112'd0, xdbg} : {112'd0, cnt_hit, cnt_miss, cnt_evict, cnt_slow, lat_max})
 `ifndef QA7_DDR3_CACHE_AW
 `define QA7_DDR3_CACHE_AW 11        // lines of the cache: 2**11 = 2048 lines of 16 bytes = 32 KB
 `endif
@@ -292,6 +296,8 @@ wire [15:0] x_dat_w, x_dat_r;
 wire        x_cyc, x_stb, x_we, x_ack;
 wire  [1:0] x_sel;
 `ifdef QA7_SDCOPY
+wire        x_lvl;
+wire [143:0] xdbg;
 wire        x_irq;                // the interrupt of wb_sdio (vector 0200, BR5), latched by wb_soc (XIRQ)
 wire        x_init;               // INIT of the CPU: clears IE and INT of the CSR of wb_sdio
 wire [21:0] cp_adr;               // the copy engine of wb_sdio: the second master of wb_soc (DMA = 1, docs/wb-sdcopy.md)
@@ -322,6 +328,7 @@ wb_soc #(
 `ifdef QA7_SDIO
    .XSLV(1),
 `ifdef QA7_SDCOPY
+   .XDBG(`QA7_XDBG),
    .XIRQ(1),                        // SD.SYS is interrupt driven: vector 0200, BR5 (the default X_PRIO)
    .DMA(1),                         // the copy engine of wb_sdio: the second master and the arbiter
 `endif
@@ -407,7 +414,7 @@ wb_soc #(
    .x_we_o(x_we), .x_sel_o(x_sel), .x_ack_i(x_ack)
 `ifdef QA7_SDCOPY
    ,
-   .x_irq_i(x_irq), .x_init_o(x_init),
+   .x_irq_i(x_irq), .x_lvl_i(x_lvl), .xdbg_o(xdbg), .x_init_o(x_init),
    .dma_adr_i(cp_adr), .dma_dat_i(cp_dat), .dma_cyc_i(cp_cyc), .dma_stb_i(cp_stb), .dma_we_i(cp_we), .dma_sel_i(cp_sel), .dma_ack_o(cp_ack), .dma_gnt_o(cp_gnt)
 `endif
 `else
@@ -455,7 +462,7 @@ wb_sdio #(.ADDR_W(22), .LGFIFO(10), .BSWAP(1), .CSR(1), .COPY(1), .CLK_HZ(SYSCLK
    .wb_clk_i(sys_clk_p), .wb_rst_i(sys_rst), .sdclk_i(`QA7_SDCLK),
    .wb_adr_i(x_adr), .wb_dat_i(x_dat_w), .wb_dat_o(x_dat_r),
    .wb_cyc_i(x_cyc), .wb_stb_i(x_stb), .wb_we_i(x_we), .wb_sel_i(x_sel), .wb_ack_o(x_ack),
-   .sd_clk_o(qa7_sd_clk), .sd_cmd_io(qa7_sd_cmd), .sd_dat_io(qa7_sd_dat0), .irq_o(x_irq), .init_i(x_init),
+   .sd_clk_o(qa7_sd_clk), .sd_cmd_io(qa7_sd_cmd), .sd_dat_io(qa7_sd_dat0), .irq_o(x_irq), .lvl_o(x_lvl), .init_i(x_init),
    .cp_adr_o(cp_adr), .cp_dat_o(cp_dat), .cp_cyc_o(cp_cyc), .cp_stb_o(cp_stb), .cp_we_o(cp_we), .cp_sel_o(cp_sel), .cp_ack_i(cp_ack), .cp_gnt_i(cp_gnt),
    .m_cyc_i(sv_cyc), .m_stb_i(sv_stb), .m_we_i(sv_we), .m_adr_i(sv_adr), .m_dat_i(sv_dato), .m_sel_i(sv_sel), .m_stall_o(sv_stall), .m_ack_o(sv_ack), .m_dat_o(sv_dati)
 );

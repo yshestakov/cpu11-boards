@@ -136,7 +136,7 @@ wire        swp_sel   = (BSWAP != 0) && (wb_adr_i[5:3] == 3'b101);   // register
 wire        o_int;                                    // the pulse of the controller (in wb_clk_i)
 wire        o_err;                                    // ERR of the controller (bit 15 of its CMD word), a level
 wire        t_int, t_err;                             // the same in the clock of the controller
-reg         csr_ie, csr_int, csr_q, csr_cp;        // csr_cp: CPINT (COPY = 1)
+reg         csr_ie, csr_int, csr_q, csr_cp, csr_wq;        // csr_cp: CPINT (COPY = 1)
 wire        csr_wr    = req & csr_sel & wb_we_i & ~hi & wb_sel_i[0];
 
 wire        sd_stall, sd_ack;
@@ -226,8 +226,11 @@ begin
       if (cp_ev) csr_cp  <= 1'b1;
    end
    csr_q <= (csr_int | csr_cp) & csr_ie;
+   csr_wq <= csr_wr;
 end
-assign irq_o = (CSR != 0) ? ((csr_int | csr_cp) & csr_ie & ~csr_q) : o_int;
+// a write of the CSR that leaves the level high pulses again: an event that came between the read of the ISR and its clearing write (the bit of the
+// other kind, or the same kind in the clock of the write) would otherwise never make an edge, and the handler waits for it for ever
+assign irq_o = (CSR != 0) ? ((csr_int | csr_cp) & csr_ie & (~csr_q | csr_wq)) : o_int;
 
 // the second master takes the controller when the bridge is idle and gives it back when its cyc falls
 always @(posedge wb_clk_i)

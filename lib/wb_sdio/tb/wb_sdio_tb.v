@@ -183,6 +183,29 @@ initial begin
    wr16(R_CSR * 4, 16'h00C0, 2'b01);
    rd16(R_CSR * 4, v[15:0]);
    if (v[15:0] !== 16'h0040) begin $display("FAIL: INT not cleared: CSR %h", v[15:0]); errors = errors + 1; end
+   // the ISR of SD.SYS reads the CSR, an event of the other kind arrives, then the ISR clears the bits it read: the level (INT | CPINT) & IE does not fall,
+   // so there is no rising edge, and the event would be stranded (f11 with the SD controller in the CPU clock). A write that leaves the level high pulses again.
+   begin : strand
+      integer p0;
+      wr16(R_CSR * 4, 16'h00C0, 2'b01);                    // IE = 1, INT = 0 (a clear of the INT of the step above)
+      p0 = irqs;
+      @(negedge clk); dut.csr_int = 1'b1;                  // an event of the first kind: INT (the pulse is the one the ISR is serving)
+      repeat (4) @(posedge clk);
+      @(negedge clk); dut.csr_cp = 1'b1;                   // the second event arrives after the ISR read the CSR
+      repeat (2) @(posedge clk);
+      if (irqs - p0 !== 1) begin $display("FAIL: strand: %0d pulses before the clear (1 expected)", irqs - p0); errors = errors + 1; end
+      p0 = irqs;
+      wr16(R_CSR * 4, 16'h0080 | 16'h0040, 2'b01);         // the ISR clears INT, which it read
+      repeat (6) @(posedge clk);
+      rd16(R_CSR * 4, v[15:0]);
+      $display("strand: CSR %h, %0d pulses since", v[15:0], irqs - p0);
+      if (v[15:0] !== 16'h0050) begin $display("FAIL: strand: CSR %h (0050: CPINT and IE) expected", v[15:0]); errors = errors + 1; end
+      if (irqs - p0 !== 1) begin $display("FAIL: strand: the write that leaves CPINT pending gave %0d pulses (1 expected)", irqs - p0); errors = errors + 1; end
+      wr16(R_CSR * 4, 16'h0050, 2'b01);                    // clear CPINT
+      repeat (6) @(posedge clk);
+      rd16(R_CSR * 4, v[15:0]);
+      if (v[15:0] !== 16'h0040 || irqs - p0 !== 1) begin $display("FAIL: strand: after the clear CSR %h, %0d pulses (0040, 1 expected)", v[15:0], irqs - p0); errors = errors + 1; end
+   end
    // a command with IE = 1: one pulse at the end of the command
    command((CMD | R1 | SDIO_ERR) + 8, 32'h1AA, st, rsp);                 // CMD8
    repeat (20) @(posedge clk);

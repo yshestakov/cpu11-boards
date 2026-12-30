@@ -498,4 +498,17 @@ Findings:
 | vm3 | `vm3_ddr3_sd_rom_cp_cc85` | **85 MHz** (50) | +0.108 / +0.020 ns | 1.0 s | 57 clocks, 671 ns |
 | lsi | `lsi_ddr3_sd_rom_cp_cc85` | **85 MHz** (50) | +0.337 / +0.008 ns | 1.1 s | 57 clocks, 671 ns |
 | t11 | - | not built (RT-11 on the t11 is postponed) | - | - | - |
+
+  FPGA resources of the same builds (Vivado 2023.2, `impl_1` placed utilization; **the whole design**: CPU, SoC, MIG and DDR3 bridge, `wb_sdio` with the copy engine, `wb_uart_mux`, boot ROM; XC7A35T: 20800 LUTs, 41600 registers, 50 block RAM tiles, 0 DSPs used, 76 of 170 IO pins):
+
+| CPU | SoC clock | Slice LUTs | Slice registers | Slices | Block RAM tiles (RAMB36 + RAMB18) |
+|-----|-----------|------------|-----------------|--------|-----------------------------------|
+| vm1 | 120 MHz | 8634 (41.5 %) | 7534 (18.1 %) | 3024 (37.1 %) | 3.5 (2 + 3) |
+| f11 | 115 MHz | 11371 (54.7 %) | 8364 (20.1 %) | 3637 (44.6 %) | 4 (2 + 4) |
+| vm2 | 95 MHz | 8862 (42.6 %) | 7696 (18.5 %) | 3089 (37.9 %) | 3.5 (2 + 3) |
+| am4 | 90 MHz | 7893 (38.0 %) | 7299 (17.5 %) | 2818 (34.6 %) | 5.5 (4 + 3) |
+| vm3 | 85 MHz | 9904 (47.6 %) | 8534 (20.5 %) | 3424 (42.0 %) | 3.5 (2 + 3) |
+| lsi | 85 MHz | 8507 (40.9 %) | 7497 (18.0 %) | 2992 (36.7 %) | 4.5 (3 + 3) |
+
+  The f11 is the largest (11.4 k LUTs), the am4 the smallest in LUTs but with the most block RAM.
 - The vm2 at 100 MHz is at the edge of timing with every change of the logic (+0.142, -0.001, -0.203 ns in three builds): the path is in the CPU core.

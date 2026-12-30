@@ -13,7 +13,8 @@ module wb_ddr3_mig #(
    parameter PRELOAD_LINES = 0,
    parameter ACK_HOLD      = 1,
    parameter IMG_WIDE      = 0,
-   parameter MEMF          = ""
+   parameter MEMF          = "",
+   parameter CDC           = 0         // 1: the cache in wb_clk_i (any clock), only whole lines cross into ui_clk (wb_ddr3_cc); 0: the bridge in ui_clk
 )(
    // DDR3 pins
    inout  [15:0]  ddr3_dq,
@@ -38,7 +39,9 @@ module wb_ddr3_mig #(
    output         ui_rst,               // synchronous, active high
    output         init_calib_complete,
 
-   // Wishbone slave, ui_clk
+   // Wishbone slave: ui_clk (CDC = 0), or wb_clk_i / wb_rst_i (CDC = 1; unused otherwise)
+   input          wb_clk_i,
+   input          wb_rst_i,
    input  [ADDR_W-1:0] wb_adr_i,
    input  [15:0]  wb_dat_i,
    output [15:0]  wb_dat_o,
@@ -107,6 +110,40 @@ mig_7series_0 u_mig
    .sys_rst             (sys_rst)
 );
 
+generate if (CDC) begin : g_cc
+wb_ddr3_cc #(.ADDR_W(ADDR_W), .CACHE_AW(CACHE_AW), .PRELOAD_LINES(PRELOAD_LINES), .IMG_WIDE(IMG_WIDE), .MEMF(MEMF)) bridge_cc
+(
+   .wb_clk_i            (wb_clk_i),
+   .wb_rst_i            (wb_rst_i),
+   .ui_clk_i            (ui_clk),
+   .ui_rst_i            (ui_rst),
+   .wb_adr_i            (wb_adr_i),
+   .wb_dat_i            (wb_dat_i),
+   .wb_dat_o            (wb_dat_o),
+   .wb_cyc_i            (wb_cyc_i),
+   .wb_we_i             (wb_we_i),
+   .wb_sel_i            (wb_sel_i),
+   .wb_stb_i            (wb_stb_i),
+   .wb_ack_o            (wb_ack_o),
+   .init_calib_complete (init_calib_complete),
+   .app_addr            (app_addr),
+   .app_cmd             (app_cmd),
+   .app_en              (app_en),
+   .app_rdy             (app_rdy),
+   .app_wdf_data        (app_wdf_data),
+   .app_wdf_mask        (app_wdf_mask),
+   .app_wdf_wren        (app_wdf_wren),
+   .app_wdf_end         (app_wdf_end),
+   .app_wdf_rdy         (app_wdf_rdy),
+   .app_rd_data         (app_rd_data),
+   .app_rd_data_valid   (app_rd_data_valid),
+   .cnt_hit             (cnt_hit),
+   .cnt_miss            (cnt_miss),
+   .cnt_evict           (cnt_evict),
+   .lat_max             (lat_max),
+   .cnt_slow            (cnt_slow)
+);
+end else begin : g_ui
 wb_ddr3 #(.ADDR_W(ADDR_W), .CACHE_AW(CACHE_AW), .PRELOAD_LINES(PRELOAD_LINES), .ACK_HOLD(ACK_HOLD), .IMG_WIDE(IMG_WIDE), .MEMF(MEMF)) bridge
 (
    .wb_clk_i            (ui_clk),
@@ -137,5 +174,6 @@ wb_ddr3 #(.ADDR_W(ADDR_W), .CACHE_AW(CACHE_AW), .PRELOAD_LINES(PRELOAD_LINES), .
    .lat_max             (lat_max),
    .cnt_slow            (cnt_slow)
 );
+end endgenerate
 
 endmodule

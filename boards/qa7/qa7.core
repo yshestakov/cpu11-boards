@@ -48,6 +48,11 @@ filesets:
 
   # the crossing of wb_sdio ASYNC = 1 (QA7_SDASYNC): bounded paths between the clock of the SoC and the 50 MHz clock of the SD controller
   # read last: it needs the clocks that qa7.xdc and the MMCMs define (the files are read in the order of the fileset list)
+  # the crossing of the DDR3 cache (QA7_DDR3_CDC): last, after qa7.xdc and the MIG constraints created the clocks
+  ddr3_cdc:
+    files:
+      - syn/qa7_ddr3_cdc.xdc: {file_type: xdc}
+
   sd_async:
     files:
       - syn/qa7_sd_async.xdc: {file_type: xdc}
@@ -537,6 +542,13 @@ targets:
     flags: {cpu_vm3: true, image_none: true}
     parameters: [WB_SOC_CPU=cpu_adapt_vm3, QA7_CPU_ID=3, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=1, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=50000000, QA7_LINK_BAUD=925000, QA7_MEM_AW=15, QA7_DDR3_CACHE_AW=9, QA7_DDR3_IMG_LINES=0, QA7_MEM_GNT=1, QA7_BOOT_ROM=1, QA7_READER=1, QA7_READER_FIFO_AW=5, QA7_SDIO=true, QA7_SDCOPY=true, QA7_SDASYNC=true, QA7_TIMER=1]
 
+  vm3_ddr3_sd_rom_cp_cc85:
+    <<: *default
+    description: VM3 SoC at 85 MHz (the MMCM VCO 850 MHz, divider 10), the RAM in the DDR3 (64 KB window), boot ROM, microSD slot (wb_sdio) with the copy engine, for SD.SYS (RT-11), the SD controller in its own 50 MHz clock (wb_sdio ASYNC = 1), the cache of the DDR3 bridge in the clock of the SoC (wb_ddr3_cc)
+    filesets: [rtl, ddr3, ddr3_ip, constraints_sd, sdio, ddr3_cdc, sd_async]
+    flags: {cpu_vm3: true, image_none: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm3, QA7_CPU_ID=3, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=1, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=85000000, QA7_LINK_BAUD=923000, QA7_DDR3_DIV=10, QA7_DDR3_MULT10=85, QA7_SD_DIV=17, QA7_DDR3_CDC=1, QA7_MEM_AW=15, QA7_DDR3_CACHE_AW=9, QA7_DDR3_IMG_LINES=0, QA7_MEM_GNT=1, QA7_BOOT_ROM=1, QA7_READER=1, QA7_READER_FIFO_AW=5, QA7_SDIO=true, QA7_SDCOPY=true, QA7_SDASYNC=true, QA7_TIMER=1]
+
   lsi_ddr3_sd_rom_cp:
     <<: *default
     description: LSI SoC at 50 MHz, the RAM in the DDR3 (64 KB window), boot ROM, microSD slot (wb_sdio) with the copy engine, for SD.SYS (RT-11)
@@ -700,6 +712,18 @@ parameters:
   QA7_DDR3_DIV:
     datatype: int
     description: SoC clock of the DDR3 build = 800 MHz / DIV (16 - 50 MHz, 8 - 100 MHz)
+    paramtype: vlogdefine
+  QA7_DDR3_CDC:
+    datatype: int
+    description: 1 - the cache of the DDR3 bridge runs in the clock of the SoC, only lines cross into ui_clk (wb_ddr3_cc); any SoC clock from the MMCM of uipll
+    paramtype: vlogdefine
+  QA7_DDR3_MULT10:
+    datatype: int
+    description: "VCO of the MMCM of the SoC clock = 100 MHz * this / 10 (80 - 800 MHz, 85 - 850 MHz)"
+    paramtype: vlogdefine
+  QA7_SD_DIV:
+    datatype: int
+    description: divider of the VCO for the clock of the SD controller (QA7_SDASYNC), 16 at 800 MHz, 17 at 850 MHz
     paramtype: vlogdefine
   QA7_DDR3_ACK_HOLD:
     datatype: int

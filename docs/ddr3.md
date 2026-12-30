@@ -114,8 +114,25 @@ Simulation: `fusesoc run --target=sim_cc yshestakov:wb:wb_ddr3 --WBP=<SoC clock 
 random resets in the middle of a miss; it fails on any difference, on a read after an unfinished write, and if it is vacuous). PASS at 8.5, 9.1, 10, 7.692, 11.719, 13.333 and 20 ns, about 34500 accesses with 28000 misses and 13400 dirty evictions per run.
 Four mutations (no victim write, no wait for the line, a corrupted fill line, no ack toggle) are caught.
 
-Results on the board (RT-11 from the card, 6 resets each): vm3 85, lsi 85, am4 90, vm2 95, vm1 125 and f11 115 MHz, see [board-qa7.md](board-qa7.md). **Not measured:** `lat_max` of this bridge on the board (the f11 and am4 bus timers are 64 clocks, vm2 51: the
-longest access seen with the old bridge is 570 ns, 66 clocks at 115 MHz, but the timers did not fire in the RT-11 runs). The simulation does not model the refresh stalls.
+Results on the board (RT-11 from the card, 6 resets each): vm3 85, lsi 85, am4 90, vm2 95, vm1 120 / 125 and f11 115 MHz, see [board-qa7.md](board-qa7.md).
+
+**`lat_max` of `wb_ddr3_cc` on the board (2026-12-30)**, read with `cpu11_panel.py stats` after 3 resets with the RT-11 suite and `COPY *.* NL:` (about 1.9 M misses, 1.1 M write-backs, hit rate 99.8 to 99.9 % per run).
+`lat_max` and `cnt_slow` (threshold `SLOW_THR` = 62) count **SoC clocks** here:
+
+| CPU | SoC clock | longest access | in ns | over 62 clocks |
+|-----|-----------|----------------|-------|----------------|
+| vm3 | 85 MHz | 57 clocks | 671 ns | 0 |
+| lsi | 85 MHz | 57 clocks | 671 ns | 0 |
+| am4 | 90 MHz | 60 clocks | 667 ns | 0 |
+| vm2 | 95 MHz | 63 clocks | 663 ns | 1022 |
+| f11 | 115 MHz | 76 clocks | 661 ns | 15047 |
+| vm1 | 120 MHz | 79 clocks | 658 ns | 15100 |
+| vm1 | 125 MHz | 82 clocks | 656 ns | 20913 |
+
+- **The longest access is 656 to 671 ns whatever the SoC clock** (the old bridge: 570 ns). The 90 to 100 ns more are the two crossings of a miss and the wait for the victim write; the maximum itself comes from the refresh and calibration stalls of the MIG.
+- **The bus timers did not fire** although the f11 (76 clocks against 64), vm1 (79, 82) and vm2 (63 against 51) exceed their limits: the grant `MEM_GNT` stops the bus timer while the DDR3 answers (below), so the limit does not apply to DDR3 accesses.
+- **The panel shows wrong nanoseconds for the `_cc` targets**: `qa7_top.v` reports `ui_clk` (100 MHz) as the memory clock (`QA7_MEM_10KHZ` 10000), so `cpu11_panel.py stats` prints `57 clocks = 570 ns` where it is 57 clocks of 85 MHz = 671 ns. Divide the clocks by the SoC clock yourself
+  (the panel `info` shows it). Setting `QA7_MEM_10KHZ` to the SoC clock when `QA7_DDR3_CDC = 1` fixes it; not done yet (it changes the RTL, the `_cc` bitstreams above were measured without it).
 
 ## Simulation in xsim
 

@@ -1,0 +1,38 @@
+CAPI=2:
+name: yshestakov:wb:wb_spiflash:0.1.0
+description: Read-only reader of a serial NOR flash (opcodes 9F, 05, 03 only) as a Wishbone slave, for the SPI flash of the Tang Nano 9K (docs/spiflash.md)
+
+filesets:
+  rtl:
+    files:
+      - rtl/wb_spiflash.v
+    file_type: verilogSource
+
+  tb:
+    files:
+      - tb/wb_spiflash_tb.v
+    file_type: verilogSource
+
+targets:
+  default: &default
+    filesets: [rtl]
+    toplevel: wb_spiflash
+
+  lint:
+    <<: *default
+    description: Elaborate the component alone
+    default_tool: icarus
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  sim:
+    description: Simulate wb_spiflash against a model of a serial NOR flash (the opcodes on MOSI are checked, setup / hold, back to back operations, reset; about 3 s)
+    default_tool: icarus
+    filesets: [rtl, tb]
+    toplevel: wb_spiflash_tb
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+# vim: set ts=2 sw=2 et:

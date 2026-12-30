@@ -136,6 +136,9 @@ PSRAM_SOC = [
     ('lsi_psram_sd_rom_cp_22_5', 'lsi', 'image_none', 15, 0, 'the copy engine of wb_sdio (COPY = 1, docs/wb-sdcopy.md) and the arbiter of wb_soc (DMA = 1), with the boot ROM and the paper tape reader', 22.5),
     ('am4_psram_sd_rom_cp_22_5', 'am4', 'image_none', 15, 0, 'the copy engine of wb_sdio (COPY = 1, docs/wb-sdcopy.md) and the arbiter of wb_soc (DMA = 1), with the boot ROM and the paper tape reader', 22.5),
     ('t11_psram_sd_rom_cp_22_5', 't11', 'image_none', 15, 0, 'the copy engine of wb_sdio (COPY = 1, docs/wb-sdcopy.md) and the arbiter of wb_soc (DMA = 1), with the boot ROM and the paper tape reader', 22.5),
+
+    # the read-only probe of the SPI flash of the board (wb_spiflash on the x_* port instead of the SD card, docs/spiflash.md): the tape lib/soc/tst/sfprobe_nano.lda
+    ('f11_psram_flash_rom_22_5', 'f11', 'image_none', 15, 0, 'the read-only reader of the SPI flash (wb_spiflash, docs/spiflash.md) on the x_* port instead of the SD card, with the boot ROM and the paper tape reader', 22.5),
     ('f11_psram_sd_rom_22_5', 'f11', 'image_none', 15, 0, 'the boot ROM and the paper tape reader, the program is an .lda tape (the SD card tests)', 22.5),
     ('t11_psram_sd_rom_22_5', 't11', 'image_none', 15, 0, 'the boot ROM and the paper tape reader, the program is an .lda tape (the SD card tests)', 22.5),
     ('lsi_psram_sd_rom_49_5', 'lsi', 'image_none', 15, 0, 'the boot ROM and the paper tape reader, the program is an .lda tape (the SD card tests)', 49.5),]
@@ -216,13 +219,16 @@ def generate():
         sd = '_psram_sd_' in tname
         if sd:
             extra = dict(extra, SDIO=1)
+        fl = '_psram_flash_' in tname
+        if fl:
+            extra = dict(extra, SPIFLASH=1)
         if '_sd_rom_cp_' in tname:   # the copy engine (docs/wb-sdcopy.md): wb_sdio COPY = 1 and the arbiter DMA = 1
             extra = dict(extra, SDCOPY=1)
         lines += ["`define NANO9K_%s %s" % (k, v) for k, v in extra.items()]
         files['syn/nano9k_%s.v' % tname] = '\n'.join(lines) + '\n'
         regions['psram_soc'][0] += "  defs_%s:\n    files:\n      - syn/nano9k_%s.v: {file_type: verilogSource}\n\n" % (tname, tname)
         regions['psram_soc'][1] += ("  %s:\n    <<: *default\n    description: %s SoC at %g MHz with the RAM in the embedded PSRAM, %s\n"
-                                    "    filesets: [defs_%s, %srtl, psram_soc, constraints]\n    flags: {%s: true, %s: true}\n\n" % (tname, cpu.upper(), f, what, tname, 'sdio, ' if sd else '', 'cpu_' + cpu, img))
+                                    "    filesets: [defs_%s, %srtl, psram_soc, constraints]\n    flags: {%s: true, %s: true}\n\n" % (tname, cpu.upper(), f, what, tname, 'sdio, ' if sd else ('spiflash, ' if fl else ''), 'cpu_' + cpu, img))
     return files, regions
 
 

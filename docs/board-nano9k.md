@@ -126,3 +126,8 @@ The Micro SDXC card meets following key specifications:
 * File System: exFAT by default (supports files larger than 4 GB; requires an SDXC-compatible host).
 * Voltage: Nominal 2.7 V–3.6 V (3.3 V standard signaling; UHS-I modes can negotiate lower signaling voltage on supported hosts)
 
+
+## SPI flash (read-only probe)
+
+The 32 Mbit flash of the board (PUYA P25Q32U) is on the MSPI pins 59 (SCK), 60 (CS#), 61 (MOSI), 62 (MISO) of bank 1 (3.3 V); the project needs `set_option -use_mspi_as_gpio 1`. Target
+`f11_psram_flash_rom_22_5` (`wb_spiflash` on the `x_*` port instead of the SD card, 22.5 MHz, Fmax 35.7 MHz in the build report) and the tape `lib/soc/tst/sfprobe_nano.lda`. Run on the board (SRAM load): ID `85 60 16`, 4 MB, blank in the samples (not the configuration source of the FPGA): [spiflash.md](spiflash.md).

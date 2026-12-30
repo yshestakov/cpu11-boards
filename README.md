@@ -23,6 +23,7 @@ modules `wbc_mem` / `wbc_mem_32k`.
     lib/wb_{uart,vic,rst,timer,mem,gpio}/   Wishbone peripherals, one core each
     lib/wb_psram/               HyperBus controller + cache for the embedded PSRAM of the Tang Nano 9K (docs/psram.md)
     lib/wb_sdio/                microSD controller bridge (ZipCPU sdspi); COPY = 1: copy engine FIFO to memory (docs/wb-sdcopy.md, lib/wb_sdio/tb/run_copy_tb.sh)
+    lib/wb_spiflash/            read-only reader of the SPI flash of the Tang Nano 9K (only the opcodes 9F, 05, 03; docs/spiflash.md), target f11_psram_flash_rom_22_5, tape lib/soc/tst/sfprobe.s
     lib/wb_uart_mux/            serial link multiplexer (escape framing, byte-stream channels)
     tools/cpu11_mux.py          host side of wb_uart_mux (PTY per channel), see its --help
     tools/rt11sd_map.py         exFAT volumes of the RT-11 SD handler: mapping of RT11SDIO.INI, boot record of sector 1 (docs/rt11_sd.md)

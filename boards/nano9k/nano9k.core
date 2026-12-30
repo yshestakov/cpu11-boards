@@ -475,6 +475,10 @@ filesets:
     files:
       - syn/nano9k_t11_psram_sd_rom_cp_22_5.v: {file_type: verilogSource}
 
+  defs_f11_psram_flash_rom_22_5:
+    files:
+      - syn/nano9k_f11_psram_flash_rom_22_5.v: {file_type: verilogSource}
+
   defs_f11_psram_sd_rom_22_5:
     files:
       - syn/nano9k_f11_psram_sd_rom_22_5.v: {file_type: verilogSource}
@@ -542,6 +546,12 @@ filesets:
     files:
       - syn/nano9k_sd.cst: {file_type: CST}
     depend: ["yshestakov:wb:wb_sdio"]
+
+  # the SPI flash of the board (macro NANO9K_SPIFLASH): the MSPI pins 59 .. 62 and the read-only reader (docs/spiflash.md); the target needs set_option -use_mspi_as_gpio 1 (gw_fusesoc.sh)
+  spiflash:
+    files:
+      - syn/nano9k_flash.cst: {file_type: CST}
+    depend: ["yshestakov:wb:wb_spiflash"]
 
 targets:
   default: &default
@@ -1207,6 +1217,12 @@ targets:
     description: T11 SoC at 22.5 MHz with the RAM in the embedded PSRAM, the copy engine of wb_sdio (COPY = 1, docs/wb-sdcopy.md) and the arbiter of wb_soc (DMA = 1), with the boot ROM and the paper tape reader
     filesets: [defs_t11_psram_sd_rom_cp_22_5, sdio, rtl, psram_soc, constraints]
     flags: {cpu_t11: true, image_none: true}
+
+  f11_psram_flash_rom_22_5:
+    <<: *default
+    description: F11 SoC at 22.5 MHz with the RAM in the embedded PSRAM, the read-only reader of the SPI flash (wb_spiflash, docs/spiflash.md) on the x_* port instead of the SD card, with the boot ROM and the paper tape reader
+    filesets: [defs_f11_psram_flash_rom_22_5, spiflash, rtl, psram_soc, constraints]
+    flags: {cpu_f11: true, image_none: true}
 
   f11_psram_sd_rom_22_5:
     <<: *default

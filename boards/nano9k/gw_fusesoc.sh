@@ -4,7 +4,8 @@
 # The bitstream is <build_root>/.../impl/pnr/project.fs, its timing report impl/pnr/project_tr_content.html; the script prints
 # the path and the maximum frequencies of the system clocks. It does not program the board (gw.sh load <file.fs>).
 # GW_OPTS="-place_option 1;-route_option 2" adds set_option lines (separated by ;), GW_TAG=name is appended to the default build root.
-# Per-target default of GW_OPTS (when GW_OPTS is unset or empty): vm3_psram_sd_rom_22_5 uses place 0 / route 2 (the default p1 r2 left 1 net unrouted, PR0004, docs/sdcard.md).
+# Per-target default of GW_OPTS (when GW_OPTS is unset or empty): vm3_psram_sd_rom_22_5 uses place 0 / route 2 (the default p1 r2 left 1 net unrouted, PR0004, docs/sdcard.md);
+# <cpu>_psram_flash_* use -use_mspi_as_gpio 1 (the pins of the SPI flash).
 set -euo pipefail
 T=${1:?usage: $0 <target> [build_root]}
 ROOT=${2:-$HOME/work/tmp/nano9k-$T${GW_TAG:+-$GW_TAG}}
@@ -16,7 +17,10 @@ mkdir -p "$ROOT"
    || { tail -20 "$ROOT/fusesoc.log"; exit 1; }
 W=$(echo "$ROOT"/yshestakov_boards_nano9k_*/"$T"-icarus)
 cd "$W"
-case "$T" in vm3_psram_sd_rom_22_5) GW_OPTS=${GW_OPTS:-"-place_option 0;-route_option 2"};; esac
+case "$T" in
+  vm3_psram_sd_rom_22_5) GW_OPTS=${GW_OPTS:-"-place_option 0;-route_option 2"};;
+  *_psram_flash_*) GW_OPTS=${GW_OPTS:-"-use_mspi_as_gpio 1"};;    # the MSPI pins (the SPI flash of the board) are ordinary I/O: docs/spiflash.md
+esac
 OPT=()
 IFS=";" read -ra O <<< "${GW_OPTS:-}"
 for o in "${O[@]}"; do [ -n "$o" ] && OPT+=(--option "$o"); done

@@ -1,0 +1,11 @@
+// The SPI flash of the Tang Nano 9K (PUYA P25Q32U, 32 Mbit) for the ports sf_* of nano9k_top.v (macro NANO9K_SPIFLASH): the MSPI pins of the FPGA, bank 1, 3.3 V
+// (Tang_nano_9K_3674_schematics.pdf: PIN59 IOR12B MCLK, PIN60 IOR12A MCS_N, PIN61 IOR11B MO (SI), PIN62 IOR11A MI (SO); WP# / SIO2 and RESET# / SIO3 of the flash are pulled up to 3.3 V
+// by 4.7 kOhm resistors, no FPGA pin). The project needs `set_option -use_mspi_as_gpio 1` (gw_fusesoc.sh sets it for the targets <cpu>_psram_flash_*).
+IO_LOC  "sf_clk"   59;
+IO_PORT "sf_clk"   IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC  "sf_cs_n"  60;
+IO_PORT "sf_cs_n"  IO_TYPE=LVCMOS33 PULL_MODE=UP DRIVE=8;
+IO_LOC  "sf_mosi"  61;
+IO_PORT "sf_mosi"  IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC  "sf_miso"  62;
+IO_PORT "sf_miso"  IO_TYPE=LVCMOS33 PULL_MODE=UP;

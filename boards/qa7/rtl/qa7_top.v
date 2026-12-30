@@ -83,7 +83,7 @@
 `define QA7_MEM_EXT 1
 `define QA7_MEM_TYPE 3              // reported by the panel: DDR3, 256 MB = 2**18 KB (MT41J128M16)
 `define QA7_MEM_KB_LOG2 18
-`define QA7_MEM_10KHZ 10000          // reported by the panel: ui_clk, 100 MHz, the clock of the latency counters
+`define QA7_MEM_10KHZ ((`QA7_DDR3_CDC != 0) ? ((`QA7_SYS_CLOCK + 5000) / 10000) : 10000)  // reported by the panel: the clock of the latency counters: ui_clk (100 MHz), with QA7_DDR3_CDC the SoC clock (wb_ddr3_cc counts its clocks)
 `define QA7_MEM_CACHE_AW `QA7_DDR3_CACHE_AW
 `define QA7_MEM_CACHE_BL 8          // a line is a burst of 8 16-bit words
 `define QA7_STAT_TYPE 1             // the panel reports the cache counters of wb_ddr3 (statistics record type 1, 36 nibbles, docs/panel.md)

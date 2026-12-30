@@ -469,10 +469,15 @@ Test (every CPU, after a reset): `SHOW CONFIGURATION`, `RUN SY:SDSCAN`, `COPY *.
 | `lsi_ddr3_sd_rom_cp_as` | 50 MHz | 25 MHz, own clock | ok | 1.3 s | ok, 6 of 6 resets | +0.906 / +0.008 |
 | `am4_ddr3_sd_rom_cp_as` | 50 MHz | 25 MHz, own clock | ok | 1.2 s | ok, 6 of 6 resets | +0.906 / +0.028 |
 | `vm3_ddr3_sd_rom_cp_cc85` (cache in the SoC clock, `QA7_DDR3_CDC`; ASYNC) | 85 MHz | 25 MHz, own clock | ok | 1.0 s, 6 of 6 resets | ok (4 copies, no differences) | +0.108 / +0.020 |
+| `vm3_ddr3_sd_rom_cp_cc85` rebuilt after the `MEM_10KHZ` change (default strategy), not run | 85 MHz | - | - | - | - | **-0.199** / +0.018 (6 endpoints, `io_dc_reg[5]` -> `wb_stb_reg` and 5 more, the MMU path of the vm3 core: 17 logic levels, 11.98 ns of 11.77 ns; the same RTL gave +0.108 before, so place and route) |
+| `vm3_ddr3_sd_rom_cp_cc85n` (strategy `Performance_NetDelay_low`), not run | 85 MHz | - | - | - | - | **-0.090** / +0.017 (4 endpoints) |
+| `vm3_ddr3_sd_rom_cp_cc85x` (strategy `Performance_ExtraTimingOpt`; `constraints_extra_sd`) | 85 MHz | 25 MHz, own clock | ok | 1.0 s | ok, 6 of 6 resets (4 copies, no differences, 15349 free blocks); longest DDR3 access 57 clocks = 671 ns, `stats` shows the right clock | **+0.062** / +0.003, 0 failing |
 | `lsi_ddr3_sd_rom_cp_cc85` (cache in the SoC clock; ASYNC) | 85 MHz | 25 MHz, own clock | ok | 1.1 s | ok, 6 of 6 resets | +0.337 / +0.008 |
 | `am4_ddr3_sd_rom_cp_cc90` (cache in the SoC clock; ASYNC) | 90 MHz | 25 MHz, own clock | ok | 1.0 s | ok, 6 of 6 resets | **-0.041** / +0.033 (2 endpoints in the core: `rom/q_reg_0` -> `seq/pc_reg[8]`) |
+| `am4_ddr3_sd_rom_cp_cc90x` (strategy `Performance_ExtraTimingOpt`, `constraints_extra_sd`) | 90 MHz | 25 MHz, own clock | ok | 1.0 s | ok, 6 of 6 resets (4 copies, no differences, 15349 free blocks); longest DDR3 access 60 clocks = 667 ns, 0 over 62 | **+0.037** / +0.013, 0 failing |
 | `vm2_ddr3_sd_rom_cp_cc95` (cache in the SoC clock; ASYNC) | 95 MHz | 25 MHz, own clock | ok | 0.9 s | ok, 6 of 6 resets | +0.097 / +0.022 |
 | `vm1_ddr3_sd_rom_cp_cc125` (cache in the SoC clock; ASYNC) | 125 MHz | 25 MHz, own clock | ok | 1.0 s | ok, 6 of 6 resets | **-0.030** / +0.021 (7 endpoints) |
+| `vm1_ddr3_sd_rom_cp_cc125x` (strategy `Performance_ExtraTimingOpt`, `constraints_extra_sd`) | 125 MHz | 25 MHz, own clock | ok | 1.0 s | ok, 6 of 6 resets (4 copies, no differences, 15349 free blocks); longest DDR3 access 82 clocks = 656 ns, 29998 over 62, no bus timeout | **+0.177** / +0.022, 0 failing |
 | `f11_ddr3_sd_rom_cp_cc115` (cache in the SoC clock; ASYNC) | 115 MHz | 25 MHz, own clock | ok | 1.0 s | ok, 6 of 6 resets | +0.019 / +0.032 |
 | `vm1_ddr3_sd_rom_cp_cc120` (cache in the SoC clock; ASYNC; VCO 1200 MHz) | 120 MHz | 25 MHz, own clock | ok | 1.0 s | ok, 6 of 6 resets | +0.077 / +0.005 |
 | `vm1_ddr3_sd_rom_cp_cc115` (cache in the SoC clock; ASYNC) | 115 MHz | 25 MHz, own clock | ok | 1.0 s | ok, 6 of 6 resets | +0.031 / +0.022 |
@@ -491,11 +496,11 @@ Findings:
 
 | CPU | target | SoC clock (before: `_as` target) | setup / hold slack | `COPY *.* NL:` | longest DDR3 access |
 |-----|--------|----------------------------------|--------------------|----------------|---------------------|
-| vm1 | `vm1_ddr3_sd_rom_cp_cc120` | **120 MHz** (100; 125 misses timing by 0.030 ns) | +0.077 / +0.005 ns | 1.0 s | 79 clocks, 658 ns |
+| vm1 | `vm1_ddr3_sd_rom_cp_cc125x` (ExtraTimingOpt; the default-strategy `_cc125` misses by 0.030 ns, `_cc120` closes) | **125 MHz** (100) | +0.177 / +0.022 ns | 1.0 s | 82 clocks, 656 ns |
 | f11 | `f11_ddr3_sd_rom_cp_cc115` | **115 MHz** (100) | +0.019 / +0.032 ns | 1.0 s | 76 clocks, 661 ns |
 | vm2 | `vm2_ddr3_sd_rom_cp_cc95` | **95 MHz** (100 misses timing) | +0.097 / +0.022 ns | 0.9 s | 63 clocks, 663 ns |
-| am4 | `am4_ddr3_sd_rom_cp_cc90` | **90 MHz** (50; misses setup by 0.041 ns) | -0.041 / +0.033 ns | 1.0 s | 60 clocks, 667 ns |
-| vm3 | `vm3_ddr3_sd_rom_cp_cc85` | **85 MHz** (50) | +0.108 / +0.020 ns | 1.0 s | 57 clocks, 671 ns |
+| am4 | `am4_ddr3_sd_rom_cp_cc90x` (ExtraTimingOpt; the default-strategy `_cc90` misses by 0.041 ns) | **90 MHz** (50) | +0.037 / +0.013 ns | 1.0 s | 60 clocks, 667 ns |
+| vm3 | `vm3_ddr3_sd_rom_cp_cc85x` (ExtraTimingOpt; the default-strategy `_cc85` closes or misses by 0.2 ns depending on the placement) | **85 MHz** (50) | +0.062 / +0.003 ns | 1.0 s | 57 clocks, 671 ns |
 | lsi | `lsi_ddr3_sd_rom_cp_cc85` | **85 MHz** (50) | +0.337 / +0.008 ns | 1.1 s | 57 clocks, 671 ns |
 | t11 | - | not built (RT-11 on the t11 is postponed) | - | - | - |
 

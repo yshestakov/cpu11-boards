@@ -79,6 +79,7 @@ module wb_soc #(
    parameter XSLV         = 0,           // 1 - one more slave at XSLV_BASE/XSLV_MASK on the x_* port (a peripheral of the board, e.g. the SD card), 0 - none
    parameter [21:0] XSLV_BASE = 22'o17777400,   //   (byte address, default: 64 bytes at 17777400)
    parameter [21:0] XSLV_MASK = 22'o17777700,
+   parameter XDBG         = 0,           // 1 - counters of the XIRQ request path (debug, xdbg_o)
    parameter XIRQ         = 0,           // 1 - interrupt request x_irq_i of the board peripheral (a pulse of one clock is enough, it is latched until the CPU takes the vector)
    parameter X_PRIO       = 3'o5,        //   XIRQ: priority (BR5)
    parameter [11:0] X_VEC = 12'o200,     //   XIRQ: vector
@@ -165,6 +166,8 @@ module wb_soc #(
    output   [1:0] x_sel_o,
    input          x_ack_i,
    input          x_irq_i,
+   input          x_lvl_i,            // XDBG: the level of the request in the peripheral (wb_sdio lvl_o)
+   output [143:0] xdbg_o,             // XDBG: {c_irq, c_iack, c_drop, c_merge, c_spur, c_stuck, state}, 0 otherwise
    output         x_init_o,           // INIT of the CPU (RESET instruction, reset): resets the peripheral (wb_sdio CSR = 1 clears IE and INT)
 
    // DMA = 1: the second master (the copy engine of wb_sdio, writes); ignored with DMA = 0
@@ -747,6 +750,31 @@ always @(posedge wb_clk or posedge vm_dclo)
    if (vm_dclo)             x_pend <= 1'b0;
    else if (x_iack | sys_init) x_pend <= 1'b0;
    else if (NX != 0 && x_irq_i) x_pend <= 1'b1;
+
+// XDBG: counters of the request path, free running from the configuration (take differences)
+generate
+if (XDBG != 0 && NX != 0)
+begin : g_xdbg
+   reg [31:0] c_irq = 0, c_iack = 0;
+   reg [15:0] c_drop = 0, c_merge = 0, c_spur = 0, c_stuck = 0, tmr = 0;
+   always @(posedge wb_clk)
+   begin
+      if (x_irq_i)                          c_irq   <= c_irq + 1'b1;
+      if (x_iack)                           c_iack  <= c_iack + 1'b1;
+      if (x_irq_i & (x_iack | sys_init))    c_drop  <= c_drop + 1'b1;        // the clear wins: the pulse is lost
+      if (x_irq_i & x_pend & ~x_iack)       c_merge <= c_merge + 1'b1;       // the request was already pending
+      if (x_iack & ~x_lvl_i)                c_spur  <= c_spur + 1'b1;        // the vector is taken while the device has no request
+      if (x_lvl_i & ~x_pend & ~x_irq_i)     tmr <= (tmr == 16'hFFFF) ? tmr : tmr + 1'b1;
+      else                                  tmr <= 16'h0000;
+      if (tmr == 16'hFFFE)                  c_stuck <= c_stuck + 1'b1;       // the level has been high without a request for 65 k clocks
+   end
+   assign xdbg_o = {c_irq, c_iack, c_drop, c_merge, c_spur, c_stuck, 14'd0, x_pend, x_lvl_i};
+end
+else
+begin : g_noxdbg
+   assign xdbg_o = 144'd0;
+end
+endgenerate
 
 // index of the sources in the VIC: wb_vic takes the LOWEST index among the pending requests whatever their priority, so the order follows the priority:
 // debug (7) 0, console receiver and transmitter (7), the board peripheral (X_PRIO, 5) last: a request that the PSW masks must not hide a console request of a higher level

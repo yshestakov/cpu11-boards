@@ -548,6 +548,13 @@ targets:
     flags: {cpu_vm3: true, image_none: true}
     parameters: [WB_SOC_CPU=cpu_adapt_vm3, QA7_CPU_ID=3, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=1, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=50000000, QA7_LINK_BAUD=925000, QA7_MEM_AW=15, QA7_DDR3_CACHE_AW=9, QA7_DDR3_IMG_LINES=0, QA7_MEM_GNT=1, QA7_BOOT_ROM=1, QA7_READER=1, QA7_READER_FIFO_AW=5, QA7_SDIO=true, QA7_SDCOPY=true, QA7_TIMER=1]
 
+  vm3_ddr3_sd_rom_cp_xd:
+    <<: *default
+    description: (debug, counters of the XIRQ path in the panel statistics) VM3 SoC at 50 MHz, the RAM in the DDR3 (64 KB window), boot ROM, microSD slot (wb_sdio) with the copy engine, for SD.SYS (RT-11)
+    filesets: [rtl, ddr3, ddr3_ip, constraints_sd, sdio]
+    flags: {cpu_vm3: true, image_none: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm3, QA7_CPU_ID=3, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=1, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=50000000, QA7_LINK_BAUD=925000, QA7_MEM_AW=15, QA7_DDR3_CACHE_AW=9, QA7_DDR3_IMG_LINES=0, QA7_MEM_GNT=1, QA7_BOOT_ROM=1, QA7_READER=1, QA7_READER_FIFO_AW=5, QA7_SDIO=true, QA7_SDCOPY=true, QA7_XDBG=1, QA7_TIMER=1]
+
   vm3_ddr3_sd_rom_cp_as:
     <<: *default
     description: VM3 SoC at 50 MHz, the RAM in the DDR3 (64 KB window), boot ROM, microSD slot (wb_sdio) with the copy engine, for SD.SYS (RT-11), the SD controller in its own 50 MHz clock (wb_sdio ASYNC = 1)
@@ -597,12 +604,26 @@ targets:
     flags: {cpu_f11: true, image_none: true}
     parameters: [WB_SOC_CPU=cpu_adapt_f11, QA7_CPU_ID=6, QA7_DDR3_DIV=8, QA7_DDR3_ACK_HOLD=1, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=0, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=100000000, QA7_LINK_BAUD=925000, QA7_MEM_AW=15, QA7_DDR3_CACHE_AW=9, QA7_DDR3_IMG_LINES=0, QA7_MEM_GNT=1, QA7_BOOT_ROM=1, QA7_READER=1, QA7_READER_FIFO_AW=5, QA7_SDIO=true, QA7_SDCOPY=true, QA7_TIMER=1, 'F11_FILE_MICROM_000="000.rom"', 'F11_FILE_MICROM_001="001.rom"', 'F11_FILE_MICROM_002="002.rom"']
 
+  f11_ddr3_sd_rom_cp_xd:
+    <<: *default
+    description: (debug, counters of the XIRQ path in the panel statistics) F11 SoC at 100 MHz, the RAM in the DDR3 (64 KB window), boot ROM, microSD slot (wb_sdio) with the copy engine, for SD.SYS (RT-11)
+    filesets: [rtl, ddr3, ddr3_ip, constraints_100_sd, sdio]
+    flags: {cpu_f11: true, image_none: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_f11, QA7_CPU_ID=6, QA7_DDR3_DIV=8, QA7_DDR3_ACK_HOLD=1, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=0, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=100000000, QA7_LINK_BAUD=925000, QA7_MEM_AW=15, QA7_DDR3_CACHE_AW=9, QA7_DDR3_IMG_LINES=0, QA7_MEM_GNT=1, QA7_BOOT_ROM=1, QA7_READER=1, QA7_READER_FIFO_AW=5, QA7_SDIO=true, QA7_SDCOPY=true, QA7_XDBG=1, QA7_TIMER=1, 'F11_FILE_MICROM_000="000.rom"', 'F11_FILE_MICROM_001="001.rom"', 'F11_FILE_MICROM_002="002.rom"']
+
   f11_ddr3_sd_rom_cp_as:
     <<: *default
     description: F11 SoC at 100 MHz, the RAM in the DDR3 (64 KB window), boot ROM, microSD slot (wb_sdio) with the copy engine, for SD.SYS (RT-11), the SD controller in its own 50 MHz clock (wb_sdio ASYNC = 1)
     filesets: [rtl, ddr3, ddr3_ip, constraints_100_sd, sdio, sd_async]
     flags: {cpu_f11: true, image_none: true}
     parameters: [WB_SOC_CPU=cpu_adapt_f11, QA7_CPU_ID=6, QA7_DDR3_DIV=8, QA7_DDR3_ACK_HOLD=1, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=0, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=100000000, QA7_LINK_BAUD=925000, QA7_MEM_AW=15, QA7_DDR3_CACHE_AW=9, QA7_DDR3_IMG_LINES=0, QA7_MEM_GNT=1, QA7_BOOT_ROM=1, QA7_READER=1, QA7_READER_FIFO_AW=5, QA7_SDIO=true, QA7_SDCOPY=true, QA7_SDASYNC=true, QA7_TIMER=1, 'F11_FILE_MICROM_000="000.rom"', 'F11_FILE_MICROM_001="001.rom"', 'F11_FILE_MICROM_002="002.rom"']
+
+  f11_ddr3_sd_rom_cp_as_xd:
+    <<: *default
+    description: (debug, counters of the XIRQ path in the panel statistics) F11 SoC at 100 MHz, the RAM in the DDR3 (64 KB window), boot ROM, microSD slot (wb_sdio) with the copy engine, for SD.SYS (RT-11), the SD controller in its own 50 MHz clock (wb_sdio ASYNC = 1)
+    filesets: [rtl, ddr3, ddr3_ip, constraints_100_sd, sdio, sd_async]
+    flags: {cpu_f11: true, image_none: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_f11, QA7_CPU_ID=6, QA7_DDR3_DIV=8, QA7_DDR3_ACK_HOLD=1, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=0, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=100000000, QA7_LINK_BAUD=925000, QA7_MEM_AW=15, QA7_DDR3_CACHE_AW=9, QA7_DDR3_IMG_LINES=0, QA7_MEM_GNT=1, QA7_BOOT_ROM=1, QA7_READER=1, QA7_READER_FIFO_AW=5, QA7_SDIO=true, QA7_SDCOPY=true, QA7_XDBG=1, QA7_SDASYNC=true, QA7_TIMER=1, 'F11_FILE_MICROM_000="000.rom"', 'F11_FILE_MICROM_001="001.rom"', 'F11_FILE_MICROM_002="002.rom"']
 
   # f11_ddr3_sd_rom_cp at 50 MHz (the 100 MHz target stops in COPY *.* NL:, see docs/board-qa7.md)
   f11_ddr3_sd_rom_cp_50:
@@ -828,6 +849,10 @@ parameters:
   QA7_SDASYNC:
     datatype: bool
     description: with QA7_SDCOPY and the DDR3, the SD controller runs in its own 50 MHz clock (the second output of the MMCM uipll, wb_sdio ASYNC = 1, constraints in syn/qa7_sd_async.xdc)
+    paramtype: vlogdefine
+  QA7_XDBG:
+    datatype: int
+    description: 1 - debug, counters of the XIRQ request path of wb_soc (XDBG) in the panel statistics record instead of the cache counters
     paramtype: vlogdefine
   QA7_TIMER:
     datatype: int

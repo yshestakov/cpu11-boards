@@ -513,6 +513,20 @@ Findings:
 | lsi | `lsi_ddr3_sd_rom_cp_cc85` | **85 MHz** (50) | +0.337 / +0.008 ns | 1.1 s | 57 clocks, 671 ns |
 | t11 | - | not built (RT-11 on the t11 is postponed) | - | - | - |
 
+  **Re-run with the fixed `wb_sdio` (2026-12-30)** (the CSR write that leaves the level high pulses `irq_o` again, see the f11 finding below): each CPU was rebuilt from the tree with the fix and run on the board, 6 resets with the whole suite, 15349 free blocks, 4 `DIFFERENCES/BINARY` without differences at every reset, no `-E-` / `-F-` message. No regression on any CPU; a surplus pulse is taken by `SD.SYS` as a spurious interrupt (`SPUR`).
+
+| CPU | target | SoC clock | setup / hold slack (this build) | longest DDR3 access | accesses over 62 clocks (6 resets) |
+|-----|--------|-----------|---------------------------------|---------------------|-------------------------------------|
+| vm3 | `vm3_ddr3_sd_rom_cp_cc85x` | 85 MHz | +0.036 / +0.050 ns | 57 clocks, 671 ns | 0 |
+| vm1 | `vm1_ddr3_sd_rom_cp_cc125x` | 125 MHz | +0.012 / +0.035 ns | 81 clocks, 648 ns | 24655 |
+| vm2 | `vm2_ddr3_sd_rom_cp_cc95` | 95 MHz | +0.282 / +0.008 ns | 63 clocks, 663 ns | 671 |
+| am4 | `am4_ddr3_sd_rom_cp_cc90x` | 90 MHz | **-0.071** / +0.049 ns | 60 clocks, 667 ns | 0 |
+| lsi | `lsi_ddr3_sd_rom_cp_cc85` | 85 MHz | +0.199 / +0.023 ns | 57 clocks, 671 ns | 0 |
+| f11 | `f11_ddr3_sd_rom_cp_xd` (100 MHz, no ASYNC, counters; the fix on its own) | 100 MHz | +0.455 / +0.016 ns | not read (the statistics record holds the XDBG counters) | - |
+
+  - **The slack is not reproducible between builds of the same target.** A change of a few gates in `wb_sdio` moved the placement: the vm3 `_cc85x` went from +0.062 to +0.036 ns, the vm1 `_cc125x` from +0.177 to +0.012 ns, the lsi from +0.337 to +0.199 ns, the vm2 from +0.097 to +0.282 ns, and the **am4 `_cc90x` from +0.037 to -0.071 ns** (the target misses setup in this build; the board run was clean, but the 90 MHz am4 has no margin: another strategy, another seed or 88 MHz would be needed to close it). The timing numbers of the table above are of the earlier builds.
+  - **Not re-run:** the f11 at 115 MHz (`f11_ddr3_sd_rom_cp_cc115`, ASYNC) with the fixed `wb_sdio`; the f11 was tested at 100 MHz without ASYNC. The t11 has no RT-11 target.
+
   FPGA resources of the same builds (Vivado 2023.2, `impl_1` placed utilization; **the whole design**: CPU, SoC, MIG and DDR3 bridge, `wb_sdio` with the copy engine, `wb_uart_mux`, boot ROM; XC7A35T: 20800 LUTs, 41600 registers, 50 block RAM tiles, 0 DSPs used, 76 of 170 IO pins):
 
 | CPU | SoC clock | Slice LUTs | Slice registers | Slices | Block RAM tiles (RAMB36 + RAMB18) |

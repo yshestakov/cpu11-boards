@@ -10,6 +10,11 @@ filesets:
   rtl:
     files:
       - rtl/wb_ddr3.v
+      - rtl/wb_ddr3_cc.v
+    file_type: verilogSource
+  tb_cc:
+    files:
+      - tb/wb_ddr3_cc_tb.v
     file_type: verilogSource
 
 targets:
@@ -24,3 +29,20 @@ targets:
     tools:
       icarus:
         iverilog_options: [-g2005]
+
+  sim_cc:
+    <<: *default
+    description: wb_ddr3_cc (the cache in the clock of the SoC, a toggle handshake to ui_clk) against a model of the MIG user interface; clocks not related by a multiple (parameter WBP, ps), a reset in the middle of a miss now and then
+    filesets: [rtl, tb_cc]
+    toplevel: wb_ddr3_cc_tb
+    default_tool: icarus
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+    parameters: [WBP]
+
+parameters:
+  WBP:
+    datatype: int
+    description: clock period of the SoC in ps (ui_clk is 10000)
+    paramtype: vlogparam

@@ -356,7 +356,7 @@ wb_sdio #(.ADDR_W(22), .LGFIFO(10), .BSWAP(1), .CSR(1),
 `endif
 ) sdcard
 (
-   .wb_clk_i(sys_clk_p), .wb_rst_i(sys_rst),
+   .wb_clk_i(sys_clk_p), .wb_rst_i(sys_rst), .sdclk_i(sys_clk_p),
    .wb_adr_i(x_adr), .wb_dat_i(x_dat_w), .wb_dat_o(x_dat_r),
    .wb_cyc_i(x_cyc), .wb_stb_i(x_stb), .wb_we_i(x_we), .wb_sel_i(x_sel), .wb_ack_o(x_ack),
    .sd_clk_o(sd_clk), .sd_cmd_io(sd_cmd), .sd_dat_io(sd_dat0), .irq_o(x_irq), .init_i(x_init),

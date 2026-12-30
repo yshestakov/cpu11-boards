@@ -51,6 +51,10 @@
 // The SD clock is at most wb_clk_i / 4 (no DDR, no SERDES): the clock divider of the PHY register is relative to a 100 MHz clock, see wb_clk_i
 // in the header of sdio_top.v; at 50 MHz the divider values are half as fast.
 //
+// SD CLOCK (sdckgen.v, OPT_DDR = OPT_SERDES = 0): divider 0 .. 2 give wb_clk_i / 2, divider n >= 3 gives wb_clk_i / (4 (n - 2)) (a strobe every n - 2 clocks, four
+// strobes a period; wb_sdio_cap_tb counts the clocks between the edges of sd_clk_o). So 50 MHz at 100 MHz and the divider 2, which is over the 25 MHz of the default
+// speed mode (reads work, writes of a card fail), and 25 MHz at the divider 3. With CLK_HZ set, a write to the low byte of the PHY register (register 4) below DIV_MIN is raised to DIV_MIN, for both masters and the copy engine.
+//
 // Without a vendor IO primitive: the pins are inout ports with the generic IOBUF of the core yshestakov:ip:sdio (rtl/iobuf_generic.v).
 //
 module wb_sdio #(
@@ -59,10 +63,16 @@ module wb_sdio #(
    parameter NUMIO  = 1,                 // the data lines of the card: 1 (SD mode, 1 bit), 4 (the bus width 4 can be set: ACMD6 and the PHY register, bits 11:10 = 01)
    parameter BSWAP  = 0,                 // 1: the registers 10 / 11 are FIFOA / FIFOB with the byte order of the PDP-11 (see above), 0: none
    parameter CSR    = 0,                 // 1: the control and status word INT / IE at register 15 (see above), 0: none, irq_o is the pulse of the controller
+   parameter CLK_HZ = 0,                 // wb_clk_i in Hz, only for SD_MAX_HZ (0: unknown, the divider is not limited)
+   parameter SD_MAX_HZ = 25000000,       // with CLK_HZ: the highest SD clock; the divider written to the PHY register is raised to the smallest one that keeps the SD clock below it
+                                         // (25 MHz is the limit of the default speed mode of an SD card, CMD6 high speed is not used here)
+   parameter ASYNC  = 0,                 // 1: the controller (sdio_top, the SD pins) runs in sdclk_i, an unrelated clock; wb_sdio_cdc crosses the accesses (see there); CLK_HZ is then
+                                         // the frequency of sdclk_i (the divider limit is about the SD clock). 0: sdclk_i is not used
    parameter COPY   = 0                  // 1: FIT PROBE of the copy engine of docs/dma-plan.md, option B (registers 12 / 13, master port cp_*); needs BSWAP = 1 and CSR = 1; NOT a verified design
 )(
    input                wb_clk_i,
    input                wb_rst_i,
+   input                sdclk_i,         // ASYNC = 1: the clock of the controller; ASYNC = 0: not used (tie it to wb_clk_i)
    input  [ADDR_W-1:0]  wb_adr_i,        // byte address, bits [5:2] register, bit 1 half
    input  [15:0]        wb_dat_i,
    output reg [15:0]    wb_dat_o,
@@ -97,6 +107,9 @@ module wb_sdio #(
    output               m_ack_o,
    output [31:0]        m_dat_o
 );
+// DIV_MIN: 0 - no limit (CLK_HZ unknown, or wb_clk_i / 2 is not above SD_MAX_HZ); else the smallest divider n >= 3 with wb_clk_i / (4 (n - 2)) <= SD_MAX_HZ
+localparam integer DIV_Q   = (CLK_HZ + 4 * SD_MAX_HZ - 1) / (4 * SD_MAX_HZ);       // ceil(CLK_HZ / (4 SD_MAX_HZ)) = n - 2
+localparam [7:0]   DIV_MIN = (CLK_HZ == 0 || SD_MAX_HZ == 0 || CLK_HZ / 2 <= SD_MAX_HZ) ? 8'd0 : (DIV_Q < 1) ? 8'd3 : (DIV_Q > 253) ? 8'd255 : (DIV_Q + 2);
 localparam [2:0] S_IDLE = 3'd0, S_ISSUE = 3'd1, S_WAIT = 3'd2, S_DONE = 3'd3;
 
 reg  [2:0]  state;
@@ -120,8 +133,9 @@ wire [15:0] cp_rd;
 wire        cp_busy;
 wire        cp_sel    = (COPY != 0) && (wb_adr_i[5:3] == 3'b110 || wb_adr_i[5:2] == 4'd14);   // registers 12, 13 and 14
 wire        swp_sel   = (BSWAP != 0) && (wb_adr_i[5:3] == 3'b101);   // registers 10 and 11 (FIFOAS, FIFOBS)
-wire        o_int;                                    // the pulse of the controller
+wire        o_int;                                    // the pulse of the controller (in wb_clk_i)
 wire        o_err;                                    // ERR of the controller (bit 15 of its CMD word), a level
+wire        t_int, t_err;                             // the same in the clock of the controller
 reg         csr_ie, csr_int, csr_q, csr_cp;        // csr_cp: CPINT (COPY = 1)
 wire        csr_wr    = req & csr_sel & wb_we_i & ~hi & wb_sel_i[0];
 
@@ -348,16 +362,55 @@ wire  [7:0] dma_sel_unused;
 wire [31:0] sdm_data_unused;
 wire        hwreset_unused, v1p8_unused;
 
+wire  [3:0] sd_a = own ? m_adr_i : sd_reg;
+wire [31:0] sd_d0 = own ? m_dat_i : sd_wdata;
+wire [31:0] sd_d  = (DIV_MIN != 0 && sd_a == 4'd4 && sd_d0[7:0] < DIV_MIN) ? {sd_d0[31:8], DIV_MIN} : sd_d0;   // the PHY register: not a faster SD clock than SD_MAX_HZ
+
+wire        t_cyc, t_stb, t_we, t_stall, t_ack, t_rst, t_clk;
+wire  [3:0] t_adr, t_sel;
+wire [31:0] t_dat, t_rdat;
+wire  [3:0] sd_s0  = own ? m_sel_i : ((is_wr & ~e_own) ? sd_wsel : 4'hf);
+generate
+if (ASYNC != 0)
+begin : g_async
+   wb_sdio_cdc cdc
+   (
+      .clk_a(wb_clk_i), .rst_a(wb_rst_i),
+      .a_cyc(sd_cyc), .a_stb(sd_stb), .a_we(own ? m_we_i : sd_we), .a_adr(sd_a), .a_dat(sd_d), .a_sel(sd_s0),
+      .a_stall(sd_stall), .a_ack(sd_ack), .a_rdat(sd_rdata), .a_int(o_int), .a_err(o_err),
+      .clk_b(sdclk_i), .b_rst(t_rst),
+      .b_cyc(t_cyc), .b_stb(t_stb), .b_we(t_we), .b_adr(t_adr), .b_dat(t_dat), .b_sel(t_sel),
+      .b_stall(t_stall), .b_ack(t_ack), .b_rdat(t_rdat), .b_int(t_int), .b_err(t_err)
+   );
+   assign t_clk = sdclk_i;
+end
+else
+begin : g_sync
+   assign t_clk   = wb_clk_i;
+   assign t_rst   = wb_rst_i;
+   assign t_cyc   = sd_cyc;
+   assign t_stb   = sd_stb;
+   assign t_we    = own ? m_we_i : sd_we;
+   assign t_adr   = sd_a;
+   assign t_dat   = sd_d;
+   assign t_sel   = sd_s0;
+   assign sd_stall = t_stall;
+   assign sd_ack   = t_ack;
+   assign sd_rdata = t_rdat;
+   assign o_int    = t_int;
+   assign o_err    = t_err;
+end
+endgenerate
+
 sdio_top #(
    .LGFIFO(LGFIFO), .NUMIO(NUMIO), .OPT_DMA(1'b0), .OPT_EMMC(1'b0), .OPT_SERDES(1'b0), .OPT_DDR(1'b0),
    .OPT_1P8V(1'b0), .OPT_CARD_DETECT(1'b0), .OPT_BOOTEN(1'b0)
 ) sdio
 (
-   .i_clk(wb_clk_i), .i_reset(wb_rst_i), .i_hsclk(wb_clk_i),
-   .i_wb_cyc(sd_cyc), .i_wb_stb(sd_stb), .i_wb_we(own ? m_we_i : sd_we),
-   .i_wb_addr(own ? m_adr_i : sd_reg), .i_wb_data(own ? m_dat_i : sd_wdata),
-   .i_wb_sel(own ? m_sel_i : ((is_wr & ~e_own) ? sd_wsel : 4'hf)),
-   .o_wb_stall(sd_stall), .o_wb_ack(sd_ack), .o_wb_data(sd_rdata),
+   .i_clk(t_clk), .i_reset(t_rst), .i_hsclk(t_clk),
+   .i_wb_cyc(t_cyc), .i_wb_stb(t_stb), .i_wb_we(t_we),
+   .i_wb_addr(t_adr), .i_wb_data(t_dat), .i_wb_sel(t_sel),
+   .o_wb_stall(t_stall), .o_wb_ack(t_ack), .o_wb_data(t_rdat),
    .o_dma_cyc(dma_cyc_unused), .o_dma_stb(dma_stb_unused), .o_dma_we(dma_we_unused),
    .o_dma_addr(dma_addr_unused), .o_dma_data(dma_data_unused), .o_dma_sel(dma_sel_unused),
    .i_dma_stall(1'b0), .i_dma_ack(1'b0), .i_dma_data(64'h0), .i_dma_err(1'b0),
@@ -366,6 +419,6 @@ sdio_top #(
    .o_ck(sd_clk_o), .i_ds(1'b0),
    .io_cmd(sd_cmd_io), .io_dat(sd_dat_io),
    .i_card_detect(1'b1), .o_hwreset_n(hwreset_unused), .o_1p8v(v1p8_unused), .i_1p8v(1'b0),
-   .o_int(o_int), .o_err(o_err), .o_debug(dbg_unused)
+   .o_int(t_int), .o_err(t_err), .o_debug(dbg_unused)
 );
 endmodule

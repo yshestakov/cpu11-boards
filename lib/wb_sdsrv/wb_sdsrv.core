@@ -38,4 +38,26 @@ targets:
       icarus:
         iverilog_options: [-g2012]
 
+  sim_async_s:
+    <<: *default
+    description: "sim with wb_sdio ASYNC = 1, the SD controller in an unrelated clock of 13 ns half period (slower than the 50 MHz bus clock)"
+    filesets: [rtl, tb]
+    flags: {sdio_models: true}
+    toplevel: wb_sdsrv_tb
+    default_tool: icarus
+    tools:
+      icarus:
+        iverilog_options: [-g2012, -DTB_ASYNC, "-DSDHALF=13"]
+
+  sim_async_f:
+    <<: *default
+    description: "sim with wb_sdio ASYNC = 1, the SD controller in an unrelated clock of 7 ns half period (faster than the 50 MHz bus clock)"
+    filesets: [rtl, tb]
+    flags: {sdio_models: true}
+    toplevel: wb_sdsrv_tb
+    default_tool: icarus
+    tools:
+      icarus:
+        iverilog_options: [-g2012, -DTB_ASYNC, "-DSDHALF=7"]
+
 # vim: set ts=2 sw=2 et:

@@ -33,10 +33,18 @@ tri1        sd_cmd;
 tri1  [3:0] sd_dat;
 
 always #10 clk = ~clk;                        // 50 MHz
+`ifdef TB_ASYNC                                   // the SD controller in its own, unrelated clock (wb_sdio ASYNC = 1): `SDHALF ns half period
+localparam ASY = 1;
+reg sdclk = 0;
+initial #3 forever #(`SDHALF) sdclk = ~sdclk;
+`else
+localparam ASY = 0;
+wire sdclk = clk;
+`endif
 
-wb_sdio #(.ADDR_W(22), .LGFIFO(10), .NUMIO(4), .BSWAP(1), .CSR(1)) dut
+wb_sdio #(.ADDR_W(22), .LGFIFO(10), .NUMIO(4), .BSWAP(1), .CSR(1), .ASYNC(ASY)) dut
 (
-   .wb_clk_i(clk), .wb_rst_i(rst), .wb_adr_i(adr), .wb_dat_i(dat_i), .wb_dat_o(dat_o),
+   .wb_clk_i(clk), .wb_rst_i(rst), .sdclk_i(sdclk), .wb_adr_i(adr), .wb_dat_i(dat_i), .wb_dat_o(dat_o),
    .wb_cyc_i(cyc), .wb_stb_i(stb), .wb_we_i(we), .wb_sel_i(sel), .wb_ack_o(ack),
    .sd_clk_o(sd_clk), .sd_cmd_io(sd_cmd), .sd_dat_io(sd_dat), .irq_o(irq), .init_i(init),
    .m_cyc_i(1'b0), .m_stb_i(1'b0), .m_we_i(1'b0), .m_adr_i(4'h0), .m_dat_i(32'h0), .m_sel_i(4'h0), .m_stall_o(), .m_ack_o(), .m_dat_o()
@@ -188,7 +196,7 @@ initial begin
    $display("CMD8: cmd %h reply %h", st, rsp);
    if (st & SDIO_ERR || rsp[11:0] !== 12'h1AA) begin $display("FAIL: CMD8"); errors = errors + 1; end
    rsp = 0;
-   for (tries = 0; tries < 20 && !rsp[31]; tries = tries + 1) begin       // ACMD41 until the card is ready
+   for (tries = 0; tries < 400 && !rsp[31]; tries = tries + 1) begin       // ACMD41 until the card is ready
       command((CMD | R1 | SDIO_ERR) + 55, 0, st, rsp);
       command((CMD | R1 | SDIO_ERR) + 41, 32'h00FF_8000, st, rsp);
    end

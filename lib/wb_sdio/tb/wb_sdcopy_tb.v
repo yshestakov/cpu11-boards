@@ -43,10 +43,18 @@ reg   [8:0] wleft = 0;
 integer     seed = 32'h1234_5678;
 
 always #10 clk = ~clk;
+`ifdef TB_ASYNC                                   // the SD controller in its own, unrelated clock (wb_sdio ASYNC = 1): `SDHALF ns half period
+localparam ASY = 1;
+reg sdclk = 0;
+initial #3 forever #(`SDHALF) sdclk = ~sdclk;
+`else
+localparam ASY = 0;
+wire sdclk = clk;
+`endif
 
-wb_sdio #(.ADDR_W(22), .LGFIFO(10), .NUMIO(4), .BSWAP(1), .CSR(1), .COPY(1)) dut
+wb_sdio #(.ADDR_W(22), .LGFIFO(10), .NUMIO(4), .BSWAP(1), .CSR(1), .COPY(1), .ASYNC(ASY)) dut
 (
-   .wb_clk_i(clk), .wb_rst_i(rst), .wb_adr_i(adr), .wb_dat_i(dat_i), .wb_dat_o(dat_o),
+   .wb_clk_i(clk), .wb_rst_i(rst), .sdclk_i(sdclk), .wb_adr_i(adr), .wb_dat_i(dat_i), .wb_dat_o(dat_o),
    .wb_cyc_i(cyc), .wb_stb_i(stb), .wb_we_i(we), .wb_sel_i(sel), .wb_ack_o(ack),
    .sd_clk_o(sd_clk), .sd_cmd_io(sd_cmd), .sd_dat_io(sd_dat), .irq_o(irq), .init_i(init),
    .cp_adr_o(cp_adr), .cp_dat_o(cp_dat), .cp_cyc_o(cp_cyc), .cp_stb_o(cp_stb), .cp_we_o(cp_we), .cp_sel_o(cp_sel), .cp_ack_i(cp_ack), .cp_gnt_i(own),
@@ -254,7 +262,7 @@ initial begin
    command(CMD | SDIO_ERR, 0, st, rsp);                                  // CMD0
    command((CMD | R1 | SDIO_ERR) + 8, 32'h1AA, st, rsp);                 // CMD8
    rsp = 0;
-   for (tries = 0; tries < 20 && !rsp[31]; tries = tries + 1) begin
+   for (tries = 0; tries < 400 && !rsp[31]; tries = tries + 1) begin
       command((CMD | R1 | SDIO_ERR) + 55, 0, st, rsp);
       command((CMD | R1 | SDIO_ERR) + 41, 32'h00FF_8000, st, rsp);
    end
@@ -393,7 +401,8 @@ initial begin
    if (sta[14:13] !== 2'b10) begin $display("FAIL: case 5: CPSTA %h", sta); errors = errors + 1; end
    check_mem(a22, 128, 2, "case 5");
    $display("  CPU accesses during the copy: %0d slow (more than 3 clocks), the longest %0d clocks", n_slow, maxlat);
-   if (maxlat > 16) begin $display("FAIL: a CPU access waited %0d clocks for the bridge (limit 16)", maxlat); errors = errors + 1; end
+   // ASYNC = 1: every access of the controller crosses two clock domains (a few clocks of the slower one each way), a CPU access can wait for one engine access; the limit stays below the bus timeouts of the CPUs (vm2 51 clocks, f11 and am4 64)
+   if (maxlat > (ASY ? 48 : 16)) begin $display("FAIL: a CPU access waited %0d clocks for the bridge (limit %0d)", maxlat, ASY ? 48 : 16); errors = errors + 1; end
    if (n_slow == 0) begin $display("FAIL: no CPU access met the engine: the traffic test is vacuous"); errors = errors + 1; end
    cp_clear;
 

@@ -47,7 +47,7 @@ case; **default of this draft: 8 bits, 0 = 256.***
 
 Decided: **a dedicated CSR bit 4, `CPINT`**. It is set by the end of a copy (`DONE` or `ERR`), read as the state, cleared by a write of 1 (write the CSR with MOV, as for INT). The existing
 bit 7 INT stays the controller's `o_int` only, so the handler logic "one INT per block" is unchanged and a block event and a copy event are independent. The enable is the existing
-IE (bit 6); the request line and the vector are shared (0200, BR5): `irq_o` is one pulse on the rising edge of `(INT | CPINT) & IE`. The handler reads the CSR to see which bit is set.
+IE (bit 6); the request line and the vector are shared (0200, BR5): `irq_o` is one pulse on the rising edge of `(INT | CPINT) & IE`, and one more pulse after a CSR write that leaves the level high (the two events come close together: INT of the command and CPINT of the copy; without the second pulse an event that arrives between the read and the clearing write of the handler is never delivered, the f11 stop of [board-qa7.md](board-qa7.md)). The handler reads the CSR to see which bit is set.
 
 ### 2.2 Rules (hardware, so that a program cannot hang the bus)
 

@@ -110,6 +110,19 @@ begin
 end
 endtask
 
+integer nseq = 0;                                  // bytes taken in the sequential mode
+task sqget(input [23:0] a, input integer idx, input integer slow);
+integer n;
+begin
+   n = 0; rd = 0;
+   while (!rd[7] && n < 3000) begin rd16(6'h0A); n = n + 1; end
+   if (!rd[7]) begin $display("FAIL: no byte ready at %0d", idx); errors = errors + 1; end
+   if (slow) #(slow);                                // the byte waits: SCK must stop and keep it
+   rd16(6'h0C);
+   if (rd !== {8'h00, fmem(a + idx)}) begin $display("FAIL: stream byte %0d = %h, expected %h", idx, rd, fmem(a + idx)); errors = errors + 1; end
+   nseq = nseq + 1;
+end
+endtask
 integer k, r, ncnt;
 time    gap_b2b;
 reg [23:0] ra;
@@ -162,6 +175,42 @@ begin
    end
    waitdone;
    gap_b2b = gap_min;
+   // 7c the sequential mode: a stream with CS# low, bytes taken at different speeds, a stop with a byte unread, a restart
+   wr16(6'h00, 16'hF0F0); wr16(6'h02, 16'h0012);
+   wr16(6'h0A, 16'h0001);
+   rd16(6'h08); if (!rd[0]) begin $display("FAIL: not BUSY in the stream"); errors = errors + 1; end
+   rd16(6'h0A); if (!rd[0]) begin $display("FAIL: SQCTL bit 0 not set"); errors = errors + 1; end
+   for (k = 0; k < 300; k = k + 1) sqget(24'h12F0F0, k, (k % 7 == 3) ? 5000 : (k % 11 == 5) ? 40000 : 0);
+   // while the stream is active nothing else starts and the address does not change
+   k = nops; wr16(6'h00, 16'h1111); wr16(6'h04, 16'h0001); wr16(6'h0A, 16'h0001);
+   if (nops !== k) begin $display("FAIL: an operation started in the stream"); errors = errors + 1; end
+   sqget(24'h12F0F0, 300, 0); sqget(24'h12F0F0, 301, 0);
+   if (sf_cs_n !== 1'b0) begin $display("FAIL: CS_N high in the stream"); errors = errors + 1; end
+   #6000;                                           // the next byte is waiting now
+   rd16(6'h0A); if (!rd[7]) begin $display("FAIL: no byte waiting before the stop"); errors = errors + 1; end
+   wr16(6'h0C, 16'h0055);                            // a write to SQD must not take the byte
+   rd16(6'h0A); if (!rd[7]) begin $display("FAIL: a write to SQD took the byte"); errors = errors + 1; end
+   wr16(6'h0A, 16'h0000);                            // stop with a byte waiting
+   #3000;
+   if (sf_cs_n !== 1'b1 || sf_clk !== 1'b0) begin $display("FAIL: stop: cs_n %b sck %b", sf_cs_n, sf_clk); errors = errors + 1; end
+   rd16(6'h08); if (rd[0]) begin $display("FAIL: BUSY after the stop"); errors = errors + 1; end
+   rd16(6'h0A); if (rd[0] || rd[7]) begin $display("FAIL: SQCTL after the stop %h", rd); errors = errors + 1; end
+   // restart at another address: the first byte is the one of that address (no stale byte)
+   wr16(6'h00, 16'h0000); wr16(6'h02, 16'h0001);
+   wr16(6'h0A, 16'h0001);
+   rd16(6'h0A); if (rd[7]) begin $display("FAIL: a stale byte after the restart"); errors = errors + 1; end
+   for (k = 0; k < 40; k = k + 1) sqget(24'h010000, k, 0);
+   wr16(6'h0A, 16'h0000); #3000;
+   // an ordinary READ after the stream still works
+   doop(2'd3, 24'h000040, 4'd3);
+   for (k = 0; k < 4; k = k + 1) chkbyte(k, fmem(24'h000040 + k));
+   // a stop with no stream does nothing
+   k = ncs; wr16(6'h0A, 16'h0000); #2000;
+   if (ncs !== k) begin $display("FAIL: a stop without a stream selected the chip"); errors = errors + 1; end
+   // a stop in the middle of the first byte (right after the start)
+   wr16(6'h00, 16'h0100); wr16(6'h02, 16'h0000); wr16(6'h0A, 16'h0001); #2500; wr16(6'h0A, 16'h0000); #3000;
+   if (sf_cs_n !== 1'b1 || sf_clk !== 1'b0) begin $display("FAIL: early stop: cs_n %b sck %b", sf_cs_n, sf_clk); errors = errors + 1; end
+   wr16(6'h0A, 16'h0001); sqget(24'h000100, 0, 0); sqget(24'h000100, 1, 0); wr16(6'h0A, 16'h0000); #3000;
    // 8 random READs
    for (r = 0; r < 60; r = r + 1)
    begin
@@ -172,12 +221,13 @@ begin
    doop(2'd1, 24'h0, 4'd2);
    chkbyte(2, 8'h16);
    // the counters: non-vacuous
+   if (nseq < 340) begin $display("FAIL: only %0d stream bytes", nseq); errors = errors + 1; end
    if (nops < 65) begin $display("FAIL: only %0d commands reached the flash", nops); errors = errors + 1; end
    if (nbits < 3000) begin $display("FAIL: only %0d SCK clocks", nbits); errors = errors + 1; end
    if (nbadop !== 0) begin $display("FAIL: %0d bad opcodes", nbadop); errors = errors + 1; end
    if (nsetup < 65 || nhold < 65) begin $display("FAIL: setup/hold checks ran %0d / %0d times", nsetup, nhold); errors = errors + 1; end
    if (gap_min < 2 * CLKDIV * 44) begin $display("FAIL: CS_N high only %0t between two commands", gap_min); errors = errors + 1; end
-   if (errors == 0) $display("PASS: wb_spiflash_tb, %0d commands, %0d SCK clocks, %0d chip selects, shortest CS_N high %0t", nops, nbits, ncs, gap_min);
+   if (errors == 0) $display("PASS: wb_spiflash_tb, %0d commands, %0d SCK clocks, %0d chip selects, %0d stream bytes, shortest CS_N high %0t", nops, nbits, ncs, nseq, gap_min);
    else $display("FAIL: %0d errors", errors);
    $finish;
 end

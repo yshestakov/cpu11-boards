@@ -40,12 +40,19 @@ Registers (word access, `wb_soc` `x_*` slave at 17777400, the window of the SD c
 | 04 | CTL  | write: 1 = JEDEC ID, 2 = status, 3 = READ, 0 = nothing; a write while BUSY is ignored; read: the last operation |
 | 06 | CNT  | number of data bytes minus 1 (0 .. 15) |
 | 10 | STA  | bit 0 BUSY, bit 1 DONE (set at the end, cleared by the next start) |
+| 12 | SQCTL | sequential read (the "tape" mode): write 1 starts READ 03 at ADR with CS# kept low, 0 stops (CS# high); read: bit 0 active, bit 7 a byte is ready (like PRS of the PC11) |
+| 14 | SQD | read: the byte; the read takes it and the next one is clocked in (SCK stops between bytes while one is unread, so nothing is lost); BUSY is set during the stream |
 | 40 .. 56 | RX | the 16 received bytes as 8 words (byte 2n in the low half) |
 
 SPI mode 0, SCK = clock / 8 (2.8 MHz at 22.5 MHz), CS# low for 4 clocks before and after the SCK edges and high for 8 clocks between two operations, MISO sampled in the
 second clock of the high phase through two flip-flops.
 
 ## Test
+
+The sequential mode (flashboot.md, path B) was added after the first probe run: 344 stream bytes in the testbench with slow and fast readers, stop with a byte waiting, early stop, restart,
+ordinary READ after a stream; 8 stream mutations tried, 6 caught, the 2 missed are equivalent (the stop already clears the byte flag; a start outside IDLE is ignored by the state machine). The probe tape and the
+bitstream on the board were built before it and do not contain it.
+
 
 `fusesoc --config fusesoc.conf run --target=sim yshestakov:wb:wb_spiflash` (about 3 s): a model of the flash (ID, status, READ) behind the Wishbone registers:
 the ID, the status, READ of 1 .. 16 bytes at the start, the top and 60 random addresses, register readback, CTL = 0, writes while BUSY, a reset in the middle of an

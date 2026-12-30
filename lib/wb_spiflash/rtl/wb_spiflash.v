@@ -11,6 +11,9 @@
 //   04 CTL   w    bits 1:0 = operation: 1 = JEDEC ID (opcode 9F), 2 = status (05), 3 = READ (03 + ADR); 0 = nothing. A write while BUSY is ignored.   r: the last operation
 //   06 CNT   r/w  bits 3:0 = number of data bytes minus one (0 .. 15: 1 .. 16 bytes); ignored while BUSY
 //   10 STA   r    bit 0 BUSY, bit 1 DONE (set at the end of an operation, cleared by the next start)
+//   12 SQCTL w: bit 0 = 1 starts the sequential read at ADR (READ 03, CS# stays low), 0 stops it (CS# high); ignored while another operation is BUSY (a 0 always stops).
+//            r: bit 0 = active, bit 7 = a byte is ready (like PRS of the paper tape reader PC11)
+//   14 SQD   r    the byte (bits 7:0); the read takes it and the next byte is clocked in (SCK stops between the bytes while the last one is not taken)
 //   40 .. 56 RX  the 16 received bytes as 8 words: byte 2n in the low half, byte 2n+1 in the high half (the order of the PDP-11)
 //
 // Mode 0 SPI: SCK idles low, CS_N idles high, MOSI changes while SCK is low, MISO is sampled in the second clock of the high phase. SCK is the clock / (2 * CLKDIV);
@@ -36,7 +39,7 @@ module wb_spiflash #(
    output               sf_mosi_o,
    input                sf_miso_i
 );
-localparam [2:0] S_IDLE = 3'd0, S_SETUP = 3'd1, S_LOW = 3'd2, S_HIGH = 3'd3, S_HOLD = 3'd4, S_GAP = 3'd5;
+localparam [2:0] S_IDLE = 3'd0, S_SETUP = 3'd1, S_LOW = 3'd2, S_HIGH = 3'd3, S_HOLD = 3'd4, S_GAP = 3'd5, S_PAUSE = 3'd6;
 localparam SAMP = CLKDIV - 2;       // the count of ph at the sample (the second clock of the high phase)
 
 reg         ack;
@@ -44,6 +47,8 @@ reg  [1:0]  op;
 reg  [23:0] adr;
 reg  [3:0]  cnt;
 reg         busy, done;
+reg         seq, sqrdy;               // sequential read active, a byte is waiting in sqd
+reg  [7:0]  sqd;
 reg  [7:0]  rx [0:15];
 reg  [31:0] tx;
 reg  [5:0]  cbits;                  // 8 or 32 bits of command
@@ -60,7 +65,7 @@ integer     i;
 initial
 begin
    for (i = 0; i < 16; i = i + 1) rx[i] = 8'h00;
-   adr = 24'h0; cnt = 4'h0; ack = 1'b0; wb_dat_o = 16'h0; st = S_IDLE; sck = 1'b0; cs_n = 1'b1; mosi = 1'b0;
+   seq = 1'b0; sqrdy = 1'b0; sqd = 8'h00; adr = 24'h0; cnt = 4'h0; ack = 1'b0; wb_dat_o = 16'h0; st = S_IDLE; sck = 1'b0; cs_n = 1'b1; mosi = 1'b0;
    busy = 1'b0; done = 1'b0; op = 2'b00; ph = 8'd0; m1 = 1'b1; m2 = 1'b1; tx = 32'h0; cbits = 6'd8; tot = 8'd0; bc = 8'd0; bidx = 4'd0; dbit = 3'd0; rxsh = 8'h00;
 end
 
@@ -68,6 +73,9 @@ wire        sel = wb_cyc_i & wb_stb_i;
 wire        wr  = sel & wb_we_i & ~ack;
 wire  [4:0] ra  = wb_adr_i[5:1];
 wire        start = wr & (ra == 5'd2) & (wb_dat_i[1:0] != 2'b00) & ~busy & wb_sel_i[0];
+wire        sqstart = wr & (ra == 5'd5) & wb_dat_i[0] & ~busy & wb_sel_i[0];
+wire        sqstop  = wr & (ra == 5'd5) & ~wb_dat_i[0] & wb_sel_i[0];
+wire        sqtake  = sel & ~wb_we_i & ~ack & (ra == 5'd6);   // the first clock of a read of SQD
 
 wire [15:0] rxw = {rx[{ra[2:0], 1'b1}], rx[{ra[2:0], 1'b0}]};
 
@@ -81,6 +89,8 @@ begin
       5'd2:    wb_dat_o <= {14'h0, op};
       5'd3:    wb_dat_o <= {12'h0, cnt};
       5'd4:    wb_dat_o <= {14'h0, done, busy};
+      5'd5:    wb_dat_o <= {8'h00, sqrdy, 6'h00, seq};
+      5'd6:    wb_dat_o <= {8'h00, sqd};
       default: wb_dat_o <= ra[4] ? rxw : 16'h0000;
       endcase
 end
@@ -92,7 +102,7 @@ begin
    m2 <= m1;
    if (wb_rst_i)
    begin
-      st <= S_IDLE; sck <= 1'b0; cs_n <= 1'b1; mosi <= 1'b0; busy <= 1'b0; done <= 1'b0; op <= 2'b00; ph <= 8'd0;
+      st <= S_IDLE; sck <= 1'b0; cs_n <= 1'b1; mosi <= 1'b0; busy <= 1'b0; done <= 1'b0; op <= 2'b00; ph <= 8'd0; seq <= 1'b0; sqrdy <= 1'b0;
    end
    else
    begin
@@ -103,9 +113,15 @@ begin
          if (ra == 5'd1 && wb_sel_i[0]) adr[23:16] <= wb_dat_i[7:0];
          if (ra == 5'd3 && wb_sel_i[0]) cnt        <= wb_dat_i[3:0];
       end
+      if (sqtake) sqrdy <= 1'b0;
       case (st)
       S_IDLE:
-         if (start)
+         if (sqstart)
+         begin                                       // the same command as op 3, then bytes for ever
+            op <= 2'd3; tx <= {8'h03, adr}; cbits <= 6'd32; tot <= 8'd0; bc <= 8'd0; bidx <= 4'd0; dbit <= 3'd0;
+            seq <= 1'b1; sqrdy <= 1'b0; busy <= 1'b1; done <= 1'b0; cs_n <= 1'b0; st <= S_SETUP; ph <= CLKDIV - 1;
+         end
+         else if (start)
          begin
             op   <= wb_dat_i[1:0];
             case (wb_dat_i[1:0])                     // the only three opcodes this module can send
@@ -137,10 +153,15 @@ begin
             if (ph == 8'd0)
             begin
                sck <= 1'b0;
-               if (bc == tot - 8'd1) begin st <= S_HOLD; ph <= CLKDIV - 1; mosi <= 1'b0; end
+               if (seq && bc >= {2'b00, cbits} && dbit == 3'd0)
+               begin                                 // a byte is complete: hand it over, wait until it is taken
+                  sqd <= rxsh; sqrdy <= 1'b1; st <= S_PAUSE; ph <= CLKDIV - 1;
+               end
+               else if (!seq && bc == tot - 8'd1) begin st <= S_HOLD; ph <= CLKDIV - 1; mosi <= 1'b0; end
                else
                begin
-                  bc <= bc + 1'b1; tx <= {tx[30:0], 1'b0}; st <= S_LOW; ph <= CLKDIV - 1;
+                  if (!(seq && bc >= {2'b00, cbits})) bc <= bc + 1'b1;    // in the stream the counter stops at the first data bit
+                  tx <= {tx[30:0], 1'b0}; st <= S_LOW; ph <= CLKDIV - 1;
                   mosi <= (bc + 8'd1 < {2'b00, cbits}) ? tx[30] : 1'b0;
                end
             end
@@ -150,10 +171,16 @@ begin
          if (ph == 8'd0) begin cs_n <= 1'b1; st <= S_GAP; ph <= 2 * CLKDIV - 1; end
          else ph <= ph - 1'b1;
       S_GAP:
-         if (ph == 8'd0) begin st <= S_IDLE; busy <= 1'b0; done <= 1'b1; end
+         if (ph == 8'd0) begin st <= S_IDLE; busy <= 1'b0; done <= 1'b1; seq <= 1'b0; end
          else ph <= ph - 1'b1;
+      S_PAUSE:
+         if (!sqrdy) begin tx <= {tx[30:0], 1'b0}; mosi <= 1'b0; st <= S_LOW; ph <= CLKDIV - 1; end
       default: st <= S_IDLE;
       endcase
+      if (sqstop && seq && st != S_HOLD && st != S_GAP)
+      begin                                          // stop the stream: SCK low, CS# high after the hold time
+         sck <= 1'b0; mosi <= 1'b0; sqrdy <= 1'b0; st <= S_HOLD; ph <= CLKDIV - 1;
+      end
    end
 end
 

@@ -8,6 +8,7 @@
 //
 module qa7_ui_pll #(
    parameter DIV = 16,       // VCO 800 MHz / DIV: 16 - 50 MHz, 8 - 100 MHz
+   parameter MULT10 = 80,    // the VCO is 100 MHz * MULT10 / 10: 80 - 800 MHz, 85 - 850 MHz (85 MHz with DIV = 10, the SD clock 50 MHz with SD_DIV = 17), the range of the MMCM is 600 to 1200 MHz
    parameter SD_DIV = 0      // 0: no third clock; else c2 = 800 MHz / SD_DIV (16: 50 MHz), the clock of the SD controller (wb_sdio ASYNC = 1), unrelated to the SoC clock in the design
 )
 (
@@ -28,7 +29,7 @@ MMCME2_ADV
   .COMPENSATION         ("ZHOLD"),
   .STARTUP_WAIT         ("FALSE"),
   .DIVCLK_DIVIDE        (1),
-  .CLKFBOUT_MULT_F      (8.000),           // VCO 800 MHz
+  .CLKFBOUT_MULT_F      (MULT10 / 10.0),   // the VCO
   .CLKFBOUT_PHASE       (0.000),
   .CLKFBOUT_USE_FINE_PS ("FALSE"),
   .CLKOUT0_DIVIDE_F     (DIV * 1.0),       // 800 / DIV MHz

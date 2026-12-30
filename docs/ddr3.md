@@ -30,13 +30,14 @@ The rest could be a backing store for emulated disks (not planned yet).
    |     |     VCO / 8 = 100 MHz   ui_clk = CK / 4 (PHY ratio 4:1)           -> 128 bit per ui_clk = one burst of 8 x 16 bit
    |     |                 |  qa7_ui_pll (MMCM from ui_clk): 800 MHz VCO / DIV    -> the SoC clock sys_clk_p / sys_clk_n (QA7_DDR3_DIV)
    |     |                 |       DIV = 8: 100 MHz (f11),  DIV = 16: 50 MHz (vm3, vm2, am4)
+   |     |                 |       with the cache in the SoC clock (QA7_DDR3_CDC = 1): VCO = 100 MHz x MULT10 / 10 (QA7_DDR3_MULT10), any clock, e.g. MULT10 95, DIV 10: 95 MHz
 ```
 
 - **The DDR3 speed is fixed by the MIG, not by the SoC.** `TimePeriod` (2500 ps) and the 200 MHz input clock set the DDR3 clock, the burst timing and the refresh interval (the MIG computes the memory timings, tRFC, tREFI, CAS latency, as counts of its clocks
   for that period). The MIG accepts the 200 MHz input only for certain periods: 3000, 3125, 3200 and 3300 ps were refused ("setting to nearest possible input clock period"), and a mismatch would run the memory at a clock its refresh counts were not computed for.
   Other periods need another input clock (a different MMCM multiplier), not tried.
 - **`ui_clk` is the DDR3 clock divided by 4.** One 128-bit word per `ui_clk` (16 bytes per 10 ns = 1.6 GB/s) is exactly the data rate of the 16-bit DDR3 at 800 Mbit/s, which is why the PHY ratio is 4:1. The bridge works in `ui_clk`.
-- **The SoC clock is independent of the DDR3 speed**, it only has to be related to `ui_clk` by a ratio that keeps the edges aligned (1 or 1/2 here, a ratio like 4/5 would leave 2.5 ns windows). It does not make the memory faster or slower. What it changes is
+- **The SoC clock is independent of the DDR3 speed.** With the bridge `wb_ddr3` it has to be related to `ui_clk` by a ratio that keeps the edges aligned (1 or 1/2 here, a ratio like 4/5 would leave 2.5 ns windows); with the cache in the SoC clock (`wb_ddr3_cc`, below) it can be any clock. It does not make the memory faster or slower. What it changes is
   how the fixed memory time looks to the CPU: a hit is 30 ns (3 `ui_clk`), a miss about 300 to 380 ns, the longest access 570 ns, in nanoseconds whatever the SoC clock is; counted in SoC clocks that is twice as many at 100 MHz as at 50 MHz,
   which matters for the bus timers of the CPUs (f11 and am4: 64 clocks, vm2: 51 clocks).
 - **Constraints.** The MIG's own constraint file (generated with the IP) holds the pins and I/O standards of the DDR3 (SSTL15), the bank and delay-group settings of the PHY and the false paths inside it; it has no clock period of its own in the "No Buffer"
@@ -93,6 +94,28 @@ about 50 ns. The hit rate for real programs is not measured.
 
 Synthesis alone (Vivado 2023.2, `CACHE_AW` = 9, 100 MHz, out of context, no routing): **207 LUTs, 466 registers, 2 RAMB36 + 1 RAMB18** (the data array is one 128-bit wide RAM with byte write enables;
 an earlier version with 16 byte-wide memories needed 17 RAMB18), worst slack +3.2 ns.
+
+## The cache in the SoC clock (`wb_ddr3_cc`, `QA7_DDR3_CDC = 1`)
+
+The bridge `wb_ddr3` works in `ui_clk`, so the SoC clock had to be `ui_clk` or `ui_clk` / 2 (a vm2 at 94.1 MHz failed timing by 4.1 ns, see [board-qa7.md](board-qa7.md)). `wb_ddr3_cc` (`lib/wb_ddr3/rtl/wb_ddr3_cc.v`, same
+MIG ports plus `ui_clk_i`, `ui_rst_i`) keeps the **cache arrays, the lookup, the FSM and the counters in `wb_clk_i`** (the SoC clock). Only a miss crosses into `ui_clk`, as **one request over a toggle handshake**:
+
+- the SoC side holds the victim (address, data, valid) and the line address and toggles `req_t`; the `ui_clk` side sees it through a 2-flop synchronizer (`ASYNC_REG`), writes the dirty victim if there is one, reads the new line, latches the 128 bits and toggles `ack_t`;
+  the SoC side sees `ack_t` through its own synchronizer and fills the line. The held values do not change while a request is open, so they need no synchronizers (the constraint below bounds them).
+- `busy = req_t != ack_s[1]`: a new access is accepted only when not busy, so a reset of the SoC in the middle of a miss is harmless (the request completes, nothing is lost or doubled); `init_calib_complete` is synchronized in.
+- A hit is acknowledged 3 clocks after the strobe as before; there is no `ACK_HOLD`. The victim write is no longer parked behind the answer: a miss waits for it (a few clocks more per miss, in `ui_clk` terms the same ~0.3 us).
+- **Constraint** `boards/qa7/syn/qa7_ddr3_cdc.xdc` (fileset `ddr3_cdc`, read after `qa7.xdc` and before `qa7_sd_async.xdc`): `set_max_delay -datapath_only 8.0` in both directions between the SoC clock and `ui_clk`. The clocks are found with
+  `get_clocks -of_objects [get_pins uipll/clk0_buf/O]` and `[get_nets ui_clk]`, so the constraint needs the clocks to exist (a missing clock gives "No clocks found" in the log: check it). The slack of the paths over the crossing was 2.5 and 4.5 ns against the 8 ns bound (vm3, 85 MHz).
+- **Clock.** `qa7_ui_pll` gets `MULT10`: the VCO is 100 MHz x `MULT10` / 10 (600 to 1200 MHz), the SoC clock VCO / `DIV`, the SD clock (`ASYNC = 1`) VCO / `SD_DIV` = 50 MHz. Examples: 85 MHz = 850 / 10, `SD_DIV` 17; 90 = 900 / 10, 18; 95 = 950 / 10, 19; 115 = 1150 / 10, 23; 125 = 1000 / 8, 20.
+  `QA7_LINK_BAUD` is chosen so that the divisor `SYSCLK / baud` rounds to a value near the 925000 of the host.
+- **Reset** of the cache: `ddr3_rs`, a 2-flop synchronizer in `qa7_top.v` released by `sys_plock`.
+
+Simulation: `fusesoc run --target=sim_cc yshestakov:wb:wb_ddr3 --WBP=<SoC clock period in ps>` (bench `lib/wb_ddr3/tb/wb_ddr3_cc_tb.v`: a model of the MIG interface with random `app_rdy` / `app_wdf_rdy` / read latency, a reference memory, random byte and word accesses,
+random resets in the middle of a miss; it fails on any difference, on a read after an unfinished write, and if it is vacuous). PASS at 8.5, 9.1, 10, 7.692, 11.719, 13.333 and 20 ns, about 34500 accesses with 28000 misses and 13400 dirty evictions per run.
+Four mutations (no victim write, no wait for the line, a corrupted fill line, no ack toggle) are caught.
+
+Results on the board (RT-11 from the card, 6 resets each): vm3 85, lsi 85, am4 90, vm2 95, vm1 125 and f11 115 MHz, see [board-qa7.md](board-qa7.md). **Not measured:** `lat_max` of this bridge on the board (the f11 and am4 bus timers are 64 clocks, vm2 51: the
+longest access seen with the old bridge is 570 ns, 66 clocks at 115 MHz, but the timers did not fire in the RT-11 runs). The simulation does not model the refresh stalls.
 
 ## Simulation in xsim
 
@@ -313,7 +336,7 @@ target gave identical misses and write-backs. The longest access of a CPU run (5
 ## Open points
 
 - **Clock crossing.** The bridge runs in `ui_clk` (100 MHz at 400 MHz DDR3). The best clocks of the CPUs are 85 to 115 MHz (see [board-qa7.md](board-qa7.md)); the vm3 uses `ui_clk` / 2 (M3), the vm2, f11 and vm1 could run at `ui_clk`;
-  anything else needs an asynchronous crossing in the bridge (a few clocks more per miss, hidden by the cache).
+  anything else needs an asynchronous crossing in the bridge: **done** as `wb_ddr3_cc` (section "The cache in the SoC clock").
 - **The boot loader** (solved by the boot ROM, [bootrom.md](bootrom.md): `f11_ddr3_rom` loads the PI program into the empty DDR3 from an `.lda` tape; the text below is the problem as it was posed).
 - **The boot loader, as it was posed.** The bootstrap loader of [bootloader.md](bootloader.md) modifies its own code, so it cannot be in a ROM; it works in the DDR3 window (the cache preload gives a RAM that is initialised at reset, the image can be the loader). A CPU that
   should start with its low 56 KB mapped to the DDR3 and nothing preloaded needs a loader in a ROM at high addresses that does not modify itself (the DEC absolute loader for `.lda` tapes fits), or a few words of RAM in the I/O page for a

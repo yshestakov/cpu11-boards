@@ -95,6 +95,15 @@
 `ifndef QA7_DDR3_DIV
 `define QA7_DDR3_DIV 16             // SoC clock = 800 MHz / DIV: 16 - 50 MHz (ui_clk / 2), 8 - 100 MHz (ui_clk)
 `endif
+`ifndef QA7_DDR3_CDC
+`define QA7_DDR3_CDC 0              // 1: the cache of the DDR3 bridge runs in the clock of the SoC, only lines cross into ui_clk (wb_ddr3_cc, docs/ddr3.md): any SoC clock
+`endif
+`ifndef QA7_DDR3_MULT10
+`define QA7_DDR3_MULT10 80          // the VCO of the MMCM of the SoC clock = 100 MHz * MULT10 / 10 (80: 800 MHz; 85: 850 MHz, then 85 MHz is DIV 10)
+`endif
+`ifndef QA7_SD_DIV
+`define QA7_SD_DIV 16               // the SD clock (QA7_SDASYNC) = VCO / QA7_SD_DIV: 16 at 800 MHz, 17 at 850 MHz: 50 MHz
+`endif
 `ifndef QA7_DDR3_ACK_HOLD
 `define QA7_DDR3_ACK_HOLD 2         // clocks of ui_clk the bridge holds the acknowledge: 2 for the half rate SoC, 1 for the same rate
 `endif
@@ -229,13 +238,18 @@ qa7_pll200 pll200 (.inclk0(qa7_clock_50), .c0(clk200), .c1(), .locked(pll200_loc
 wire        ui_clk, ui_rst, ddr3_calib;
 wire [31:0] cnt_hit, cnt_miss, cnt_evict, cnt_slow;
 wire [15:0] lat_max;
-wb_ddr3_mig #(.ADDR_W(22), .CACHE_AW(`QA7_DDR3_CACHE_AW), .PRELOAD_LINES(`QA7_DDR3_IMG_LINES), .ACK_HOLD(`QA7_DDR3_ACK_HOLD), .IMG_WIDE(1), .MEMF("test128.mem")) ddr3
+// the reset of the cache in the clock of the SoC (QA7_DDR3_CDC = 1): released synchronously when the MMCM of the SoC clock has locked
+reg [1:0] ddr3_rs = 2'b00;
+always @(posedge sys_clk_p or negedge sys_plock)
+   if (!sys_plock) ddr3_rs <= 2'b00;
+   else            ddr3_rs <= {ddr3_rs[0], 1'b1};
+wb_ddr3_mig #(.ADDR_W(22), .CACHE_AW(`QA7_DDR3_CACHE_AW), .PRELOAD_LINES(`QA7_DDR3_IMG_LINES), .ACK_HOLD(`QA7_DDR3_ACK_HOLD), .IMG_WIDE(1), .MEMF("test128.mem"), .CDC(`QA7_DDR3_CDC)) ddr3
 (
    .ddr3_dq(ddr3_dq), .ddr3_dqs_n(ddr3_dqs_n), .ddr3_dqs_p(ddr3_dqs_p), .ddr3_addr(ddr3_addr), .ddr3_ba(ddr3_ba),
    .ddr3_ras_n(ddr3_ras_n), .ddr3_cas_n(ddr3_cas_n), .ddr3_we_n(ddr3_we_n), .ddr3_reset_n(ddr3_reset_n),
    .ddr3_ck_p(ddr3_ck_p), .ddr3_ck_n(ddr3_ck_n), .ddr3_cke(ddr3_cke), .ddr3_dm(ddr3_dm), .ddr3_odt(ddr3_odt),
    .sys_clk_i(clk200), .sys_rst(pll200_locked),                  // not the buttons: a CPU reset must not recalibrate the DDR3
-   .ui_clk(ui_clk), .ui_rst(ui_rst), .init_calib_complete(ddr3_calib),
+   .ui_clk(ui_clk), .ui_rst(ui_rst), .init_calib_complete(ddr3_calib), .wb_clk_i(sys_clk_p), .wb_rst_i(~ddr3_rs[1]),
    .wb_adr_i(mem_adr), .wb_dat_i(mem_dat_w), .wb_dat_o(mem_dat_r), .wb_cyc_i(mem_cyc), .wb_we_i(mem_we),
    .wb_sel_i(mem_sel), .wb_stb_i(mem_stb), .wb_ack_o(mem_ack),
    .cnt_hit(cnt_hit), .cnt_miss(cnt_miss), .cnt_evict(cnt_evict), .lat_max(lat_max), .cnt_slow(cnt_slow)
@@ -243,9 +257,9 @@ wb_ddr3_mig #(.ADDR_W(22), .CACHE_AW(`QA7_DDR3_CACHE_AW), .PRELOAD_LINES(`QA7_DD
 
 `ifdef QA7_SDASYNC
 wire        sd_ctl_clk;                                          // the clock of the SD controller: 50 MHz from the same MMCM, whatever the clock of the SoC (wb_sdio ASYNC = 1)
-qa7_ui_pll #(.DIV(`QA7_DDR3_DIV), .SD_DIV(16)) uipll (.clk_in(ui_clk), .c0(sys_clk_p), .c1(sys_clk_n), .c2(sd_ctl_clk), .locked(sys_plock));   // the clock of the SoC
+qa7_ui_pll #(.DIV(`QA7_DDR3_DIV), .MULT10(`QA7_DDR3_MULT10), .SD_DIV(`QA7_SD_DIV)) uipll (.clk_in(ui_clk), .c0(sys_clk_p), .c1(sys_clk_n), .c2(sd_ctl_clk), .locked(sys_plock));   // the clock of the SoC
 `else
-qa7_ui_pll #(.DIV(`QA7_DDR3_DIV)) uipll (.clk_in(ui_clk), .c0(sys_clk_p), .c1(sys_clk_n), .c2(), .locked(sys_plock));   // the clock of the SoC
+qa7_ui_pll #(.DIV(`QA7_DDR3_DIV), .MULT10(`QA7_DDR3_MULT10)) uipll (.clk_in(ui_clk), .c0(sys_clk_p), .c1(sys_clk_n), .c2(), .locked(sys_plock));   // the clock of the SoC
 `endif
 
 reg [1:0] calib_s;                                               // the level crosses into the clock of the SoC

@@ -83,6 +83,24 @@ filesets:
     files:
       - syn/de0_sdram_fast.sdc: {file_type: SDC}
 
+  # the cache in the clock of the SoC (macro DE0_SDRAM_CC, wb_sdram_sdc_cc): the PLL of the controller (de0_pll_sdram) and the PLL of the SoC (de0_pll_soc, the macros of syn/de0_fast_<MHz>.v, listed first)
+  fast85:
+    files:
+      - syn/de0_fast_85.v: {file_type: verilogSource}
+
+  sdram_cc:
+    files:
+      - rtl/de0_pll_sdram.v
+      - rtl/de0_pll_soc.v
+      - syn/de0_sdram_pins.tcl: {file_type: tclSource}
+      - syn/de0_sdram.sdc: {file_type: SDC}
+    file_type: verilogSource
+    depend: ["yshestakov:wb:wb_sdram_sdc"]
+
+  cc_sdc:
+    files:
+      - syn/de0_sdram_cc.sdc: {file_type: SDC}
+
   sdram_fast:
     files:
       - rtl/de0_pll_sdram_f.v
@@ -437,6 +455,13 @@ targets:
     flags: {cpu_am4: true, image_none: true}
     parameters: [WB_SOC_CPU=cpu_adapt_am4, DE0_CPU_ID=7, DE0_SDRAM=true, DE0_SDRAM_FAST=true, DE0_SDIO=true, DE0_SDCOPY=true, DE0_SDASYNC=true, DE0_TIMER=true, DE0_SYS_CLOCK=66666667, DE0_LINK_BAUD=459000, DE0_MEM_AW=15, DE0_CACHE_AW=9, DE0_BL=8, DE0_BOOT_ROM=1, DE0_READER=1, DE0_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
 
+  vm3_sdram_sd_rom_cp_cc85_as:
+    <<: *default
+    description: VM3 SoC at 85 MHz with the RAM in the SDRAM, the cache in the clock of the SoC (wb_sdram_sdc_cc) and the controller at 100 MHz (not related), boot ROM, the SD card socket with the SD.SYS configuration of wb_sdio in its own 50 MHz clock (ASYNC, card 12.5 MHz)
+    filesets: [fast85, sdram_phase, rtl, pll, sdram_cc, sdio, constraints, cc_sdc]
+    flags: {cpu_vm3: true, image_none: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm3, DE0_CPU_ID=3, DE0_GPIO_ADDR=4194252, DE0_GPIO_AMASK=4194300, DE0_GPIO_SEL=1, DE0_SDRAM=true, DE0_SDRAM_CC=true, DE0_SDIO=true, DE0_SDCOPY=true, DE0_SDASYNC=true, DE0_TIMER=true, DE0_SYS_CLOCK=85000000, DE0_LINK_BAUD=459000, DE0_MEM_AW=20, DE0_CACHE_AW=9, DE0_BL=8, DE0_BOOT_ROM=1, DE0_READER=1, DE0_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
+
   vm2_sdram_sd_fast:
     <<: *default
     description: VM2 SoC at 50 MHz with the RAM in the SDRAM chip, started from the boot ROM that loads an .lda tape, with the SD card socket (wb_sdio at 17777400) and a console of 400000 baud (about 40 KB/s, for the transfer of files)
@@ -567,6 +592,10 @@ parameters:
   DE0_SDRAM_FAST:
     datatype: bool
     description: with DE0_SDRAM, the SoC, the cache and the SDRAM controller on one clock F (de0_pll_sdram_f, WBPS = 1) and c4 = 50 MHz for the SD controller, the macro only has to be defined
+    paramtype: vlogdefine
+  DE0_SDRAM_CC:
+    datatype: bool
+    description: with DE0_SDRAM, the cache in the clock of the SoC (wb_sdram_sdc_cc, any clock F of de0_pll_soc) and the controller at 100 MHz (de0_pll_sdram), the macro only has to be defined
     paramtype: vlogdefine
   DE0_SDASYNC:
     datatype: bool

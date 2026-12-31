@@ -224,11 +224,24 @@ The socket (1-bit SD mode, 3.3 V, `de0_sd_pins.tcl`) is on the `x_*` port of `wb
 | Target | `wb_sdio` | Use |
 |--------|-----------|-----|
 | `<cpu>_sdram_sd` (the seven CPUs) | the plain registers at 17777400, no interrupt | the register test tapes (`sdtest`, `sdls`, `sdspeed`), run on the board with the 16 MB card, 2026-12-25 |
-| `vm2_sdram_sd_rom_cp` (macro `DE0_SDCOPY`) | `BSWAP`, `CSR`, the interrupt (`XIRQ`, vector 0200, BR5), the copy engine (`DMA`, [wb-sdcopy.md](wb-sdcopy.md)), controller in the clock of the SoC, `SD_MAX_HZ` 25 MHz | the configuration of `SD.SYS` (RT-11), as `qa7_top.v` and `nano9k_top.v` |
+| `<cpu>_sdram_sd_rom_cp` (macro `DE0_SDCOPY`; vm1, vm2, vm3, lsi, f11, am4) | `BSWAP`, `CSR`, the interrupt (`XIRQ`, vector 0200, BR5), the copy engine (`DMA`, [wb-sdcopy.md](wb-sdcopy.md)), controller in the clock of the SoC, `SD_MAX_HZ` 12.5 MHz (macro `DE0_SD_MAX_HZ`) | the configuration of `SD.SYS` (RT-11 from the card, [rt11_sd.md](rt11_sd.md)) |
 
-`vm2_sdram_sd_rom_cp` (vm2 at 50 MHz, the RAM in the SDRAM, boot ROM and reader as the other targets) was built with Quartus II 13.0sp1 (2026-12-31): 8237 of 15408 logic elements (53 %), 4028 registers, 95360 memory bits (18 %), setup slack +2.789 ns at the 50 MHz clock (the other PLL clocks +3.0 and +3.8 ns). **It was not run on the board.** The card in the DE0 is a 16 MB SDSC card (OCR `80FF8000`, byte addressed), and the boot tape `sdboot.s` and the primary boot of `SD.SYS` need a block addressed card (SDHC, SDXC): they refuse an SDSC card (`NOT CCS`). `SD.SYS` itself handles byte addresses (`SDCCS`). The card also holds a FAT12 volume with the owner's files, which an RT-11 volume would overwrite.
+**RT-11 with `SD.SYS` on the DE0** (2026-12-31, 64 GB SanDisk SDXC U3 card, OCR `C0FF8000`, block addressed; the owner copied `SYS.DSK` and `RT11SDIO.INI` to the exFAT partition and wrote the boot record of sector 1 with `rt11sd_map.py write --volume SYS.DSK`: START LBA 0x10300, 20481 blocks). The earlier 16 MB SDSC card could not boot (the tape and `.DRBOT` need a block addressed card). Targets `<cpu>_sdram_sd_rom_cp` of vm1, vm2, vm3, lsi, f11 and am4 (the t11 has no RT-11 yet), 50 MHz SoC clock, RAM in the SDRAM, SRAM load (`quartus_pgm`), boot tape `sdboot_nano.lda` over the RS-232 link (`cpu11_mux.py run <Prolific port> --baud 458716 --channels 4 --lda`). The suite after each boot: `SHOW CONFIGURATION`, `RUN SY:SDSCAN`, `COPY *.* NL:`, `COPY` + `DIFFERENCES/BINARY` of `RT11FB.SYS`, `SYSMAC.SML`, `HELP.SAV`, `KMOVLY.MAC` to `.TMP` files, `DELETE`, `DIRECTORY/FREE`.
 
-To run it: a block addressed card with an RT-11 volume (`SYS.DSK` and the boot record, [rt11_sd.md](rt11_sd.md)), or SDSC support (block x 512) in the boot tape and the primary boot, and `wb_sdsrv` on a channel of the link to write a volume into the 16 MB card with `tools/sdsrv.py` (the DE0 top has no `wb_sdsrv` yet). At the 50 MHz clock the card identification of `SD.SYS` runs at 198 kHz (`DIV0` 65): the same rate as the QA7 ASYNC targets, so the DE0 would not add the 89 kHz case of the Nano 9K ([sdcard.md](sdcard.md)).
+| CPU | Quartus: logic elements, memory bits, worst setup slack | Result (one boot, one suite) |
+|-----|------|------|
+| vm1 | 8102 (53 %), 95360 (18 %), +3.195 ns | RT-11FB boots from the card, 4 copies, `DIFFERENCES` clean, 15349 free blocks |
+| vm2 | 8246 (54 %), 95360 (18 %), +2.890 ns | the same |
+| vm3 | 9979 (65 %), 95360 (18 %), +2.495 ns | the same (`PDP 11/34`, 2048 KB) |
+| lsi | 7857 (51 %), 132224 (26 %), +2.959 ns | the same |
+| f11 | 9961 (65 %), 134784 (26 %), +2.555 ns | the same (`PDP 11/23`, 2048 KB) |
+| am4 | 7538 (49 %), 151680 (29 %), +2.474 ns | the same |
+
+The worst hold slack of the six builds is +0.119 ns (vm1). `SDSCAN` lists `SD0: SYS.DSK LBA 00010300 20481 blocks` (`DISK1.DSK` and `DISK2.DSK` are empty files for the other units). The `.TMP` files were deleted: the card is back to 15349 free blocks.
+
+**The card clock.** With `SD_MAX_HZ` 25 MHz (the QA7 value, card divider 2) the card is identified and read, but **every write fails**: `?PIP-F-Output error SY:X.TMP`, `?PIP-F-Directory I/O error` (vm2, the same card). With the clock limited to 6.25 MHz and to 12.5 MHz the suite passes. The macro `DE0_SD_MAX_HZ` (default 12.5 MHz) sets the limit; the cause of the 25 MHz failure was not looked into (the pad timing of the write data to the socket is the suspect; the DE0 has no `set_output_delay` for the SD pins). The reads are slower than at 25 MHz: `COPY *.* NL:` (about 4100 blocks, read only) took 2.6 s at 25 MHz (vm2), 3.4 s at 12.5 MHz (am4, 3 runs) and 4.6 s at 6.25 MHz (vm2) by the clock of the test script, which includes about 1.5 s of prompt overhead; the time of the last output byte, closer to the copy itself, is 1.1 s, 1.9 s and 3.1 s. The start-up identification clock of `SD.SYS` is 198 kHz at 50 MHz ([sdcard.md](sdcard.md)), the same as the QA7 ASYNC targets.
+
+Not done: the SD controller is in the clock of the SoC (50 MHz) and the SDRAM controller is synchronous, so there is no ASYNC variant (the QA7 `_cc` / ASYNC builds were made for CPU clocks of 85 to 115 MHz and DDR3); the DE0 CPU targets with the SD card run at 50 MHz only. One boot and suite per CPU, not the 6 resets of the QA7 runs; no `COPY` timing per CPU.
 
 ## What was checked
 

@@ -20,7 +20,9 @@ modules `wbc_mem` / `wbc_mem_32k`.
     fusesoc.conf
     deps/cpu11/                 upstream CPU library (checkout, ignored)
     lib/wb_common/              bus constants, interconnect, wb_arb (CPU / copy engine arbiter, --target=sim_arb)
-    lib/wb_{uart,vic,rst,timer,mem,gpio}/   Wishbone peripherals, one core each
+    lib/wb_{uart,vic,rst,timer,mem,gpio,pc11r,bootrom,panel,dbg}/   Wishbone peripherals, one core each (`wb_timer`: counters of clocks and bus cycles; `wb_bootrom`: the absolute loader at 0173000; `wb_panel`: LEDs and keys over the link; `wb_dbg`: the debug module)
+    lib/wb_{ddr3,sdram,sdram_gw,sdram_sdc}/   RAM bridges with a write-back cache: DDR3 of the QA7, SDRAM of the Nano 20K and of the DE0 (`wb_ddr3_cc`, `wb_sdram_sdc_cc`: the cache in the clock of the SoC)
+    lib/wb_sdsrv/               the SD card for the host over the link (docs/sdsrv.md)
     lib/wb_psram/               HyperBus controller + cache for the embedded PSRAM of the Tang Nano 9K (docs/psram.md)
     lib/wb_sdio/                microSD controller bridge (ZipCPU sdspi); COPY = 1: copy engine FIFO to memory (docs/wb-sdcopy.md, lib/wb_sdio/tb/run_copy_tb.sh)
     lib/wb_spiflash/            read-only reader of the SPI flash of the Tang Nano 9K (only the opcodes 9F, 05, 03; docs/spiflash.md), target f11_psram_flash_rom_22_5, tape lib/soc/tst/sfprobe.s
@@ -31,17 +33,16 @@ modules `wbc_mem` / `wbc_mem_32k`.
     rt11/SD.MAC                 RT-11 handler SD.SYS of the SD card volumes, rt11/test: its tests (rt11/README.md)
     lib/cpu_adapt/              per-CPU adapters (flag cpu_<name>)
     lib/soc/                    generic SoC (wb_soc)
-    boards/qa7/                 QA7 board (Artix-7): top, PLL, pins, target vm2_mux (tested on the board)
-    boards/de0/                 Terasic DE0 (Cyclone III): all seven CPUs, plain and with wb_dbg (tested on the board)
+    boards/qa7/                 QA7 board (Artix-7, Vivado): all seven CPUs from block RAM and from the DDR3 (`wb_ddr3`, `wb_ddr3_cc`), the microSD slot, RT-11 from the card (tested on the board)
+    boards/de0/                 Terasic DE0 (Cyclone III, Quartus 13.0sp1): all seven CPUs, plain and with wb_dbg; the SDRAM as RAM (`wb_sdram_sdc`, `wb_sdram_sdc_cc`), the microSD socket and RT-11 on six CPUs (tested on the board)
     boards/nano20k/             Sipeed Tang Nano 20K (Gowin GW2AR-18C): all seven CPUs, plain and with wb_dbg (tested on the board)
-    boards/nano9k/              Sipeed Tang Nano 9K (Gowin GW1NR-9C): vm2 with the RAM in the BSRAM or in the embedded PSRAM (`lib/wb_psram`), both tested on the board; from the PSRAM all seven CPUs run at 22.5 and 31.5 MHz, lsi, am4 and f11 up to 49.5 MHz; the microSD slot (`wb_sdio`, 1-bit SD mode) works with all seven CPUs
+    boards/nano9k/              Sipeed Tang Nano 9K (Gowin GW1NR-9C): the vm2 from the BSRAM; all seven CPUs from the embedded PSRAM (`lib/wb_psram`) at 22.5 and 31.5 MHz, lsi, am4 and f11 up to 49.5 MHz; the microSD slot (`wb_sdio`, 1-bit SD mode) with all seven CPUs, RT-11 from the card on six (tested on the board)
     boards/<board>/             board core, rtl/ (top, PLL, RAM), syn/ (constraints)
     sim/  tst/  docs/
 
 Documentation: see `docs/` (architecture, UART multiplexer, reset control, host tools, verification, status).
 
-Status: `wb_rst`, `wb_uart` and `wb_vic` are ported and checked against the originals (`--target=sim`). `wb_soc` with `cpu_adapt_vm2`, `wb_mem`, `wb_gpio` and the interconnect are written (vm2 only). The rest of `lib/` is a
-skeleton (ports and wiring only, no function yet), no board is ported.
+Status: all seven CPUs run in the generic SoC `wb_soc` on the QA7, the DE0, the Tang Nano 20K and 9K (see `docs/status.md` and the board documents); `wb_rst`, `wb_uart` and `wb_vic` are ported and checked against the originals (`--target=sim`); RT-11 boots from a microSD card on six CPUs of three boards.
 Cores are named `yshestakov:wb:<component>`; check one with
 
     fusesoc --config fusesoc.conf run --target=lint yshestakov:wb:wb_uart

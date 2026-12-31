@@ -1,8 +1,6 @@
 # Adapting `freecores/mem_ctrl` and giving it FuseSoC metadata
 
-The notes began on 2026-12-19 as a hand-over (what was looked at, what was not verified). **Status (2026-12-19, later): the controller has a FuseSoC core, simulates in Icarus, the Wishbone wrapper
-`lib/wb_sdram` (with an optional write-back cache) passes its testbench against the Micron SDRAM models (one 16-bit chip and a 32-bit chip), and the SDRAM in the package of the Tang Nano 20K passes the memory suite on the board, without and with the cache (a vm2 runs its memory test from it with the bus grant; the DE0 is not tried).** What was done and found is in section 6; sections 1 to 5 are the original plan and
-are kept where they still apply (the items marked **(check)** that section 6 answers are marked **(answered in 6)**).
+The notes began on 2026-12-19 as a hand-over (what was looked at, what was not verified). **Status (2026-12-31): the controller has a FuseSoC core and simulates in Icarus; the Wishbone wrapper `lib/wb_sdram` (with an optional write-back cache) passes its testbench against the Micron SDRAM models and the SDRAM in the package of the Tang Nano 20K passes the memory suite on the board; on the DE0 the SDRAM chip (8 MB) is the RAM of all seven CPUs through `sdram_ctrl` and `lib/wb_sdram_sdc` (section 6, last part), also with the cache in the clock of the SoC (`wb_sdram_sdc_cc`) and RT-11 from the SD card ([board-de0.md](board-de0.md)).** What was done and found is in section 6; sections 1 to 4 are the original plan and are kept where they still apply (the items marked **(check)** that section 6 answers are marked **(answered in 6)**).
 
 ## 1. What it is, and what it is not for
 
@@ -108,18 +106,13 @@ the defaults tuned to the board's chip.
 - 32-bit Wishbone, run-time configuration registers, eight chip selects and bus-request/grant are more than needed; the width adapter and the register initialisation are new logic with their own bugs.
 - SDRAM timing on the board (clock phase, input capture) is the usual place for a design that simulates and does not work: the board bring-up of the DDR3 took the whole of M2. Plan the same for the SDRAM: a standalone test design with a
   host-driven memory tester (as `boards/qa7/ddr3` with `wb_hostmem` and `tools/ddr3_test.py`; `wb_hostmem` is a Wishbone master, but its `I` reply carries the bridge counters of `wb_ddr3`, so it needs a small change **(check)**) before any CPU runs from it.
-- Quartus (DE0) was never run on this project's DE0 target ([de0-notes.md](de0-notes.md)); an SDRAM controller on a board that has not yet compiled once is a second unknown. Bring the DE0 up on block RAM first.
+- The DE0 was brought up on block RAM first (all seven CPUs, [board-de0.md](board-de0.md)), then on the SDRAM: this risk is closed (section 6).
 
-## 5. Suggested first hour on the other machine
+## 5. (removed) Suggested first hour on the other machine
 
-```sh
-git clone https://github.com/freecores/mem_ctrl.git && cd mem_ctrl
-sed -n 30,60p sim/rtl_sim/bin/Makefile              # the file lists of the design and of the testbench
-iverilog -g2005 -I rtl/verilog -I bench/verilog -o /tmp/mc.vvp <the _TARGETS_ and _TB_ of the Makefile> 2>&1 | head -50
-evince doc/mc_doc.pdf                               # the specification
-```
+Done: the checkout, the core, the first simulation and the board bring-up are described in section 6.
 
-## 6. What was done (2026-12-19) and what was found
+## 6. What was done (from 2026-12-19) and what was found
 
 **Where things are.** The controller is the user's fork `yshestakov/mem_ctrl` (local clone `~/work/mem_ctrl`), branch `fusesoc` (not pushed): the only change to the repository is the file `mem_ctrl.core` at its root
 (`yshestakov:ip:mem_ctrl:0.1.0`; the RTL is unchanged). The wrapper is `lib/wb_sdram` of this repository (`yshestakov:wb:wb_sdram`), the library entry `mem_ctrl` is in `fusesoc.conf` (location `deps/mem_ctrl`,

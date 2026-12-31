@@ -3,24 +3,28 @@
 The DE0 (Cyclone III EP3C16F484C6) with the generic `wb_soc`: PDP-11 CPU, console, the virtual GPIO panel and
 the other channels over one serial link on the RS-232 connector.
 
-**Status (2026-12-19): all seven CPUs (vm1, vm2, vm3, lsi, t11, f11, am4) run on the DE0, each without and with the debug module `wb_dbg`**:
-compiled and timed by Quartus II 13.0sp1, programmed over JTAG (volatile, SRAM) and tested on the board through a USB-RS232 adapter (PL2303) at 460800 baud:
-the link test (`tools/board_link_test.py`) for the plain ones, the debug test with the soak (`tools/board_dbg_test.py --soak`) and a GDB session for the ones with `wb_dbg`. All 14 pass.
-The results, the clocks and what each CPU needed are in "The seven CPUs on the DE0" below; how to build is in "Build with Quartus 13.0sp1".
+**Status (2026-12-31).** The DE0 runs all seven CPUs (vm1, vm2, vm3, lsi, t11, f11, am4) and, on the SDRAM of the board, six of them (not the t11) boot **RT-11 from a microSD card**:
+- **Block RAM targets** (2026-12-18/19): each CPU without and with the debug module `wb_dbg`, compiled and timed by Quartus II 13.0sp1, programmed over JTAG (volatile, SRAM) and tested on the board through a USB-RS232 adapter (PL2303) at 460800 baud: the link test (`tools/board_link_test.py`), the debug soak (`tools/board_dbg_test.py --soak`) and a GDB session. All 14 pass. See "The seven CPUs on the DE0" and "Build with Quartus 13.0sp1".
+- **RAM in the SDRAM chip** (8 MB, 2026-12-20, [mem_ctrl.md](mem_ctrl.md)): `<cpu>_sdram_rom` (the program is a tape loaded through the boot ROM), the cache and the controller at 100 MHz, the SoC at 50 MHz.
+- **The SD card socket** (2026-12-25 to 12-31): `<cpu>_sdram_sd` (register tapes) and `<cpu>_sdram_sd_rom_cp` (the `SD.SYS` configuration of `wb_sdio`, RT-11 from a 64 GB SDXC card; the card at 12.5 MHz, because writes fail at 25 MHz). See "The SD card socket".
+- **Faster CPUs on the SDRAM** (2026-12-31): the SoC at 66.7 to 110 MHz with the SD controller in its own clock (`_f80_as`), and with the cache in the clock of the SoC against the 100 MHz of the SDRAM controller (`_cc<MHz>_as`, `wb_sdram_sdc_cc`). See "The SoC at 80 MHz" and "The cache in the clock of the SoC".
 
 ## What is where
 
 | Path | Content |
 |------|---------|
-| `boards/de0/de0.core` | the core `yshestakov:boards:de0`: for each CPU `<cpu>_mux_<MHz>` (plain) and `<cpu>_mux_dbg_<MHz>` (with `wb_dbg`) at the best clock found (table below), `vm2_mux` (100 MHz), `vm2_mux_50`, `vm2_mux_dbg` (100 MHz), and `sim_vm2` |
+| `boards/de0/de0.core` | the core `yshestakov:boards:de0`: for each CPU `<cpu>_mux_<MHz>` (plain) and `<cpu>_mux_dbg_<MHz>` (with `wb_dbg`) at the best clock found (table below), `vm2_mux` (100 MHz), `vm2_mux_50`, `vm2_mux_dbg` (100 MHz), and `sim_vm2`; the SDRAM targets `<cpu>_sdram_rom`, `vm2_sdram` (+ `_dbg`), `<cpu>_sdram_sd`, `<cpu>_sdram_sd_rom_cp`, `<cpu>_sdram_sd_rom_cp_f80_as` (vm3 and the others; the am4 `_f67_as`) and `<cpu>_sdram_sd_rom_cp_cc<MHz>_as` (the cache in the clock of the SoC) |
 | `boards/de0/rtl/de0_top.v` | the top, the port names of `xen/de0/rtl/de0_top.v` of cpu11 for the ports it uses |
 | `boards/de0/rtl/de0_pll.v` | the PLL modules: `de0_pll50/66/75/100`, Altera MegaWizard output copied unchanged from `xen/de0/rtl/de0_alib.v` of cpu11, and `de0_pll65/70/85/90/95/105/110/115/120` (the 100 MHz module with other `altpll` ratios, e.g. 11/5 for 110 MHz; clk1 is the copy phase shifted by half a period) |
+| `boards/de0/rtl/de0_pll_sdram.v`, `de0_pll_sdram_f.v`, `de0_pll_soc.v` | the PLLs of the SDRAM targets: the cache and the controller at 100 MHz with the SoC at 50 MHz; one clock F for the SoC, the cache and the controller (`DE0_SDRAM_FAST`, macros of `syn/de0_fast_<MHz>.v`) with a 50 MHz clock for the SD controller; the SoC clock and the 50 MHz of the SD controller on their own PLL next to the 100 MHz one (`DE0_SDRAM_CC`) |
 | `boards/de0/rtl/de0_vm1_vcram.v` | the register file RAM of the vm1 (module `vm1_vcram`) for Quartus, with the initial content of the generic one; used with the flag `ram_vendor` of the vm1 core (see below) |
 | `boards/de0/syn/de0_pins.tcl` | pin locations, I/O standards and fitter options: the lines of `xen/de0/syn/de0.qsf` for these ports (60 pins), plus `RESERVE_ALL_UNUSED_PINS "AS INPUT TRI-STATED"` so the unused SDRAM, flash, VGA, SD and GPIO pins are not driven |
 | `boards/de0/syn/de0_quartus.tcl` | Quartus settings that are not pins: `VERILOG_CONSTANT_LOOP_LIMIT 65536` |
-| `boards/de0/syn/de0_speed.tcl` | the speed options of the Quartus compile (fileset `speed`, used by the targets of the table below) |
+| `boards/de0/syn/de0_speed.tcl` | the speed options of the Quartus compile (fileset `speed`, used by `vm2_mux_120` and `vm2_mux_dbg_110`). **The file is missing from `main`** (it was added by commit `ba36a2e` of the branch `feat/improve-de0-board` and did not reach `main`, while `de0.core` still lists it): those two targets cannot be set up until it is restored |
 | `boards/de0/syn/de0_macros_<cpu>.tcl` | the string macros with the ROM file names of the lsi, f11 and am4 (FuseSoC cannot pass a value with quotes to Quartus, so they are set here) |
 | `boards/de0/syn/de0.sdc` | clocks (`derive_pll_clocks`, `derive_clock_uncertainty`), false paths for the switches, buttons and the UART |
+| `boards/de0/syn/de0_sdram_pins.tcl`, `de0_sd_pins.tcl`, `de0_sdram.sdc`, `de0_sdram_phase.v` | the pins of the SDRAM chip and of the SD socket; the SDRAM pins are not timed and the multicycle paths of the address registers of the controller; the phase of the chip clock (0 ps) |
+| `boards/de0/syn/de0_sdram_fast.sdc`, `de0_sdram_cc.sdc`, `de0_fast_<MHz>.v` | the clock groups of the SD clock (read after `de0.sdc`, which derives the PLL clocks), and of the three groups of the `_cc` targets; the clock macros of a target (`DE0_F_MUL`, `DE0_F_DIV`, `DE0_F_HALF`) |
 | `boards/de0/tb/` | `de0_pll_model.v` (stand-in PLLs for the simulation) and `de0_tb.v` |
 
 ## Link to the host
@@ -50,7 +54,7 @@ The channels are the same as on the QA7: 0 console, 1 reader (`DE0_READER=1`) or
 
 ## Switches, buttons, LEDs
 
-The switches and buttons are the keys of the panel (13 keys, `boards/de0.json` of the WebUI describes them: 10 slide
+The switches and buttons are the keys of the panel (13 keys, `tools/panel_web/boards/de0.json` of the WebUI describes them: 10 slide
 switches and 3 push buttons). A key has the **effective** value: the board OR the virtual press of the host, so everything
 can be done remotely. The physical inputs pass two flip-flops of the system clock first (they are asynchronous).
 
@@ -328,15 +332,21 @@ Every run: RT-11FB boots from the card, the four `COPY` + `DIFFERENCES/BINARY` a
 | 4 mutations of `de0_top.v` (reset ignores the virtual key, LED8 on the wrong key, timer from SW1, button polarity) | all 4 caught |
 | `sim_vm2_panel` of `wb_soc` after adding `PANEL_XLEDS` | 16 checks OK |
 
-Not checked: the physical switches and buttons and the 7-segment digits (only what the panel reports), hours of running, the temperature or voltage margins (the slack is 0.01 to 0.3 ns), the paper tape reader (`DE0_READER`, no bootstrap loader image for the DE0), a GDB session with a compiled program on the CPUs other than the vm2 (the other six were tested with the demo loop), the simulation of the whole DE0 top for the CPUs other than the vm2 (`sim_vm2` takes 45 minutes).
+Not checked: the physical switches and buttons and the 7-segment digits (only what the panel reports), hours of running, the temperature or voltage margins (the slack is 0.01 to 0.3 ns), a GDB session with a compiled program on the CPUs other than the vm2 (the other six were tested with the demo loop), the simulation of the whole DE0 top for the CPUs other than the vm2 (`sim_vm2` takes 45 minutes).
+
+## Lessons carried over from the QA7 work
+
+- **Slack at a relaxed clock is not Fmax.** The vm1 showed +4.9 ns at 50 MHz and closed at 100 MHz on the QA7: build at the clock you want and keep the failing results in the documents, as here and in [board-qa7.md](board-qa7.md).
+- **The implementation options matter as much as the clock**: the vm2 closes 100 MHz with the default Quartus options and 120 MHz with the speed options; the fitter is noisy (a higher clock can meet timing while a lower one fails), so the limit found is that of these fits.
+- **Measure the speed on the board** with the debug interface: the counting loop (stop, read R0, run a fixed time, stop, read again, two durations so that the stop latency cancels) gave 1,000,000 and 1,999,000 iterations/s at 50 and 100 MHz for the vm1; keep the runs short enough that the 16-bit R0 does not wrap.
+- **Do not trust a quick test**: reprogram the FPGA before concluding anything after an odd result, and link test programs at 0x1000 with `set $sp = 02000`.
+- The RS-232 link (460800 baud) is half the rate of the QA7 link: a `load` and the soak tests take about twice as long.
 
 ## Not decided or not done
 
-- **Which CPUs.** All seven, plain and with `wb_dbg`. The vm1 needed its own register RAM module (see "What each CPU needed"); the vm3 and f11 MMU RAMs are inferred.
-- **Timing.** The best clocks are in the table (65 to 120 MHz) and were found with the Quartus speed options; the margins are 0.01 to 0.2 ns, so the targets are at the edge of what this device does with this fitter. Not tried: other fitter seeds
-  (a seed sweep could give a few MHz more or more margin), the incremental or design space exploration flows of Quartus, other Quartus versions (the original project was a 12.1 one, Prime Lite 18+ supports Cyclone III and may differ), a safer clock for each
-  CPU as a second target (the table shows which lower clocks met timing, e.g. 75 MHz for all but the am4). The SDC (`derive_pll_clocks`, `derive_clock_uncertainty`, false paths for switches, buttons and UART) went through TimeQuest
-  without unconstrained clocks for all targets.
-- **Quartus version.** The original project is a Quartus II 12.1 one, this build used 13.0sp1. `$readmemh` initialises the inferred RAM
-  through generated `.mif` files, checked against `test.mem` (see above); a newer Quartus (Prime Lite) was not tried.
+- **Timing.** The margins are 0.05 to 0.7 ns (the block RAM builds 0.01 to 0.2 ns), so the targets are at the edge of what this device does with this fitter. Not tried: other fitter seeds, the incremental or design space exploration flows of Quartus, a safer clock for each CPU as a second target (the clock search table shows which lower clocks met timing).
+- **Quartus version.** Only 13.0sp1 was used (the original project was a 12.1 one). `$readmemh` initialises the inferred RAM through generated `.mif` files, checked against `test.mem`; a newer Quartus Prime Lite was not tried.
+- **The SD card at 25 MHz.** Writes fail at the divider 2 of the controller (cause unknown, see "The SD card socket"); the card runs at 12.5 MHz, and the speed of the faster CPUs is not limited by it (`COPY` is I/O bound).
+- **The t11** runs on the SDRAM from a tape, but has no RT-11 target (see [rt11_sd.md](rt11_sd.md)); a finer clock ladder for the other CPUs was not done (the am4 gained 2.9 MHz over the 5 MHz step).
+- **`syn/de0_speed.tcl`** is missing from `main` (see the file table).
 - **The 7-segment display on the panel** (see [panel.md](panel.md)).

@@ -64,7 +64,7 @@ BUSYH	= 20			; card busy in the high half
 XFERR	= 100			; transfer error in the high half
 EXACK	= 2000			; high half of CMD24: EXPECT_ACK (the CRC token of the card)
 
-DIV0	= 27			; SD clock divider for the start-up (the clock is the system clock / (4 * divider))
+DIV0	= 101		; start-up SD clock divider (octal 101 = 65): f / (4 * (n - 2)), 397 kHz at 100 MHz
 RDRETR	= 3			; retries of a read
 WRRETR	= 1			; retries of a write
 TRIES	= 1750			; ACMD41 polls

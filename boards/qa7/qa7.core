@@ -76,6 +76,11 @@ filesets:
       - syn/qa7_core_io.xdc: {file_type: xdc}
       - syn/impl_strategy_100.tcl: {file_type: tclSource}
 
+  constraints_s_retime:
+    files:
+      - syn/qa7.xdc: {file_type: xdc}
+      - syn/impl_strategy_retime.tcl: {file_type: tclSource}
+
   # Performance_ExtraTimingOpt without the button and the LED of the core board (experiments with the microSD targets)
   constraints_extra_sd:
     files:
@@ -658,6 +663,13 @@ targets:
     <<: *default
     description: (strategy Performance_ExtraTimingOpt) AM4 SoC at 90 MHz (the MMCM VCO 900 MHz, divider 10), the RAM in the DDR3 (64 KB window), boot ROM, microSD slot (wb_sdio) with the copy engine, for SD.SYS (RT-11), the SD controller in its own 50 MHz clock (wb_sdio ASYNC = 1), the cache of the DDR3 bridge in the clock of the SoC (wb_ddr3_cc)
     filesets: [rtl, ddr3, ddr3_ip, constraints_extra_sd, sdio, ddr3_cdc, sd_async]
+    flags: {cpu_am4: true, image_none: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_am4, QA7_CPU_ID=7, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=90000000, QA7_LINK_BAUD=927500, QA7_DDR3_DIV=10, QA7_DDR3_MULT10=90, QA7_SD_DIV=18, QA7_DDR3_CDC=1, QA7_MEM_AW=15, QA7_DDR3_CACHE_AW=9, QA7_DDR3_IMG_LINES=0, QA7_MEM_GNT=1, QA7_BOOT_ROM=1, QA7_READER=1, QA7_READER_FIFO_AW=5, QA7_SDIO=true, QA7_SDCOPY=true, QA7_SDASYNC=true, QA7_TIMER=1, 'M4_FILE_MICROM="mc.rom"']
+
+  am4_ddr3_sd_rom_cp_cc90_retime:
+    <<: *default
+    description: (strategy Performance_Retiming) AM4 SoC at 90 MHz (the MMCM VCO 900 MHz, divider 10), the RAM in the DDR3 (64 KB window), boot ROM, microSD slot (wb_sdio) with the copy engine, for SD.SYS (RT-11), the SD controller in its own 50 MHz clock (wb_sdio ASYNC = 1), the cache of the DDR3 bridge in the clock of the SoC (wb_ddr3_cc)
+    filesets: [rtl, ddr3, ddr3_ip, constraints_s_retime, sdio, ddr3_cdc, sd_async]
     flags: {cpu_am4: true, image_none: true}
     parameters: [WB_SOC_CPU=cpu_adapt_am4, QA7_CPU_ID=7, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=90000000, QA7_LINK_BAUD=927500, QA7_DDR3_DIV=10, QA7_DDR3_MULT10=90, QA7_SD_DIV=18, QA7_DDR3_CDC=1, QA7_MEM_AW=15, QA7_DDR3_CACHE_AW=9, QA7_DDR3_IMG_LINES=0, QA7_MEM_GNT=1, QA7_BOOT_ROM=1, QA7_READER=1, QA7_READER_FIFO_AW=5, QA7_SDIO=true, QA7_SDCOPY=true, QA7_SDASYNC=true, QA7_TIMER=1, 'M4_FILE_MICROM="mc.rom"']
 

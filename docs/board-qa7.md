@@ -476,12 +476,19 @@ Test (every CPU, after a reset): `SHOW CONFIGURATION`, `RUN SY:SDSCAN`, `COPY *.
 | `lsi_ddr3_sd_rom_cp_cc85` (cache in the SoC clock; ASYNC) | 85 MHz | 25 MHz, own clock | ok | 1.1 s | ok, 6 of 6 resets | +0.337 / +0.008 |
 | `am4_ddr3_sd_rom_cp_cc90` (cache in the SoC clock; ASYNC) | 90 MHz | 25 MHz, own clock | ok | 1.0 s | ok, 6 of 6 resets | **-0.041** / +0.033 (2 endpoints in the core: `rom/q_reg_0` -> `seq/pc_reg[8]`) |
 | `am4_ddr3_sd_rom_cp_cc90x` (strategy `Performance_ExtraTimingOpt`, `constraints_extra_sd`) | 90 MHz | 25 MHz, own clock | ok | 1.0 s | ok, 6 of 6 resets (4 copies, no differences, 15349 free blocks); longest DDR3 access 60 clocks = 667 ns, 0 over 62 | **+0.037** / +0.013, 0 failing |
+| `am4_ddr3_sd_rom_cp_cc90x` rebuilt with the fixed `wb_sdio` (`ExtraTimingOpt`), not run | 90 MHz | - | - | - | - | **-0.071** / +0.049 (the slack varies between builds) |
+| am4 90 MHz, strategy `ExplorePostRoutePhysOpt` / `Performance_Explore` (same tree), not run | 90 MHz | - | - | - | - | **-0.014** / +0.025 (1 endpoint; both strategies give the same result) |
+| am4 90 MHz, strategy `Performance_RefinePlacement`, not run | 90 MHz | - | - | - | - | **-0.025** / +0.014 (2 endpoints) |
+| am4 90 MHz, strategy `Performance_WLBlockPlacement`, not run | 90 MHz | - | - | - | - | **-0.334** / +0.026 (9 endpoints) |
+| `am4_ddr3_sd_rom_cp_cc90_retime` (strategy `Performance_Retiming`, `constraints_s_retime`) | 90 MHz | 25 MHz, own clock | ok | - | ok, 6 of 6 resets (4 copies, no differences, 15349 free blocks); longest DDR3 access 59 clocks = 656 ns, 0 slow | **+0.086** / +0.014, 0 failing |
 | `vm2_ddr3_sd_rom_cp_cc95` (cache in the SoC clock; ASYNC) | 95 MHz | 25 MHz, own clock | ok | 0.9 s | ok, 6 of 6 resets | +0.097 / +0.022 |
 | `vm1_ddr3_sd_rom_cp_cc125` (cache in the SoC clock; ASYNC) | 125 MHz | 25 MHz, own clock | ok | 1.0 s | ok, 6 of 6 resets | **-0.030** / +0.021 (7 endpoints) |
 | `vm1_ddr3_sd_rom_cp_cc125x` (strategy `Performance_ExtraTimingOpt`, `constraints_extra_sd`) | 125 MHz | 25 MHz, own clock | ok | 1.0 s | ok, 6 of 6 resets (4 copies, no differences, 15349 free blocks); longest DDR3 access 82 clocks = 656 ns, 29998 over 62, no bus timeout | **+0.177** / +0.022, 0 failing |
 | `f11_ddr3_sd_rom_cp_cc115` (cache in the SoC clock; ASYNC) | 115 MHz | 25 MHz, own clock | ok | 1.0 s | ok, 6 of 6 resets | +0.019 / +0.032 |
 | `vm1_ddr3_sd_rom_cp_cc120` (cache in the SoC clock; ASYNC; VCO 1200 MHz) | 120 MHz | 25 MHz, own clock | ok | 1.0 s | ok, 6 of 6 resets | +0.077 / +0.005 |
 | `vm1_ddr3_sd_rom_cp_cc115` (cache in the SoC clock; ASYNC) | 115 MHz | 25 MHz, own clock | ok | 1.0 s | ok, 6 of 6 resets | +0.031 / +0.022 |
+
+Strategies on the am4 at 90 MHz (the tree with the fixed `wb_sdio`, one Vivado build per strategy): only `Performance_Retiming` closes timing (+0.086 ns, no failing endpoint) and the board suite passes 6 of 6; `ExtraTimingOpt` closed the build before the fix (+0.037 ns) and missed by 0.071 ns after it, so the result depends on the build as much as on the strategy. Rebuild and check the slack after any RTL change; the target `am4_ddr3_sd_rom_cp_cc90_retime` is the one to use.
 
 Findings:
 - **The SD clock of the 100 MHz targets was 50 MHz**, not 12.5 MHz (see [sdcard.md](sdcard.md), "The SD clock, read from `sdckgen.v`"): reads work, **writes fail**. A card in the default speed mode may be clocked at 25 MHz at most (50 MHz needs CMD6). With the divider limited to 25 MHz the writes work on the vm1 and vm2.

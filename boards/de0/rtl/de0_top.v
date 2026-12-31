@@ -168,8 +168,24 @@ wire        ch1_valid;
 // Clock: the PLL feeds both phases of the system clock
 //
 `ifdef DE0_SDRAM
-localparam WBPS = 2;                // clocks of the controller (the cache) per clock of the SoC
 wire        clk_wb, clk_dram;
+wire        clk_sd;                 // the clock of the SD controller (DE0_SDASYNC), 50 MHz
+`ifdef DE0_SDRAM_FAST
+// One clock F for the SoC, the cache and the controller (de0_pll_sdram_f.v, syn/de0_fast_<MHz>.v), the SD controller in its own 50 MHz clock
+localparam WBPS = 1;                // clocks of the controller (the cache) per clock of the SoC
+de0_pll_sdram_f corepll
+(
+   .inclk0(de0_clock_50_2),
+   .c0(clk_wb),
+   .c1(clk_dram),
+   .c2(sys_clk_p),
+   .c3(sys_clk_n),
+   .c4(clk_sd),
+   .locked(sys_plock)
+);
+`else
+localparam WBPS = 2;                // clocks of the controller (the cache) per clock of the SoC
+assign clk_sd = sys_clk_p;
 de0_pll_sdram corepll
 (
    .inclk0(de0_clock_50_2),
@@ -179,6 +195,7 @@ de0_pll_sdram corepll
    .c3(sys_clk_n),
    .locked(sys_plock)
 );
+`endif
 
 wire        mem_cyc, mem_stb, mem_we, mem_ack, mem_ready, sdram_rst;
 wire [21:0] mem_adr;
@@ -386,9 +403,16 @@ wire  [1:0] cp_sel;
 
 // The SD.SYS configuration (as qa7_top.v and nano9k_top.v): 1-bit SD mode, BSWAP (FIFOAS / FIFOBS with the byte order of the PDP-11), the CSR with IE / INT / ERR at 17777474,
 // the interrupt and the copy engine (COPY = 1, docs/wb-sdcopy.md). The controller runs in the clock of the SoC (50 MHz): the SD clock is DE0_SD_MAX_HZ at most, 12.5 MHz.
+`ifdef DE0_SDASYNC
+// the controller in its own 50 MHz clock (QA7_SDASYNC): wb_sdio_cdc crosses the accesses, CLK_HZ is the frequency of sdclk_i
+wb_sdio #(.ADDR_W(22), .LGFIFO(10), .BSWAP(1), .CSR(1), .COPY(1), .ASYNC(1), .CLK_HZ(50000000), .SD_MAX_HZ(`DE0_SD_MAX_HZ)) sdcard
+(
+   .wb_clk_i(sys_clk_p), .wb_rst_i(sys_rst), .sdclk_i(clk_sd),
+`else
 wb_sdio #(.ADDR_W(22), .LGFIFO(10), .BSWAP(1), .CSR(1), .COPY(1), .CLK_HZ(SYSCLK), .SD_MAX_HZ(`DE0_SD_MAX_HZ)) sdcard
 (
    .wb_clk_i(sys_clk_p), .wb_rst_i(sys_rst), .sdclk_i(sys_clk_p),
+`endif
    .wb_adr_i(x_adr), .wb_dat_i(x_dat_w), .wb_dat_o(x_dat_r),
    .wb_cyc_i(x_cyc), .wb_stb_i(x_stb), .wb_we_i(x_we), .wb_sel_i(x_sel), .wb_ack_o(x_ack),
    .sd_clk_o(de0_sd_clk), .sd_cmd_io(de0_sd_cmd), .sd_dat_io(de0_sd_dat0), .irq_o(x_irq), .lvl_o(x_lvl), .init_i(x_init),

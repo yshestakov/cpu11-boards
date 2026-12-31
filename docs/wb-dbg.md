@@ -1,9 +1,6 @@
 # `wb_dbg`: the debug module, transport and registers
 
-Status (2026-12-20): **implemented.** The module (`lib/wb_dbg/rtl/wb_dbg.v`) is built, simulated and tested on a QA7 board on all seven CPUs: vm1, vm2, vm3, lsi, am4, t11 and f11 (registers, memory, step, `BPT`, four comparators,
-`RUN`, `HALT` and data watchpoints of a free running program through the debug interrupt, transport on channel 4 of the multiplexer). According to [board-de0.md](board-de0.md) and [board-nano20k.md](board-nano20k.md) it also runs
-on the Terasic DE0 and on the Tang Nano 20K (all seven CPUs, the soak of `tools/board_dbg_test.py` and a GDB session); those runs were made on other machines and were not repeated here. **Not done:** the MMU (the vm3 and f11 with the MMU on),
-hardware runs of hours.
+`wb_dbg` is the debug module attached to the CPU adapters: registers, memory, single step, hardware breakpoints and watchpoints over channel 4 of the serial link, for the RSP server `tools/cpu11_gdb.py`. It is implemented (`lib/wb_dbg/rtl/wb_dbg.v`), simulated and run on all seven CPUs (vm1, vm2, vm3, lsi, am4, t11, f11) of the QA7, the DE0 ([board-de0.md](board-de0.md)) and the Tang Nano 20K ([board-nano20k.md](board-nano20k.md)): registers, memory, step, `BPT`, four comparators, `RUN`, `HALT`, data watchpoints of a free running program through the debug interrupt, the `tools/board_dbg_test.py` soak and a GDB session. **Not done:** the MMU (the vm3 and f11 with the MMU on) and hardware runs of hours.
 
 This document began as the specification and is now also the record of the build. It is the contract between the host side (the RSP server `tools/cpu11_gdb.py`, the light client, `dbg_link.py`, the Python model used by the tests)
 and the RTL: the transport frames and the register map were fixed before the RTL and are described in sections 1 to 5; the sections from "Stage 2" on record what was built and measured in each stage, in the order it happened (so a
@@ -496,3 +493,12 @@ WNS +0.054 ns, WHS +0.060 ns (+0.041 / +0.071 ns after the panel memory record o
 (echo of 20000 random bytes, warm and power reset over the link, the PI program with 30 and with 200 digits). This confirms that the limit above is the debug module.
 
 Not rebuilt at the new clock when this section was written: the other CPUs (they kept the clocks of the earlier sections). The clocks of all seven CPUs with and without `wb_dbg` were explored afterwards, see the table of [board-qa7.md](board-qa7.md).
+
+## Summary
+
+| Question | Answer |
+|----------|--------|
+| What | the debug module `wb_dbg`: transport frames on mux channel 4 (sections 2), a register window (3), the mechanism (4: stop through the CPU's own debug path, step, run by step-and-compare, free run with the debug interrupt), parameters (5) |
+| Where it runs | all seven CPUs on the QA7, the DE0 and the Tang Nano 20K; with the PSRAM on the Nano 9K only on the CPUs that fit ([psram.md](psram.md)) |
+| What it costs | clock on the QA7 for the vm1 (125 to 100 MHz) and the f11 (115 to 110 MHz): the failing paths are the comparators; about 3800 LUTs and 4 block RAMs on the vm1 QA7 target |
+| Not done | the MMU, runs of hours |

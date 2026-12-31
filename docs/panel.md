@@ -270,3 +270,11 @@ shows as released in a report) it sends them again.
 
 The RTL dump comes from `fusesoc run --target=sim_dump yshestakov:wb:wb_panel`
 (`panel_from_fpga.hex`, `panel_to_fpga.hex`, `panel_expect.txt`).
+
+## Summary
+
+| Question | Answer |
+|----------|--------|
+| What | `wb_panel`: the LEDs and keys of a board over channel 3 of the serial link (a request / answer protocol, the sizes learned from the board), `tools/cpu11_panel.py` (info, keys, stats, hold, release) and the WebUI of `tools/panel_web` |
+| Boards | the QA7 (8 LEDs, 6 keys), the DE0 (10 LEDs, 13 keys: switches and buttons, effective value = board OR virtual), the Tang Nano 20K, the Nano 9K (6 LEDs, 2 keys); the memory record reports the RAM, the clock and the cache counters |
+| Not done | the 7-segment display (a separate channel and block), the physical buttons and LEDs of the Gowin boards |

@@ -3,7 +3,7 @@
 Status: **implemented (2026-12-17; this note revised 2026-12-20)**: the debug module works on all seven CPUs in simulation and on the QA7 ([wb-dbg.md](wb-dbg.md)), and according to the board documents on the DE0 and the Tang Nano 20K as well ([board-de0.md](board-de0.md), [board-nano20k.md](board-nano20k.md)), the host side is [gdb-host.md](gdb-host.md), and the PDP-11 port of GDB (C1) is [gdb-port.md](gdb-port.md); this document is the plan they were built from (some details changed, they are recorded there). Revision 2 follows the review comment on revision 1: the debug logic is a
 **module in the FPGA fabric attached to the CPU adapters**, with an RSP translator on the host in front of it, and it should
 make hardware breakpoints on memory accesses possible. Revision 1 (a monitor resident in the target's RAM) is kept as an
-alternative in [section 3](#3-approaches). The decisions this plan needs are in [section 11](#11-decisions-needed-from-you).
+alternative in [section 3](#3-approaches). The decisions this plan needs are in [section 11](#11-decisions).
 Prepared with the advisor model; the facts in sections 2 and 7 were measured on this machine and in the sources.
 
 ## 1. Goal and scope
@@ -388,3 +388,6 @@ microcoded ODT on channel 0 and the debug module cannot park it there (the CPU d
 A cheap addition for those CPUs: a **break key** (a virtual key of the panel wired to the `HALT` input, as the DE0 already does with SW2)
 enters ODT from the host.
 
+## Summary
+
+The plan (revision 2) was implemented: the debug module `wb_dbg` in the fabric ([wb-dbg.md](wb-dbg.md)), the RSP translator and light client on the host ([gdb-host.md](gdb-host.md)) and the PDP-11 port of GDB ([gdb-port.md](gdb-port.md)); stock GDB has no PDP-11, so the port is four patches on upstream `binutils-gdb`. Revision 1 (a monitor in the target's RAM) was kept only as an alternative.

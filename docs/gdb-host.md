@@ -94,3 +94,7 @@ The attach and Ctrl-C use the same interrupt; `tools/board_dbg_test.py` is the t
   the seven CPUs (stage 2 and stage 4 show that);
 - `cpu11_dbg.py disasm` needs `pdp11-aout-objdump` (not installed on this machine, it is in the docker image);
 - a connection that ends while the target runs leaves it running.
+
+## Summary
+
+The host side of the GDB work: the RSP server `tools/cpu11_gdb.py`, the light client `tools/cpu11_dbg.py`, the link `dbg_link.py` and a Python model of the debug module for the tests and for `--demo`. It was written before the module existed and now runs against the real module on all seven CPUs ([wb-dbg.md](wb-dbg.md)); the model stays as the test double.

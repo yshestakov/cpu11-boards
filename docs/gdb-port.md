@@ -131,3 +131,11 @@ is left alone, and `add-symbol-file` with an address is respected.
   reprogrammed boards and sane addresses the same GDB session passes on all seven CPUs, and the vm1 RTL simulation agrees. (On the way I first guessed a
   vm1 problem, then a line clock race; neither was right.)
 - GDB's default remote timeout is 2 s; attaching to a simulated CPU takes minutes (`set remotetimeout`).
+
+## Summary
+
+| Question | Answer |
+|----------|--------|
+| What | a GDB for the PDP-11: four patches on upstream `binutils-gdb` (branch `pdp11-gdb`, local only), built by `gdb-port/build.sh` |
+| What works | `target remote` to the RSP server, registers in octal, disassembly, `stepi`, breakpoints, watchpoints, `load`, `bt`, `finish` with a program compiled by `pdp11-aout-gcc` (the a.out reader) |
+| What does not | source level debugging (the PDP-11 GCC has no debug output, [rt11-plan.md](rt11-plan.md)) |

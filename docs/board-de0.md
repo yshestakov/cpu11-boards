@@ -217,6 +217,19 @@ On the board (2026-12-18): `vm2_mux_120`: `tools/board_link_test.py` passes all 
 Link: 120 MHz gives divisor 260 (461538 baud, +0.16 %), 110 MHz divisor 239 (460251 baud, -0.12 %).
 The `wb_dbg` costs 10 MHz here (120 to 110), as it costs clock on the QA7 for the vm1 and f11 ([board-qa7.md](board-qa7.md)).
 
+## The SD card socket
+
+The socket (1-bit SD mode, 3.3 V, `de0_sd_pins.tcl`) is on the `x_*` port of `wb_soc` with the macro `DE0_SDIO` ([sdcard.md](sdcard.md)). Two configurations:
+
+| Target | `wb_sdio` | Use |
+|--------|-----------|-----|
+| `<cpu>_sdram_sd` (the seven CPUs) | the plain registers at 17777400, no interrupt | the register test tapes (`sdtest`, `sdls`, `sdspeed`), run on the board with the 16 MB card, 2026-12-25 |
+| `vm2_sdram_sd_rom_cp` (macro `DE0_SDCOPY`) | `BSWAP`, `CSR`, the interrupt (`XIRQ`, vector 0200, BR5), the copy engine (`DMA`, [wb-sdcopy.md](wb-sdcopy.md)), controller in the clock of the SoC, `SD_MAX_HZ` 25 MHz | the configuration of `SD.SYS` (RT-11), as `qa7_top.v` and `nano9k_top.v` |
+
+`vm2_sdram_sd_rom_cp` (vm2 at 50 MHz, the RAM in the SDRAM, boot ROM and reader as the other targets) was built with Quartus II 13.0sp1 (2026-12-31): 8237 of 15408 logic elements (53 %), 4028 registers, 95360 memory bits (18 %), setup slack +2.789 ns at the 50 MHz clock (the other PLL clocks +3.0 and +3.8 ns). **It was not run on the board.** The card in the DE0 is a 16 MB SDSC card (OCR `80FF8000`, byte addressed), and the boot tape `sdboot.s` and the primary boot of `SD.SYS` need a block addressed card (SDHC, SDXC): they refuse an SDSC card (`NOT CCS`). `SD.SYS` itself handles byte addresses (`SDCCS`). The card also holds a FAT12 volume with the owner's files, which an RT-11 volume would overwrite.
+
+To run it: a block addressed card with an RT-11 volume (`SYS.DSK` and the boot record, [rt11_sd.md](rt11_sd.md)), or SDSC support (block x 512) in the boot tape and the primary boot, and `wb_sdsrv` on a channel of the link to write a volume into the 16 MB card with `tools/sdsrv.py` (the DE0 top has no `wb_sdsrv` yet). At the 50 MHz clock the card identification of `SD.SYS` runs at 198 kHz (`DIV0` 65): the same rate as the QA7 ASYNC targets, so the DE0 would not add the 89 kHz case of the Nano 9K ([sdcard.md](sdcard.md)).
+
 ## What was checked
 
 | Check | Result |

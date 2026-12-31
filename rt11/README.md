@@ -1,6 +1,6 @@
 # RT-11 handler `SD.SYS` for the SD card volumes (work package 3 of docs/rt11_sd.md)
 
-`SD.MAC` is the MACRO-11 source (RT-11 V5.3; **tested under the FB monitor only**, SJ not run, XM not supported). Build and install inside RT-11:
+`SD.MAC` is the MACRO-11 source (RT-11 V5.3; tested under the FB monitor on the model and the boards, under the **XM monitor on the model** (below), SJ run on the model and the f11 board). Build and install inside RT-11:
 
 ```
 .MACRO SD
@@ -16,8 +16,11 @@
 | Errors: hard error and `EOF$`, retries (3 for a read, 1 for a write, per sector), read-only and unmapped units | done, run on the model with injected failures |
 | Card initialisation at the first request (polled, at fork level) | done on the model; **the same sequence as `sdtest.s`, but the handler itself has not been run on the board** |
 | `.DRBOT` (the primary boot of the SD volume) and the boot unit of SD0: from the record in sector 1 | done, run on the model: RT-11FB and RT-11SJ V05.03 boot from the card image with `lib/soc/tst/sdboot.s` (`tools/simh/boot_test.sh`); run on the board too (f11, 2026-12-27: boots RT-11FB, DIRECTORY, SHOW DEVICES, COPY / DIFFERENCES / DELETE work; docs/rt11_sd.md section 8.4) |
-| `.DRSET` options (CSR, vector), the XM monitor | not done |
+| `.DRSET` options (CSR, vector) | not done |
+| The XM monitor (`MMG$T = 1`): the user buffer through `$GTBYT` / `$PTWRD`, a sector buffer `HBUF` in the handler | done, run on the SIMH model (11/73, 2 MB): `SDT`, a virtual job with the buffer in a window of extended memory, `INITIALIZE` / `COPY` / `DIFFERENCES`, RT-11XM boots from the card (`tools/simh/xm_test.sh`); **not run on a board**; not with `SDCPY` |
 | `SDSCAN.SAV` (`SD_SCAN` of docs/rt11_sd.md: an RT-11 name has no underscore; `SDSCAN.MAC`, loads the table from `RT11SDIO.INI`) | done, run on the model: 18 cases against `tools/rt11sd_map.py` (`tools/simh/scan_cases.py`); not run on the board or on a real card |
+
+**The XM monitor.** The handler file of an XM system is `SDX.SYS`, assembled with a prefix file (`MACRO/OBJECT:SDX XMTIM+SD`, `LINK/EXECUTE:SDX.SYS SDX`) that sets `BF = 1`, `MMG$T = 1` and `TIM$IT = 1`. The options must be those of the monitor (`INSTALL` says `?KMON-F-Conflicting SYSGEN options` otherwise): the distribution `RT11XM.SYS` was generated with `TIM$IT = 1`, which the distribution `XM.MAC` leaves out (a DEC handler, `NL.MAC`, built with it is not byte-identical to `NLX.SYS`, with `TIM$IT` it is). Under XM the handler cannot address the user buffer by `Q$BUFF` (a handler built without the port installed, loaded and ran, but its data went to the wrong memory: `SDT` reported wrong sizes and no errors, and the card verification found millions of bytes that differ from what `SDT` wrote); with `MMG$T` the assembly has the routines `UGETW` / `UPUTW` (the monitor routines `$GTBYT` and `$PTWRD` with the queue element in R4, all registers but R0 kept), moves every sector between the FIFO and the 256-word buffer `HBUF` of the handler, and copies it to or from the user buffer once per sector (`XIN`, `XOUT`; a write retry uses `HBUF` again, so the user buffer is read once). The special functions use the same routines. The option `SDCPY` is refused with `MMG$T` (`.ERROR`): the copy engine would write the sector to physical memory; `$MPPTR` gives the 22-bit physical address of the user buffer and would allow it. The FB build is byte for byte the same as before.
 
 Rules that cost time: a handler is loaded anywhere, so every address of a label is PC-relative (`MOV PC,R2` / `ADD #LABEL-.,R2`; `MOV #LABEL,R2` writes at the link address
 into the system); a source line longer than about 130 columns (tabs as 8) breaks MACRO's parse silently; MACRO keeps six characters of a symbol; the unit is in bits 0..2 of `Q$UNIT`.

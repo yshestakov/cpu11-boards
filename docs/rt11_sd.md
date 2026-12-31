@@ -143,6 +143,18 @@ flowchart TD
 - A request on an unmapped unit, past the end of the unit, or a write to a `RO` unit does not touch the card.
 - **As built** (`rt11/SD.MAC`): the retry counts are *retries* (a read is tried up to four times, a write twice), counted per sector; a request past the end of the unit that starts inside it is a hard error, one that starts at or after the end is `EOF$`; the size query is `.SPFUN 373` (word at `buf`), which `INITIALIZE` and `DIRECTORY` use; the card is initialised at fork level, so the other jobs and the fork queue wait for it once (the clock interrupt still runs). Writes of a partial last block zero-fill the sector.
 
+### 5.4 The XM monitor (2026-12-31, SIMH model only)
+
+Under the XM monitor the handler cannot address the user buffer: `Q$BUFF` is not an address of the handler's own space, so the first test (the FB build, assembled for XM, installed and loaded without errors) returned wrong sizes and no errors from `SDT`, and the host check of the card found millions of bytes that differ from what `SDT` wrote. The port (`MMG$T` conditionals in `rt11/SD.MAC`):
+
+- **Assembly.** The handler file is `SDX.SYS`, assembled with a prefix file `BF = 1`, `MMG$T = 1`, `TIM$IT = 1`: the SYSGEN options must be those of `RT11XM.SYS`, which `INSTALL` compares (`?KMON-F-Conflicting SYSGEN options`). The distribution `XM.MAC` lacks `TIM$IT`; a DEC handler (`NL.MAC`) built with the three options is byte-identical to the distribution `NLX.SYS`.
+- **Data.** Every sector goes between the FIFO and a 256-word buffer `HBUF` of the handler (the existing loops, unchanged); `XOUT` copies a read sector to the user buffer and `XIN` fills `HBUF` from the user buffer before a write, once per sector (a retry of the write uses `HBUF` again), through `UGETW` and `UPUTW`: the monitor routines `$GTBYT` (two calls per word) and `$PTWRD`, with the queue element in R4, which advance `Q$BUFF` themselves. The special functions (`SETTBL`, `GETTBL`, the size, `LASTST`, `RAWRD`) use the same routines; the CMD18 stream copies a block into `HBUF` and out again at each block event.
+- **Not with `SDCPY`**: the copy engine writes to physical memory, so the assembly stops with `.ERROR`. `$MPPTR` returns the 22-bit physical address of the user buffer (as for the RK handler) and would let the engine write there; not done, and it needs a model of the engine or a board.
+- **FB and SJ are unchanged**: the FB build is byte for byte the same as before the port.
+
+Tests (`tools/simh/xm_test.sh`, an 11/73 with 2 MB, the model of the branch `feat/pdp11-sdio-multi`; the old handler fails the first of them, the card verification reports millions of wrong bytes): `SDT` (buffers in the static region of the job) gives the same status lines as under FB and the card is verified on the host; `XMT` (`rt11/test/XMT.MAC`, a virtual job: `.CRRG`, `.CRAW`, a window at APR 5, three blocks written with one `.WRITW`, read back with one `.READW` as a CMD18 stream, read one block at a time at an offset, the size into the window) passes and the card holds the pattern; `INITIALIZE`, `COPY` to and from `SD0:` and `DIFFERENCES` find no differences; **RT-11XM boots from the card** (the boot tape, `COPY/BOOT:SD SD0:RT11XM.SYS SD0:`, `SDX.SYS` on the volume), `SDSCAN` maps the volumes and a `COPY` / `DIFFERENCES` of `SDX.SYS` on `SY:` is clean.
+**Not done:** a board run (XM needs the MMU: the vm3 and f11; the XM monitor needs the 22-bit memory of those targets and the startup file `STARTX.COM`), the speed (a word costs two monitor calls for a write and one for a read: slower than the FB handler), SJ under XM does not exist, `SDCPY`.
+
 ## 6. The CSR bit ERR (change in `wb_sdio`, decision 1)
 
 | Bit | Name | Access | Meaning |
@@ -343,7 +355,7 @@ Review by the advisor model of the first draft, 2026-12-27. Status of each point
 
 | Question | Answer |
 |----------|--------|
-| What exists | the handler `SD.SYS` (`rt11/SD.MAC`; FB and SJ, no XM; reads as CMD18, optional copy engine `SDCPY`), the program `SDSCAN` (`rt11/SDSCAN.MAC`), the exFAT reader and the sector-1 boot record of `tools/rt11sd_map.py`, the boot tape `lib/soc/tst/sdboot.s`, the SIMH model of `wb_sdio` |
+| What exists | the handler `SD.SYS` (`rt11/SD.MAC`; FB and SJ, and XM on the SIMH model; reads as CMD18, optional copy engine `SDCPY`, not with XM), the program `SDSCAN` (`rt11/SDSCAN.MAC`), the exFAT reader and the sector-1 boot record of `tools/rt11sd_map.py`, the boot tape `lib/soc/tst/sdboot.s`, the SIMH model of `wb_sdio` |
 | Where it runs | RT-11FB boots from the card on the vm1, vm2, vm3, lsi, f11 and am4 of the Tang Nano 9K (PSRAM), the QA7 (DDR3, up to 125 MHz) and the DE0 (SDRAM, up to 110 MHz); the t11 does not boot |
 | How a volume is found | `RT11SDIO.INI` maps `SDn` to files of the first exFAT partition; `SDSCAN` checks that each file is contiguous and keeps its start LBA and size; sector 1 holds the boot record |
-| Open | the t11, the `.TWAIT` test, the error logger and a removed-card check, XM, the boot ROM entry |
+| Open | the t11, the `.TWAIT` test, the error logger and a removed-card check, XM on a board (the vm3 and f11 have the MMU) and with the copy engine, the boot ROM entry |

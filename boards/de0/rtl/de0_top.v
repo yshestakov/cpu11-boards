@@ -170,7 +170,30 @@ wire        ch1_valid;
 `ifdef DE0_SDRAM
 wire        clk_wb, clk_dram;
 wire        clk_sd;                 // the clock of the SD controller (DE0_SDASYNC), 50 MHz
-`ifdef DE0_SDRAM_FAST
+`ifdef DE0_SDRAM_CC
+// The cache in the clock of the SoC (wb_sdram_sdc_cc), any frequency F (de0_pll_soc.v, syn/de0_fast_<MHz>.v), the controller and the chip on their own PLL at 100 MHz,
+// the SD controller in the 50 MHz clock of de0_pll_soc: three unrelated clock groups
+localparam WBPS = 1;                // clocks of the SoC per clock of the cache
+wire        plock_mem, plock_soc;
+de0_pll_sdram corepll
+(
+   .inclk0(de0_clock_50_2),
+   .c0(clk_wb),
+   .c1(clk_dram),
+   .c2(),
+   .c3(),
+   .locked(plock_mem)
+);
+de0_pll_soc socpll
+(
+   .inclk0(de0_clock_50_2),
+   .c0(sys_clk_p),
+   .c1(sys_clk_n),
+   .c2(clk_sd),
+   .locked(plock_soc)
+);
+assign sys_plock = plock_mem & plock_soc;
+`elsif DE0_SDRAM_FAST
 // One clock F for the SoC, the cache and the controller (de0_pll_sdram_f.v, syn/de0_fast_<MHz>.v), the SD controller in its own 50 MHz clock
 localparam WBPS = 1;                // clocks of the controller (the cache) per clock of the SoC
 de0_pll_sdram_f corepll
@@ -205,9 +228,16 @@ wire [15:0] lat_max;
 wire [31:0] cnt_slow, cnt_hit, cnt_miss, cnt_evict;
 assign sdram_rst = ~sys_plock;      // not the reset of the CPU: a CPU reset must not wipe the RAM
 
+`ifdef DE0_SDRAM_CC
+// CLK_HZ is the clock of the controller (the refresh interval), not the clock of the SoC; SLOW_THR is 800 ns in clocks of the SoC
+wb_sdram_sdc_cc #(.ADDR_W(22), .CLK_HZ(100000000), .MEMF("test.mem"), .IMG_WORDS(`DE0_IMG_WORDS), .CACHE_AW(`DE0_CACHE_AW), .BL(`DE0_BL), .SLOW_THR(((SYSCLK / 1000000) * 8) / 10)) sdram
+(
+   .wb_clk_i(sys_clk_p), .mem_clk_i(clk_wb), .dram_clk_i(clk_dram), .rst_i(sdram_rst),
+`else
 wb_sdram_sdc #(.ADDR_W(22), .CLK_HZ(SYSCLK * WBPS), .MEMF("test.mem"), .IMG_WORDS(`DE0_IMG_WORDS), .CACHE_AW(`DE0_CACHE_AW), .BL(`DE0_BL), .SLOW_THR(40 * WBPS), .ACK_HOLD(WBPS)) sdram
 (
    .wb_clk_i(clk_wb), .dram_clk_i(clk_dram), .rst_i(sdram_rst),
+`endif
    .adr_i(mem_adr), .dat_i(mem_dat_w), .dat_o(mem_dat_r), .cyc_i(mem_cyc), .stb_i(mem_stb), .we_i(mem_we), .sel_i(mem_sel), .ack_o(mem_ack),
    .ready_o(mem_ready),
    .dram_clk_o(de0_dram_clk), .dram_cke_o(de0_dram_cke), .dram_cs_n_o(de0_dram_cs_n), .dram_ras_n_o(de0_dram_ras_n), .dram_cas_n_o(de0_dram_cas_n),

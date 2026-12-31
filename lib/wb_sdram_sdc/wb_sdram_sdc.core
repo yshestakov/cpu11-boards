@@ -6,17 +6,26 @@ description: "Wishbone slave (16-bit) with a write-back cache in front of the sd
 # the same cache as wb_sdram_gw (Gowin controller of the Tang Nano 20K) with 16-bit words and the burst of sdram_ctrl as the line. See the header of rtl/wb_sdram_sdc.v.
 #
 #   fusesoc --config fusesoc.conf run --target=sim yshestakov:wb:wb_sdram_sdc    # against the Micron model, a few minutes in Icarus
+#   fusesoc --config fusesoc.conf run --target=sim_cc yshestakov:wb:wb_sdram_sdc  # wb_sdram_sdc_cc, the cache in the clock of the SoC
 
 filesets:
   rtl:
     files:
       - rtl/wb_sdram_sdc.v
+      - rtl/wb_sdram_sdc_cc.v
     file_type: verilogSource
     depend: ["yshestakov:ip:sdram_controller"]
 
   tb:
     files:
       - tb/wb_sdram_sdc_tb.v
+      - tb/wb_sdram_tb.mem: {file_type: user, copyto: wb_sdram_tb.mem}
+    file_type: verilogSource
+    depend: ["yshestakov:ip:mem_ctrl"]
+
+  tb_cc:
+    files:
+      - tb/wb_sdram_sdc_cc_tb.v
       - tb/wb_sdram_tb.mem: {file_type: user, copyto: wb_sdram_tb.mem}
     file_type: verilogSource
     depend: ["yshestakov:ip:mem_ctrl"]
@@ -33,6 +42,17 @@ targets:
     flags: {sdram_models: true}
     default_tool: icarus
     toplevel: wb_sdram_sdc_tb
+    tools:
+      icarus:
+        iverilog_options: [-g2012]
+
+  sim_cc:
+    <<: *default
+    description: Testbench of wb_sdram_sdc_cc (the cache in the clock of the SoC, 4 SoC clocks that are no ratio of the 100 MHz of the controller) against the Micron MT48LC4M16A2 model
+    filesets: [rtl, tb_cc]
+    flags: {sdram_models: true}
+    default_tool: icarus
+    toplevel: wb_sdram_sdc_cc_tb
     tools:
       icarus:
         iverilog_options: [-g2012]

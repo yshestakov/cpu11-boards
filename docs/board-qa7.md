@@ -1,8 +1,7 @@
 # Board: QMTech QA7 (Artix-7 XC7A35T)
 
-Core `yshestakov:boards:qa7`, directory `boards/qa7/`. The board is the QMTech XC7A35T DDR3 core board with the
-daughter board (LEDs, buttons, 3 seven-segment digits, CP2102 USB-UART). The pins are those of
-`xen/qa7` of cpu11; the top is a new `qa7_top` around the generic [`wb_soc`](architecture.md).
+The QMTech QA7 (Artix-7 XC7A35T, DDR3, daughter board with LEDs, buttons, 3 seven-segment digits, CP2102 USB-UART and a microSD slot) runs all seven CPUs through the generic [`wb_soc`](architecture.md) (core `yshestakov:boards:qa7`, directory `boards/qa7/`, pins from `xen/qa7` of cpu11), from block RAM and from the DDR3, with RT-11 from the SD card.
+This page is the build and the clocks of every target, the board tests, the microSD slot and the RT-11 results; the DDR3 bridge is in [ddr3.md](ddr3.md).
 
 | File | Origin |
 |------|--------|
@@ -332,215 +331,62 @@ If the link does not synchronise: check that nothing else holds the port, and lo
 
 ## microSD slot
 
-The daughter board provides a MicroSD slot to extend MicroSD or TF card. In
-this experiment, we used 8GB Micro SDHC card provided by Kingston. The Micro
-SDHC card meets the specification of SD V2.0.
-Below table shows the hardware pinout of MicroSD slot (all pins have `IOSTANDARD LVCMOS33`):
+The daughter board has a microSD slot with all four data lines wired (all pins `LVCMOS33`): DAT0 B5, DAT1 B6, DAT2 J4, DAT3 J5, CMD K5, CLK E6, card detect A7. **The pins are shared with the core board:** K5 is also SW2 (`qa7_reset_n`, 4.7 kOhm pull-up, which is the pull-up of CMD: do not press SW2 while the card is in use) and E6 its LED 0, so a build with the slot (`QA7_SDIO`) has neither (SW1 of the daughter board still resets);
+the XDC is `syn/qa7_core_io.xdc` and `syn/qa7_sd.xdc`. The controller is the ZipCPU SDIO core behind `lib/wb_sdio` ([sdcard.md](sdcard.md)); `QA7_SDIO4` makes DAT1 .. DAT3 inout (`NUMIO = 4`), `QA7_SDCOPY` adds `BSWAP`, the CSR, the interrupt and the copy engine, `QA7_SDASYNC` the own clock domain.
 
+The card of the board is a 2 GB SDSC card (OCR `80FF8000`, byte addressed) that holds a PDP-11 boot block at block 0, not an MBR. Targets: `vm2_ddr3_sd` (1-bit, 100 MHz, WNS +0.043 ns), `vm2_ddr3_sd4` (4-bit, WNS +0.139 ns), `vm2_ddr3_sd4_srv` (+ `wb_sdsrv`, [sdsrv.md](sdsrv.md)), then the RT-11 targets below. Tapes run as `cpu11_mux.py run <CP2102 by-id> --baud 925000 --link-dir <dir> --pidfile <dir>/pid --lda lib/soc/tst/<tape>.lda`.
 
-| Pin | sdio signal | SPI signal |
-|-----|-------------|------------|
-| J4  | SD_DAT2     |            |
-| J5  | SD_DAT3     | SD_cs      |
-| K5  | SD_CMD      | SD_datain  | 
-| E6  | SD_CLK      | SD_clk     |
-| B5  | SD_DAT0     | SD_dataout |
-| B6  | SD_DAT1     |            |
-| A7  | SD_CD       |            |
+**Speed of the card** (`sdrawspeed`, `sd4speed`, `sdmulti`; 256 KB, `wb_timer`, 100 MHz, KB/s; CMD17 = one sector per command; CMD18 = 32 sectors per command, the clock stops between the blocks, `readmulti` in `sdlib.s`; all checked word by word against CMD17, 0 different words, in both bus widths):
 
+| Divider | 1-bit CMD17 | 4-bit CMD17 | 1-bit CMD18 | 4-bit CMD18 |
+|---------|-------------|-------------|-------------|-------------|
+| 2 | 323 | 335 | 1845 | 1853 |
+| 3 | 312 | 330 | 1502 | 1846 |
+| 4 | 281 | 322 | 1001 | 1836 |
+| 8 | 206 | 290 | 430 | 1179 |
+| 16 | 132 | 240 | 201 | 653 |
 
-**The pins are shared with the core board.** K5 is also SW2 of the core board (`qa7_reset_n`, 4.7 kΩ pull-up) and E6 is also its LED 0, so a build with the slot (`QA7_SDIO`) has
-neither of them (SW1 of the daughter board still resets). The 4.7 kΩ pull-up on K5 is the pull-up of CMD: **do not press SW2 while the card is in use**. The XDC of the two core-board pins is in
-`syn/qa7_core_io.xdc`, the pins of the slot in `syn/qa7_sd.xdc`. The QMTech example `Test07_MicroSD_Test` (SPI mode) uses the same four pins (J5, K5, E6, B5).
+CMD17 costs about 1.2 ms per block that does not depend on the clock (the card's latency for a single-block read) plus 0.16 ms per divider step with one line (0.042 with four): the SD clock is not the limit at the small dividers. One CMD18 pays the latency once: 1.5 to 5.7 times faster; with four lines the dividers 2 .. 4 give 1.85 MB/s, limited by the PDP-11, which copies a block through the 16-bit bridge in about 0.27 ms.
+Traps in the tests: `readsec` and `cmd` return the status in `r4:r5`; `put16` clobbers `r3`; a sector is 01000 bytes; reading FIFOB right after FIFOA without a command in between reads from word 128 (the shared read pointer).
 
-### Run on the board (1-bit SD mode)
+## RT-11 from the microSD card on the DDR3 targets
 
-The controller is the ZipCPU SDIO core behind `lib/wb_sdio`, the same as on the DE0 ([sdcard.md](sdcard.md)): 16 registers of 4 bytes at 17777400, only CLK, CMD, DAT0 are used (DAT3 and DAT2
-are inputs, DAT1 and the card-detect pin are not connected in the design). The target `vm2_ddr3_sd` is `vm2_ddr3_rom` (100 MHz, the DDR3 as the RAM, boot ROM) with the slot and the counters
-`wb_timer` (17777500); Vivado 2023.2: 8720 LUTs (42 %), WNS +0.043 ns, WHS +0.052 ns.
+RT-11FB boots from the card and passes a copy suite on every CPU but the t11, with the SoC at 85 to 125 MHz, the cache in the SoC clock and the SD controller in its own clock; this section is the set-up, what was found on the way, and the final targets.
 
-```sh
-fusesoc --config fusesoc.conf run --build-root <dir> --target=vm2_ddr3_sd yshestakov:boards:qa7     # then the programming script, as above
-tools/cpu11_mux.py run /dev/serial/by-id/usb-Silicon_Labs_CP2102_... --baud 925000 --link-dir <dir> --pidfile <dir>/pid --lda lib/soc/tst/sdtest.lda --lda-blank
-```
+**Set-up.** Targets `<cpu>_ddr3_sd_rom_cp` (macro `QA7_SDCOPY`): the RAM in the DDR3 (64 KB window), the boot ROM and the reader, `wb_sdio` as on the Nano 9K (`BSWAP`, CSR, interrupt, copy engine, arbiter `DMA = 1`), 1-bit SD mode, `SD.SYS` with `SDCPY`. The boot tape `lib/soc/tst/sdboot_nano.lda` is served by `cpu11_mux.py --lda` (bridge with `--channels 4`; the tape runs at each reset: `kill -USR1 <pid>`).
+The card: a 64 GB SDXC card with an exFAT partition, `RT11SDIO.INI`, `SYS.DSK` (20481 blocks), empty `DISK1.DSK` .. and the boot record in sector 1. The suite (every CPU, after every reset): `SHOW CONFIGURATION`, `RUN SY:SDSCAN`, `COPY *.* NL:` (144 files, about 4500 blocks), `COPY` of `RT11FB.SYS`, `SYSMAC.SML`, `HELP.SAV`, `KMOVLY.MAC` to `.TMP` files and `DIFFERENCES/BINARY` of each, `UNPROTECT` and `DELETE`, free blocks 15349 again.
 
-Result of `sdtest` (2026-12-26, the 2 GB microSD card of the board, no other change to the programs): the card initialised on the first attempt (CMD0, CMD8, ACMD41, CMD2, CMD3, CMD7),
-CID `1B53 4D30 3030 3030 100D AC9F FD00 A635`, RCA 0002, OCR 80FF8000 (an SDSC card, byte addressed), block 0 was read and printed (`OK`). Block 0 of this card is not an MBR: it is a PDP-11 boot block
-(it contains `?BOOT-U-` and `I/O error`), so the card holds a PDP-11 disk image rather than a FAT file system and `sdls` has nothing to list on it.
+**What was found** (in this order):
 
-What this does **not** show: reads of other blocks, the faster SD clock (`sdtest` stays at the default divider), writes, 4-bit mode, and the card-detect pin.
+| Step | Finding |
+|------|---------|
+| first builds, SoC 100 MHz | the card ran at **50 MHz** (divider 2 of `f / 2`): reads work, **writes fail** (`?PIP-F-Output error`, `?LD-W-Unable to update disk copy of LD handler`). A card in the default speed mode may be clocked at 25 MHz at most. `CLK_HZ` / `SD_MAX_HZ` of `wb_sdio` limit the divider (3 at 100 MHz): writes work. The 50 MHz targets (vm3, lsi, am4) ran the card at exactly 25 MHz and wrote correctly |
+| `ASYNC = 1` | the controller in its own 50 MHz clock (the second output of the MMCM, `QA7_SDASYNC`, `syn/qa7_sd_async.xdc`: `set_max_delay -datapath_only` 8 ns both ways) gives the same result and speed; the first build's constraint file did not bind (`No clocks found`: it was read before `qa7.xdc` created the clock), the second (`sd_async` last) does |
+| **f11 stopped or crashed in `COPY *.* NL:`** | with the SD controller in the CPU clock: 5 of 6 runs at 100 MHz, the ODT crash at 50 MHz; the `_as` target passed. Ruled out: the DDR3 and `MEM_GNT` (a BRAM f11 also stopped), the engine and the block RAM (the vm3 BRAM passed), the register level (tapes pass). **Cause (2026-12-30): a stranded interrupt event in `wb_sdio`**: `irq_o` was only the rising edge of `(INT \| CPINT) & IE`; an event between the CSR read of the interrupt routine and its clearing write kept the level high without an edge and was never delivered (the timing of the single clock design is deterministic, so the f11 hit it at the same interrupt of every boot). Fix: a CSR write that leaves the level high pulses again (`csr_wq`, test `strand`). Counters of the XIRQ path (`XDBG`, `QA7_XDBG`) showed `lvl = 1, pend = 0, stuck = 1` at the hang. After the fix the f11 passes 6 of 6 with 14670 interrupts per run, stuck 0 |
+| a SoC clock that is neither `ui_clk` nor `ui_clk / 2` | with the bridge `wb_ddr3` in `ui_clk` the vm2 at 94.1 MHz failed by 4.1 ns (paths between the SoC clock and the 100 MHz `ui_clk`). `QA7_DDR3_CDC = 1` (`wb_ddr3_cc`, [ddr3.md](ddr3.md)) puts the cache in the SoC clock and bounds the crossing with `set_max_delay -datapath_only 8.0`: the `_cc` targets run at any clock; all have `ASYNC = 1` |
+| strategies | the slack of the same RTL moves by 0.1 to 0.3 ns with a few gates (the vm3 `_cc85x` +0.062 to +0.036, the vm1 `_cc125x` +0.177 to +0.012, the am4 `_cc90x` +0.037 to -0.071). On the am4 at 90 MHz (the tree with the fixed `wb_sdio`) only `Performance_Retiming` closed it (+0.086 ns; `ExplorePostRoutePhysOpt` and `Explore` -0.014, `RefinePlacement` -0.025, `ExtraTimingOpt` -0.071, `WLBlockPlacement` -0.334): target `am4_ddr3_sd_rom_cp_cc90_retime`. Rebuild and check the slack after any RTL change |
+| the SD start-up clock | `SD.SYS` starts the card at 397 kHz at 100 MHz (198 kHz at 50 MHz, the ASYNC domain) instead of 595 kHz .. 1.19 MHz: 6 of 6 resets on the f11 at 100 MHz and on the vm3 `_cc85x` ([sdcard.md](sdcard.md)) |
 
-### Read speed (`sdrawspeed`, 2026-12-26)
+**The targets** (2026-12-30/31; every row passes 6 of 6 resets with the whole suite, 15349 free blocks, 4 clean `DIFFERENCES/BINARY` per reset, `COPY *.* NL:` 0.9 to 1.1 s, 99.9 % cache hits; the longest access is the `lat_max` of the panel in clocks of the SoC; the slack is of the build that was run):
 
-`lib/soc/tst/sdrawspeed.s` (tape `sdrawspeed.lda`) reads the first 256 KB of the card, 512 sectors one by one (CMD17), at each divider of the SD clock and prints the counters of `wb_timer`
-(`KHZ` = 86A0: the counters run at the 100 MHz of the SoC). It needs no file system, so it works on this card (`sdspeed.lda` looks for a JPEG on a FAT card and would not find it). The result:
+| CPU | Target | SoC clock | Setup / hold slack | Longest DDR3 access | LUTs, registers, block RAM tiles |
+|-----|--------|-----------|--------------------|---------------------|----------------------------------|
+| vm1 | `vm1_ddr3_sd_rom_cp_cc125x` (`ExtraTimingOpt`; the default `_cc125` misses by 0.030 ns, `_cc120` closes) | **125 MHz** | +0.012 / +0.035 ns (earlier build +0.177) | 81 clocks, 648 ns | 8634 (41.5 %), 7534, 3.5 (at 120 MHz) |
+| f11 | `f11_ddr3_sd_rom_cp_cc115` (the plain 100 MHz `f11_ddr3_sd_rom_cp` also passes: +0.243 ns, 55 clocks = 550 ns) | **115 MHz** | +0.022 / +0.029 ns | 76 clocks, 661 ns | 11371 (54.7 %), 8364, 4 |
+| vm2 | `vm2_ddr3_sd_rom_cp_cc95` (100 MHz misses by 0.203 ns) | **95 MHz** | +0.282 / +0.008 ns | 63 clocks, 663 ns | 8862 (42.6 %), 7696, 3.5 |
+| am4 | `am4_ddr3_sd_rom_cp_cc90_retime` | **90 MHz** | +0.086 / +0.014 ns | 59 clocks, 656 ns | 7893 (38.0 %), 7299, 5.5 |
+| vm3 | `vm3_ddr3_sd_rom_cp_cc85x` (the default `_cc85` closes or misses by 0.2 ns with the placement) | **85 MHz** | +0.036 / +0.050 ns | 57 clocks, 671 ns | 9904 (47.6 %), 8534, 3.5 |
+| lsi | `lsi_ddr3_sd_rom_cp_cc85` | **85 MHz** | +0.199 / +0.023 ns | 57 clocks, 671 ns | 8507 (40.9 %), 7497, 4.5 |
+| t11 | not built (RT-11 on the t11 is postponed, [rt11_sd.md](rt11_sd.md)) | | | | |
 
-| divider | CLK (hex) | time | KB/s | ms/sector | bus cycles/sector |
-|---|---|---|---|---|---|
-| 2 | 04B8F25E | 792 ms | 323 | 1.55 | 29561 |
-| 3 | 04E2AA87 | 820 ms | 312 | 1.60 | 30583 |
-| 4 | 056F2D6B | 912 ms | 281 | 1.78 | 34021 |
-| 6 | 066E8B1B | 1079 ms | 237 | 2.11 | 40270 |
-| 8 | 076B330C | 1245 ms | 206 | 2.43 | 46453 |
-| 12 | 0977C04E | 1588 ms | 161 | 3.10 | 59289 |
-| 16 | 0B922728 | 1941 ms | 132 | 3.79 | 72464 |
+The f11 is the largest design (11.4 k LUTs of 20800), the am4 the smallest in LUTs with the most block RAM. The f11 at 115 MHz and the vm1 at 125 MHz run with a 64-clock bus timer against a DDR3 worst case of 570 ns (66 clocks at 115 MHz) without a timeout (21486 and 24655 accesses over 62 clocks in 6 resets). The vm2 at 100 MHz with the bridge in `ui_clk` is at the edge of timing with every change (+0.142, -0.001, -0.203 ns in three builds; the path is in the CPU core).
 
-The time per sector is about 1.2 ms plus 0.16 ms per divider step; the second part is the transfer (twice as fast per step as on the DE0, which has half the clock). The fixed 1.2 ms is
-probably the access time of this card for one single-block read (the CPU polls at full speed while it waits); it is not measured separately. The DE0 card had almost none of it (0.61 ms per sector at
-divider 2), so on the QA7 the speed is limited by the card's latency, not by the SD clock; multi-block reads (CMD18) remove most of it, see "Multi-block read" below.
+## Summary
 
-### 4-bit SD mode (`vm2_ddr3_sd4`, `sd4speed`, 2026-12-26)
-
-All four data lines of the slot are wired (DAT0 B5, DAT1 B6, DAT2 J4, DAT3 J5, see the table), so the card can run in the 4-bit SD mode. `wb_sdio` has the parameter `NUMIO` (1 or 4) and the port
-`sd_dat_io[NUMIO-1:0]`; the QA7 top has the macro `QA7_SDIO4` (with `QA7_SDIO`) that makes DAT1 .. DAT3 inout, the target is `vm2_ddr3_sd4` (as `vm2_ddr3_sd`, Vivado 2023.2: WNS +0.139 ns, WHS +0.026 ns).
-The card starts in the 1-bit mode; the software switches it with ACMD6 (argument 2) and then writes the width field of the PHY register, bits 11:10 = 01 (`set4` in `lib/soc/tst/sdlib.s`;
-`setphy` keeps the width in the variable `wdt`). The testbench of `wb_sdio` does the same against the card model (a block read, and a block written and read back, on four lines: PASS).
-
-`lib/soc/tst/sd4speed.s` (tape `sd4speed.lda`) on the 2 GB card of the board: a checksum of the first 64 sectors read with one line and with four is the same (`SUM1 11E2 SUM4 11E2 SAME`); then
-the first 256 KB, one sector at a time (CMD17), at each divider of the SD clock, timed with `wb_timer` (100 MHz):
-
-| divider | 1 bit: ms | KB/s | 4 bits: ms | KB/s | ms/sector, 1 bit | ms/sector, 4 bits |
-|---|---|---|---|---|---|---|
-| 2 | 794 | 322 | 764 | 335 | 1.55 | 1.49 |
-| 3 | 834 | 307 | 775 | 330 | 1.63 | 1.51 |
-| 4 | 920 | 278 | 795 | 322 | 1.80 | 1.55 |
-| 6 | 1090 | 235 | 843 | 304 | 2.13 | 1.65 |
-| 8 | 1261 | 203 | 884 | 290 | 2.46 | 1.73 |
-| 12 | 1601 | 160 | 974 | 263 | 3.13 | 1.90 |
-| 16 | 1948 | 131 | 1065 | 240 | 3.80 | 2.08 |
-
-The transfer itself is 3.8 times faster (0.16 ms per divider step with one line, 0.042 with four); the 1.2 ms per block that does not depend on the line count is the access time of this card for a single-block
-read (see the speed section above), so 4 bits gain about 4 % at divider 2 and 1.8 times at divider 16. The speed is limited by that latency; multi-block reads (CMD18) remove it, see "Multi-block read" below.
-What this does **not** show: writes on four lines on the real card (only the model), the pull-ups of DAT1 .. DAT3 on the board beyond the weak FPGA pull-ups (the reads were error free at all dividers), and
-the SD clock on the pins.
-
-### Multi-block read (CMD18, `sdmulti`, 2026-12-26)
-
-`readmulti` in `lib/soc/tst/sdlib.s` reads `mcnt` sectors with one CMD18 and a CMD12, the way `emmcdrv.c` of the controller does it:
-
-1. The PHY register needs the clock-shutdown bit (SDIOCK_SHUTDN, bit 15, `shdn` in `sdlib.s`), so that the card clock stops between the blocks while the CPU copies a block out and asks for the next.
-2. CMD18 (`CMD | R1 | MEM`, plus 18) puts block 0 into FIFOA. When the controller is idle again the **next block is requested** by a command word with MEM and the FIFO bit (bit 12, 010000) and no CMD bit: block 1 goes into FIFOB, block 2 into FIFOA, and so on (a data request is refused while a block is still arriving).
-3. The block that has arrived is copied out of its FIFO while the next one comes in. Before the last block is copied the **CMD12** (`CMD | R1B | ERR`, plus 12) goes out.
-4. The FIFO read pointer is shared by the two FIFOs and every command resets it to 0, so each block is read from word 0.
-
-`sdmulti.lda` (QA7, `vm2_ddr3_sd4`, the 2 GB card) first reads the first 32 sectors one by one (CMD17) and with one `readmulti` and compares them word by word, then reads 3 sectors from 5 and 1 sector from 7:
-**0 different words in every sector, in 1-bit and in 4-bit mode.** Then it reads 256 KB in `readmulti` calls of 32 sectors at each divider of the SD clock (`wb_timer`, 100 MHz), against the single-sector reads (CMD17) above:
-
-| divider | 1 bit: ms | KB/s | faster than CMD17 | 4 bits: ms | KB/s | faster than CMD17 |
-|---|---|---|---|---|---|---|
-| 2 | 139 | 1845 | 5.7x | 138 | 1853 | 5.5x |
-| 3 | 170 | 1502 | 4.9x | 139 | 1846 | 5.6x |
-| 4 | 256 | 1001 | 3.6x | 139 | 1836 | 5.7x |
-| 6 | 425 | 602 | 2.6x | 174 | 1474 | 4.9x |
-| 8 | 595 | 430 | 2.1x | 217 | 1179 | 4.1x |
-| 12 | 935 | 274 | 1.7x | 305 | 840 | 3.2x |
-| 16 | 1274 | 201 | 1.5x | 392 | 653 | 2.7x |
-
-The 1.2 ms per block of the single reads was the card's latency for each CMD17; one CMD18 pays it once. With four lines the divider 2 .. 4 rows stay at 139 ms (1.85 MB/s): the limit is then the PDP-11, which copies a block out
-through the 16-bit bridge in about 0.27 ms, not the card. Not tried: multi-block writes (CMD25), the DMA of the controller, chunks other than 32 sectors, the DE0.
-
-**Traps met while testing** (all in the test programs, none in the controller): `readsec` and `cmd` return the status in `r4:r5`, so a pointer kept in `r4` is destroyed after the first read; `put16` clobbers `r3`; a sector is 01000 (512) bytes, not 0750;
-and a testbench that reads FIFOB right after reading FIFOA without a command in between reads it from word 128 (the shared pointer), which looks like missing data.
-
-
-
-## RT-11 from the microSD card on the DDR3 targets (2026-12-29)
-
-Targets `<cpu>_ddr3_sd_rom_cp` (vm1, vm2, vm3, lsi, f11, am4; macro `QA7_SDCOPY`): the RAM in the DDR3 (64 KB window), the boot ROM and the reader, `wb_sdio` as on the Nano 9K (`BSWAP`, the CSR, the interrupt, the copy engine `COPY = 1`, the arbiter `DMA = 1` of `wb_soc`), 1-bit SD mode,
-`SD.SYS` with `SDCPY`. The boot tape `lib/soc/tst/sdboot_nano.lda` is served by `cpu11_mux.py --lda` (the bridge needs `--channels 4`; the tape runs at each reset: `kill -USR1 <pid of the bridge>`). The card: the owner's 64 GB SDXC card, an exFAT partition,
-`RT11SDIO.INI`, `SYS.DSK` (LBA 0x1B00, 20481 blocks) and empty `DISK1.DSK` .. `DISK3.DSK`, the boot record in sector 1.
-Clocks: vm1, vm2, f11 100 MHz, vm3, lsi, am4 50 MHz (as the `_ddr3_rom` targets). `f11_ddr3_sd_rom_cp_50` is the f11 at 50 MHz.
-Test (every CPU, after a reset): `SHOW CONFIGURATION`, `RUN SY:SDSCAN`, `COPY *.* NL:` (144 files, about 4500 blocks), `COPY` of `RT11FB.SYS` (93 blocks), `SYSMAC.SML`, `HELP.SAV`, `KMOVLY.MAC` to `.TMP` files and `DIFFERENCES/BINARY` of each, `UNPROTECT` and `DELETE` of the copies, free blocks 15349 again.
-
-| target | SoC clock | SD clock | boot, `SDSCAN` | `COPY *.* NL:` | writes and `DIFFERENCES/BINARY` | WNS / WHS |
-|--------|-----------|----------|----------------|----------------|-------------------------------|-----------|
-| `vm2_ddr3_sd_rom_cp`, first build | 100 MHz | 50 MHz (divider 2) | ok | 0.6 s | **fail**: `?PIP-F-Output error`, `?LD-W-Unable to update disk copy of LD handler` at the start | -0.001 / +0.012 |
-| `vm1_ddr3_sd_rom_cp`, `f11_ddr3_sd_rom_cp` (first builds) | 100 MHz | 50 MHz | ok | 0.7 s | **fail**, the same | +0.237 / +0.012, +0.285 / +0.033 |
-| `vm3_`, `lsi_`, `am4_ddr3_sd_rom_cp` | 50 MHz | 25 MHz | ok | 1.2 .. 1.3 s | ok (no differences) | +0.906 / +0.012 .. +0.019 |
-| `vm2_`, `vm1_ddr3_sd_rom_cp` with the divider limit (`CLK_HZ`) | 100 MHz | 25 MHz (divider 3) | ok | 0.9 s (vm2), 1.0 s (vm1) | ok | +0.142 / +0.009, +0.212 / +0.036 |
-| `f11_ddr3_sd_rom_cp` with the limit, before the `wb_sdio` fix | 100 MHz | 25 MHz | ok | **stops in 5 of 6 runs** (after `DATIME.SAV` or `DEMOBG.MAC`) | not reached | +0.285 / +0.033 |
-| `f11_ddr3_sd_rom_cp_50` | 50 MHz | 25 MHz | ok | **crashes into ODT** (`153116`, `@`) at the first `COPY *.* NL:` (2 of 2) | not reached | +0.906 / +0.016 |
-| `vm3_ddr3_sd_rom_cp_as` (`ASYNC = 1`), first build: **the constraint file did not bind** (`No clocks found for command get_clocks -of_objects ...`: `qa7_sd_async.xdc` was read before `qa7.xdc` created the clock), the crossing was timed as synchronous | 50 MHz | 25 MHz, own clock | ok | 1.2 s, 6 of 6 resets | ok | +0.906 / +0.016 |
-| the same, second build: `sd_async` is the last fileset, no warning, the paths between `c0_i` and `c2_i` are datapath-only (slack 4.5 and 1.9 ns against 8 ns, no hold check) | 50 MHz | 25 MHz, own clock | ok | 1.2 s, 6 of 6 resets | ok (4 copies, no differences) | +0.282 / +0.020 |
-| `vm2_ddr3_sd_rom_cp_as` (`ASYNC = 1`) | 100 MHz | 25 MHz, own clock | not run | not run | not run | **-0.203** / +0.008 (7 failing endpoints, in the vm2 core: `ea_trdy1` -> `wb_we`, the known thin half-cycle path at 100 MHz) |
-| `vm2_ddr3_sd_rom_cp_as` at 94.1 MHz (MMCM divider 8.5, an experiment, not kept) | 94.1 MHz | 25 MHz, own clock | not run | not run | not run | **-4.110** / +0.012 (483 failing endpoints) |
-| `f11_ddr3_sd_rom_cp_as` | 100 MHz | 25 MHz, own clock | ok | 1.0 s | ok (4 copies, no differences, 15349 free blocks), 7 of 7 resets | +0.162 / +0.012 |
-| `f11_ddr3_sd_rom_cp_xd` (`wb_sdio` fix, counters; the plain target without ASYNC) | 100 MHz | 25 MHz | ok | passes | ok, 6 of 6 resets (4 copies, no differences, 15349 free blocks), 14670 interrupts per run, stuck 0 | +0.455 / +0.016 |
-| `vm1_ddr3_sd_rom_cp_as` | 100 MHz | 25 MHz, own clock | ok | 1.0 s | ok, 6 of 6 resets | +0.138 / +0.018 |
-| `lsi_ddr3_sd_rom_cp_as` | 50 MHz | 25 MHz, own clock | ok | 1.3 s | ok, 6 of 6 resets | +0.906 / +0.008 |
-| `am4_ddr3_sd_rom_cp_as` | 50 MHz | 25 MHz, own clock | ok | 1.2 s | ok, 6 of 6 resets | +0.906 / +0.028 |
-| `vm3_ddr3_sd_rom_cp_cc85` (cache in the SoC clock, `QA7_DDR3_CDC`; ASYNC) | 85 MHz | 25 MHz, own clock | ok | 1.0 s, 6 of 6 resets | ok (4 copies, no differences) | +0.108 / +0.020 |
-| `vm3_ddr3_sd_rom_cp_cc85` rebuilt after the `MEM_10KHZ` change (default strategy), not run | 85 MHz | - | - | - | - | **-0.199** / +0.018 (6 endpoints, `io_dc_reg[5]` -> `wb_stb_reg` and 5 more, the MMU path of the vm3 core: 17 logic levels, 11.98 ns of 11.77 ns; the same RTL gave +0.108 before, so place and route) |
-| `vm3_ddr3_sd_rom_cp_cc85n` (strategy `Performance_NetDelay_low`), not run | 85 MHz | - | - | - | - | **-0.090** / +0.017 (4 endpoints) |
-| `vm3_ddr3_sd_rom_cp_cc85x` (strategy `Performance_ExtraTimingOpt`; `constraints_extra_sd`) | 85 MHz | 25 MHz, own clock | ok | 1.0 s | ok, 6 of 6 resets (4 copies, no differences, 15349 free blocks); longest DDR3 access 57 clocks = 671 ns, `stats` shows the right clock | **+0.062** / +0.003, 0 failing |
-| `lsi_ddr3_sd_rom_cp_cc85` (cache in the SoC clock; ASYNC) | 85 MHz | 25 MHz, own clock | ok | 1.1 s | ok, 6 of 6 resets | +0.337 / +0.008 |
-| `am4_ddr3_sd_rom_cp_cc90` (cache in the SoC clock; ASYNC) | 90 MHz | 25 MHz, own clock | ok | 1.0 s | ok, 6 of 6 resets | **-0.041** / +0.033 (2 endpoints in the core: `rom/q_reg_0` -> `seq/pc_reg[8]`) |
-| `am4_ddr3_sd_rom_cp_cc90x` (strategy `Performance_ExtraTimingOpt`, `constraints_extra_sd`) | 90 MHz | 25 MHz, own clock | ok | 1.0 s | ok, 6 of 6 resets (4 copies, no differences, 15349 free blocks); longest DDR3 access 60 clocks = 667 ns, 0 over 62 | **+0.037** / +0.013, 0 failing |
-| `am4_ddr3_sd_rom_cp_cc90x` rebuilt with the fixed `wb_sdio` (`ExtraTimingOpt`), not run | 90 MHz | - | - | - | - | **-0.071** / +0.049 (the slack varies between builds) |
-| am4 90 MHz, strategy `ExplorePostRoutePhysOpt` / `Performance_Explore` (same tree), not run | 90 MHz | - | - | - | - | **-0.014** / +0.025 (1 endpoint; both strategies give the same result) |
-| am4 90 MHz, strategy `Performance_RefinePlacement`, not run | 90 MHz | - | - | - | - | **-0.025** / +0.014 (2 endpoints) |
-| am4 90 MHz, strategy `Performance_WLBlockPlacement`, not run | 90 MHz | - | - | - | - | **-0.334** / +0.026 (9 endpoints) |
-| `am4_ddr3_sd_rom_cp_cc90_retime` (strategy `Performance_Retiming`, `constraints_s_retime`) | 90 MHz | 25 MHz, own clock | ok | - | ok, 6 of 6 resets (4 copies, no differences, 15349 free blocks); longest DDR3 access 59 clocks = 656 ns, 0 slow | **+0.086** / +0.014, 0 failing |
-| `vm2_ddr3_sd_rom_cp_cc95` (cache in the SoC clock; ASYNC) | 95 MHz | 25 MHz, own clock | ok | 0.9 s | ok, 6 of 6 resets | +0.097 / +0.022 |
-| `vm1_ddr3_sd_rom_cp_cc125` (cache in the SoC clock; ASYNC) | 125 MHz | 25 MHz, own clock | ok | 1.0 s | ok, 6 of 6 resets | **-0.030** / +0.021 (7 endpoints) |
-| `vm1_ddr3_sd_rom_cp_cc125x` (strategy `Performance_ExtraTimingOpt`, `constraints_extra_sd`) | 125 MHz | 25 MHz, own clock | ok | 1.0 s | ok, 6 of 6 resets (4 copies, no differences, 15349 free blocks); longest DDR3 access 82 clocks = 656 ns, 29998 over 62, no bus timeout | **+0.177** / +0.022, 0 failing |
-| `f11_ddr3_sd_rom_cp_cc115` (cache in the SoC clock; ASYNC) | 115 MHz | 25 MHz, own clock | ok | 1.0 s | ok, 6 of 6 resets | +0.019 / +0.032 |
-| `vm1_ddr3_sd_rom_cp_cc120` (cache in the SoC clock; ASYNC; VCO 1200 MHz) | 120 MHz | 25 MHz, own clock | ok | 1.0 s | ok, 6 of 6 resets | +0.077 / +0.005 |
-| `vm1_ddr3_sd_rom_cp_cc115` (cache in the SoC clock; ASYNC) | 115 MHz | 25 MHz, own clock | ok | 1.0 s | ok, 6 of 6 resets | +0.031 / +0.022 |
-
-Strategies on the am4 at 90 MHz (the tree with the fixed `wb_sdio`, one Vivado build per strategy): only `Performance_Retiming` closes timing (+0.086 ns, no failing endpoint) and the board suite passes 6 of 6; `ExtraTimingOpt` closed the build before the fix (+0.037 ns) and missed by 0.071 ns after it, so the result depends on the build as much as on the strategy. Rebuild and check the slack after any RTL change; the target `am4_ddr3_sd_rom_cp_cc90_retime` is the one to use.
-
-Findings:
-- **The SD clock of the 100 MHz targets was 50 MHz**, not 12.5 MHz (see [sdcard.md](sdcard.md), "The SD clock, read from `sdckgen.v`"): reads work, **writes fail**. A card in the default speed mode may be clocked at 25 MHz at most (50 MHz needs CMD6). With the divider limited to 25 MHz the writes work on the vm1 and vm2.
-  The 50 MHz targets (vm3, lsi, am4) run the card at exactly 25 MHz and write correctly.
-- **`wb_sdio ASYNC = 1`** (the controller in its own 50 MHz clock, [sdcard.md](sdcard.md)) gives the vm3 the same result and speed as the single clock design, 6 of 6 resets.
-  The board test runs the two clocks from one MMCM (1:1, in phase), so it shows that the protocol works on the hardware; the crossing against any phase is shown by the simulations (clocks at 1.3:1, 0.7:1 and 2:1, not multiples).
-- **The f11 stopped or crashed in `COPY *.* NL:` with the card at 25 MHz (before the fix of `wb_sdio`, see below)** when the SD controller runs in the clock of the CPU (at 100 MHz and at 50 MHz CPU clock), and reads 6 of 6 times with the card at 50 MHz (the first build, which cannot write). The vm2 and vm3 repeat 6 of 6 at 25 MHz. The card rate alone is not the cause: the Nano 9K f11 passes the same
-  `SD.SYS` `SDCPY` with the card at 11 MHz (22.5 MHz / 2), and **`f11_ddr3_sd_rom_cp_as` (ASYNC = 1, the same 25 MHz card) passes everything**. Ruled out by builds with the 64 KB RAM in the block RAM (`f11_bram_sd_rom_cp`: also stops, so not the DDR3, `MEM_GNT` or the bus timer; `vm3_bram_sd_rom_cp` passes, so not the block RAM or the engine) and by the register tapes `sdirq`, `sdcopy`, `sdstream` (pass on the f11).
-  The stopped f11 sits in the idle loop of RT-11 with the SD handler idle and the console alive, and the keyboard monitor never starts; a healthy f11 shows the same idle loop. **Cause found (2026-12-30): a stranded interrupt event in `wb_sdio`, not the f11.** `irq_o` was only the rising edge of `(INT | CPINT) & IE`. An event that arrives between the CSR read of the `SD.SYS` interrupt routine and its clearing write (CPINT after INT, or the same kind in the clock of the write) keeps the level high, makes no edge, and is never delivered; the handler waits for it for ever. The timing of the single clock design is deterministic, so the f11 hit the window at the same interrupt of every boot; the ASYNC crossing moves the events by a few clocks and the other CPUs did not meet the window. Found with counters of the request path (`wb_soc` `XDBG = 1`, `QA7_XDBG = 1`, targets `*_xd`, the panel statistics record: pulses, vector acknowledges, dropped and merged requests, acknowledges without a request in the device, the time the level stays high with nothing pending): the hung f11 had no dropped, merged or spurious request but ended every run with **the level high and nothing pending** (stuck count 1 per run); the ASYNC f11 and the vm3 had 0.
-  **Fix:** a CSR write that leaves the level high pulses `irq_o` again (`csr_wq`, [sdcard.md](sdcard.md)); the test `strand` of `wb_sdio_tb` fails two checks without it, and all `wb_sdio` simulation targets pass. On the board `f11_ddr3_sd_rom_cp_xd` (the plain `f11_ddr3_sd_rom_cp` with the counters; 100 MHz, ASYNC off, card 25 MHz, WNS +0.455) passes the whole suite on 6 of 6 resets with 14670 interrupts per run and a stuck count of 0. The earlier numbers of the single-clock f11 above (stops in 5 of 6 runs, ODT crash at 50 MHz) were measured with the RTL before the fix; the `_as` target is no longer needed for the f11. The other CPUs have not been re-run with the fixed `wb_sdio`; the fix only adds a pulse after a CSR write that leaves the level high, and `SD.SYS` takes a surplus pulse as a spurious interrupt (`SPUR`).
-- **A DDR3 SoC clock that is not ui_clk or ui_clk / 2 needs the cache in the SoC clock.** With the bridge `wb_ddr3` in `ui_clk` the vm2 at 94.1 MHz (800 MHz / 8.5) failed by 4.1 ns (paths between the SoC clock and the 100 MHz `ui_clk`, for example `sdcard/g_cp.cadr_reg` to `ddr3/bridge/lat_adr_reg`, timed against edges 0.625 ns apart). `QA7_DDR3_CDC = 1` (`wb_ddr3_cc`, [ddr3.md](ddr3.md), "The cache in the SoC clock") moves the cache into the SoC clock and bounds the crossing with `set_max_delay -datapath_only 8.0`: the vm2 at 95 MHz now closes timing (+0.097 ns) and passes. All the `_cc` targets also have `ASYNC = 1` for the SD controller.
-- **The `_cc` targets, results.** The clock is exactly the target (vm3, lsi 85, am4 90, vm2 95, f11 115, vm1 125 MHz); no "No clocks found"; 6 of 6 resets with the whole suite, 15349 free blocks, `COPY *.* NL:` 0.9 to 1.1 s. The f11 at 115 MHz and the vm1 at 125 MHz run with a 64-clock (f11) bus timer against the DDR3 worst case of 570 ns (66 clocks at 115 MHz) without a timeout in these runs; `lat_max` of the new bridge is **not measured**. Two targets are not timing-closed: the am4 at 90 MHz (-0.041 ns) and the vm1 at 125 MHz (-0.030 ns), both inside the CPU core, not in the crossing; they ran correctly, but the margin is gone (a build with another strategy or a lower clock would close them). The vm1 at 120 MHz (+0.077 ns) and 115 MHz (+0.031 ns) closes timing and passes: 120 MHz is the vm1 clock to use with the DDR3.
-- **Summary per CPU with the DDR3 cache in the SoC clock (2026-12-30):** RT-11FB from `SD.SYS`, card 25 MHz (SD controller in its own clock), 6 resets with the suite, 15349 free blocks, `lat_max` from the panel (SoC clocks, [ddr3.md](ddr3.md)).
-
-| CPU | target | SoC clock (before: `_as` target) | setup / hold slack | `COPY *.* NL:` | longest DDR3 access |
-|-----|--------|----------------------------------|--------------------|----------------|---------------------|
-| vm1 | `vm1_ddr3_sd_rom_cp_cc125x` (ExtraTimingOpt; the default-strategy `_cc125` misses by 0.030 ns, `_cc120` closes) | **125 MHz** (100) | +0.177 / +0.022 ns | 1.0 s | 82 clocks, 656 ns |
-| f11 | `f11_ddr3_sd_rom_cp_cc115` | **115 MHz** (100) | +0.019 / +0.032 ns | 1.0 s | 76 clocks, 661 ns |
-| vm2 | `vm2_ddr3_sd_rom_cp_cc95` | **95 MHz** (100 misses timing) | +0.097 / +0.022 ns | 0.9 s | 63 clocks, 663 ns |
-| am4 | `am4_ddr3_sd_rom_cp_cc90x` (ExtraTimingOpt; the default-strategy `_cc90` misses by 0.041 ns) | **90 MHz** (50) | +0.037 / +0.013 ns | 1.0 s | 60 clocks, 667 ns |
-| vm3 | `vm3_ddr3_sd_rom_cp_cc85x` (ExtraTimingOpt; the default-strategy `_cc85` closes or misses by 0.2 ns depending on the placement) | **85 MHz** (50) | +0.062 / +0.003 ns | 1.0 s | 57 clocks, 671 ns |
-| lsi | `lsi_ddr3_sd_rom_cp_cc85` | **85 MHz** (50) | +0.337 / +0.008 ns | 1.1 s | 57 clocks, 671 ns |
-| t11 | - | not built (RT-11 on the t11 is postponed) | - | - | - |
-
-  **Re-run with the fixed `wb_sdio` (2026-12-30)** (the CSR write that leaves the level high pulses `irq_o` again, see the f11 finding below): each CPU was rebuilt from the tree with the fix and run on the board, 6 resets with the whole suite, 15349 free blocks, 4 `DIFFERENCES/BINARY` without differences at every reset, no `-E-` / `-F-` message. No regression on any CPU; a surplus pulse is taken by `SD.SYS` as a spurious interrupt (`SPUR`).
-
-| CPU | target | SoC clock | setup / hold slack (this build) | longest DDR3 access | accesses over 62 clocks (6 resets) |
-|-----|--------|-----------|---------------------------------|---------------------|-------------------------------------|
-| vm3 | `vm3_ddr3_sd_rom_cp_cc85x` | 85 MHz | +0.036 / +0.050 ns | 57 clocks, 671 ns | 0 |
-| vm1 | `vm1_ddr3_sd_rom_cp_cc125x` | 125 MHz | +0.012 / +0.035 ns | 81 clocks, 648 ns | 24655 |
-| vm2 | `vm2_ddr3_sd_rom_cp_cc95` | 95 MHz | +0.282 / +0.008 ns | 63 clocks, 663 ns | 671 |
-| am4 | `am4_ddr3_sd_rom_cp_cc90x` | 90 MHz | **-0.071** / +0.049 ns | 60 clocks, 667 ns | 0 |
-| lsi | `lsi_ddr3_sd_rom_cp_cc85` | 85 MHz | +0.199 / +0.023 ns | 57 clocks, 671 ns | 0 |
-| f11 | `f11_ddr3_sd_rom_cp_xd` (100 MHz, no ASYNC, counters; the fix on its own) | 100 MHz | +0.455 / +0.016 ns | not read (the statistics record holds the XDBG counters) | - |
-| f11 | `f11_ddr3_sd_rom_cp` (100 MHz, no ASYNC, no counters) | 100 MHz | +0.243 / +0.008 ns | 55 clocks, 550 ns | 0 |
-| f11 | `f11_ddr3_sd_rom_cp_cc115` (ASYNC) | 115 MHz | +0.022 / +0.029 ns | 76 clocks, 661 ns | 21486 |
-
-  - **The slack is not reproducible between builds of the same target.** A change of a few gates in `wb_sdio` moved the placement: the vm3 `_cc85x` went from +0.062 to +0.036 ns, the vm1 `_cc125x` from +0.177 to +0.012 ns, the lsi from +0.337 to +0.199 ns, the vm2 from +0.097 to +0.282 ns, and the **am4 `_cc90x` from +0.037 to -0.071 ns** (the target misses setup in this build; the board run was clean, but the 90 MHz am4 has no margin: another strategy, another seed or 88 MHz would be needed to close it). The timing numbers of the table above are of the earlier builds.
-  - **The f11 at 115 MHz** (`f11_ddr3_sd_rom_cp_cc115`, ASYNC, default strategy, rebuilt from `main` with the fixed `wb_sdio`, no failing endpoints) passes 6 of 6 resets with the whole suite: 15349 free blocks, 4 `DIFFERENCES/BINARY` without differences each, 99.9 % cache hit rate. The accesses over 62 clocks (21486 in 6 resets) did not cause a timeout.
-  - **The plain f11 at 100 MHz** (`f11_ddr3_sd_rom_cp`, no ASYNC, no debug counters, the card at 25 MHz from the CPU clock, the old bridge: the longest access is 550 ns) passes 6 of 6 resets with the whole suite (15349 free blocks, 4 `DIFFERENCES/BINARY` without differences each, 99.9 % hit rate); before the `wb_sdio` fix it stopped in 5 of 6 runs (the table above). This confirms the fix without the counters in the design.
-  - **Not re-run:** nothing of the RT-11 CPU set. The t11 has no RT-11 target.
-
-  FPGA resources of the same builds (Vivado 2023.2, `impl_1` placed utilization; **the whole design**: CPU, SoC, MIG and DDR3 bridge, `wb_sdio` with the copy engine, `wb_uart_mux`, boot ROM; XC7A35T: 20800 LUTs, 41600 registers, 50 block RAM tiles, 0 DSPs used, 76 of 170 IO pins):
-
-| CPU | SoC clock | Slice LUTs | Slice registers | Slices | Block RAM tiles (RAMB36 + RAMB18) |
-|-----|-----------|------------|-----------------|--------|-----------------------------------|
-| vm1 | 120 MHz | 8634 (41.5 %) | 7534 (18.1 %) | 3024 (37.1 %) | 3.5 (2 + 3) |
-| f11 | 115 MHz | 11371 (54.7 %) | 8364 (20.1 %) | 3637 (44.6 %) | 4 (2 + 4) |
-| vm2 | 95 MHz | 8862 (42.6 %) | 7696 (18.5 %) | 3089 (37.9 %) | 3.5 (2 + 3) |
-| am4 | 90 MHz | 7893 (38.0 %) | 7299 (17.5 %) | 2818 (34.6 %) | 5.5 (4 + 3) |
-| vm3 | 85 MHz | 9904 (47.6 %) | 8534 (20.5 %) | 3424 (42.0 %) | 3.5 (2 + 3) |
-| lsi | 85 MHz | 8507 (40.9 %) | 7497 (18.0 %) | 2992 (36.7 %) | 4.5 (3 + 3) |
-
-  The f11 is the largest (11.4 k LUTs), the am4 the smallest in LUTs but with the most block RAM.
-- The vm2 at 100 MHz is at the edge of timing with every change of the logic (+0.142, -0.001, -0.203 ns in three builds): the path is in the CPU core.
+| Question | Answer |
+|----------|--------|
+| Board | QMTech QA7 (Artix-7 XC7A35T), CP2102 USB-UART at 925000 baud, microSD slot with 4 data lines, DDR3 |
+| Best clocks of the seven CPUs (plain, link test and board) | vm1 125, vm2 100 (95 recommended), vm3 85, lsi 85, am4 90, t11 75, f11 115 MHz; with `wb_dbg`: vm1 100, vm2 95, vm3 85, lsi 85, am4 90, t11 75, f11 110 MHz (the table at the top) |
+| RT-11 from the SD card | vm1, vm2, vm3, lsi, f11, am4 at 85 to 125 MHz with the DDR3 cache in the SoC clock and the SD controller in its own clock; 6 of 6 resets each; the t11 not built |
+| What limits the clock | the CPU core (the vm1 `mj_reg`, the f11 MMU RAM, the am4 microcode ROM, the vm3 MMU path), `wb_dbg` comparators; the strategy matters as much as the clock |
+| Lessons | the card must not run above 25 MHz in the default speed mode; a level interrupt as an edge strands an event; a clock that is not a ratio of `ui_clk` needs the cache in the SoC clock; check the slack after every RTL change |

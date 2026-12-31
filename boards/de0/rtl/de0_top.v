@@ -32,7 +32,7 @@
 // grant of the CPU while the SDRAM has not answered (the bus timer of the CPU stands still).
 //
 // DE0_SDIO: the SD card socket (1-bit SD mode) on the x_* slave port of wb_soc: wb_sdio (the ZipCPU SDIO controller behind a 16/32 bit bridge, docs/sdcard.md), 16 registers
-// of 4 bytes at 17777400 (DE0_SDIO_BASE, DE0_SDIO_MASK). SD_DAT3 and SD_WP_N are inputs (DAT1 and DAT2 are not wired), no interrupt yet.
+// of 4 bytes at 17777400 (DE0_SDIO_BASE, DE0_SDIO_MASK). SD_DAT3 and SD_WP_N are inputs (DAT1 and DAT2 are not wired), no interrupt, unless DE0_SDCOPY: the SD.SYS configuration of qa7_top.v (BSWAP, CSR, the interrupt XIRQ, the copy engine DMA).
 //______________________________________________________________________________
 //
 `ifndef DE0_READER
@@ -263,6 +263,10 @@ wb_soc #(
    .XSLV(1),
    .XSLV_BASE(`DE0_SDIO_BASE),
    .XSLV_MASK(`DE0_SDIO_MASK),
+`ifdef DE0_SDCOPY
+   .XIRQ(1),                        // SD.SYS is interrupt driven: vector 0200, BR5
+   .DMA(1),                         // the copy engine of wb_sdio: the second master and the arbiter (docs/wb-sdcopy.md)
+`endif
 `endif
    .GPIO_ADDR(`DE0_GPIO_ADDR),
    .GPIO_AMASK(`DE0_GPIO_AMASK),
@@ -340,6 +344,11 @@ wb_soc #(
    ,
    .x_adr_o(x_adr), .x_dat_o(x_dat_w), .x_dat_i(x_dat_r), .x_cyc_o(x_cyc), .x_stb_o(x_stb),
    .x_we_o(x_we), .x_sel_o(x_sel), .x_ack_i(x_ack)
+`ifdef DE0_SDCOPY
+   ,
+   .x_irq_i(x_irq), .x_lvl_i(x_lvl), .x_init_o(x_init),
+   .dma_adr_i(cp_adr), .dma_dat_i(cp_dat), .dma_cyc_i(cp_cyc), .dma_stb_i(cp_stb), .dma_we_i(cp_we), .dma_sel_i(cp_sel), .dma_ack_o(cp_ack), .dma_gnt_o(cp_gnt)
+`endif
 `endif
 `ifdef DE0_SDRAM
    ,
@@ -363,7 +372,27 @@ wire [21:0] x_adr;
 wire [15:0] x_dat_w, x_dat_r;
 wire        x_cyc, x_stb, x_we, x_ack;
 wire  [1:0] x_sel;
+`ifdef DE0_SDCOPY
+wire        x_irq;                // the interrupt of wb_sdio (vector 0200, BR5), latched by wb_soc (XIRQ)
+wire        x_lvl;                // the level of the request (debug output of wb_sdio, not used here)
+wire        x_init;               // INIT of the CPU: clears IE and INT of the CSR of wb_sdio
+wire [21:0] cp_adr;               // the copy engine of wb_sdio: the second master of wb_soc (DMA = 1)
+wire [15:0] cp_dat;
+wire        cp_cyc, cp_stb, cp_we, cp_ack, cp_gnt;
+wire  [1:0] cp_sel;
 
+// The SD.SYS configuration (as qa7_top.v and nano9k_top.v): 1-bit SD mode, BSWAP (FIFOAS / FIFOBS with the byte order of the PDP-11), the CSR with IE / INT / ERR at 17777474,
+// the interrupt and the copy engine (COPY = 1, docs/wb-sdcopy.md). The controller runs in the clock of the SoC (50 MHz): the SD clock is 25 MHz at most (SD_MAX_HZ).
+wb_sdio #(.ADDR_W(22), .LGFIFO(10), .BSWAP(1), .CSR(1), .COPY(1), .CLK_HZ(SYSCLK), .SD_MAX_HZ(25000000)) sdcard
+(
+   .wb_clk_i(sys_clk_p), .wb_rst_i(sys_rst), .sdclk_i(sys_clk_p),
+   .wb_adr_i(x_adr), .wb_dat_i(x_dat_w), .wb_dat_o(x_dat_r),
+   .wb_cyc_i(x_cyc), .wb_stb_i(x_stb), .wb_we_i(x_we), .wb_sel_i(x_sel), .wb_ack_o(x_ack),
+   .sd_clk_o(de0_sd_clk), .sd_cmd_io(de0_sd_cmd), .sd_dat_io(de0_sd_dat0), .irq_o(x_irq), .lvl_o(x_lvl), .init_i(x_init),
+   .cp_adr_o(cp_adr), .cp_dat_o(cp_dat), .cp_cyc_o(cp_cyc), .cp_stb_o(cp_stb), .cp_we_o(cp_we), .cp_sel_o(cp_sel), .cp_ack_i(cp_ack), .cp_gnt_i(cp_gnt),
+   .m_cyc_i(1'b0), .m_stb_i(1'b0), .m_we_i(1'b0), .m_adr_i(4'h0), .m_dat_i(32'h0), .m_sel_i(4'h0), .m_stall_o(), .m_ack_o(), .m_dat_o()
+);
+`else
 wb_sdio #(.ADDR_W(22), .LGFIFO(10)) sdcard
 (
    .wb_clk_i(sys_clk_p), .wb_rst_i(sys_rst), .sdclk_i(sys_clk_p),
@@ -372,6 +401,7 @@ wb_sdio #(.ADDR_W(22), .LGFIFO(10)) sdcard
    .sd_clk_o(de0_sd_clk), .sd_cmd_io(de0_sd_cmd), .sd_dat_io(de0_sd_dat0), .irq_o(), .init_i(1'b0),
    .m_cyc_i(1'b0), .m_stb_i(1'b0), .m_we_i(1'b0), .m_adr_i(4'h0), .m_dat_i(32'h0), .m_sel_i(4'h0), .m_stall_o(), .m_ack_o(), .m_dat_o()
 );
+`endif   // DE0_SDCOPY
 `endif
 
 //______________________________________________________________________________

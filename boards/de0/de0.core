@@ -330,6 +330,13 @@ targets:
     flags: {cpu_vm2: true, image_none: true}
     parameters: [WB_SOC_CPU=cpu_adapt_vm2, DE0_CPU_ID=2, DE0_SDRAM=true, DE0_SDIO=true, DE0_TIMER=true, DE0_SYS_CLOCK=50000000, DE0_LINK_BAUD=458000, DE0_MEM_AW=15, DE0_CACHE_AW=9, DE0_BL=8, DE0_BOOT_ROM=1, DE0_READER=1, DE0_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
 
+  vm2_sdram_sd_rom_cp:
+    <<: *default
+    description: VM2 SoC at 50 MHz with the RAM in the SDRAM chip, started from the boot ROM that loads an .lda tape, with the SD card socket (wb_sdio at 17777400, BSWAP, the interrupt and the copy engine) for SD.SYS of RT-11
+    filesets: [sdram_phase, rtl, pll, sdram, sdio, constraints]
+    flags: {cpu_vm2: true, image_none: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, DE0_CPU_ID=2, DE0_SDRAM=true, DE0_SDIO=true, DE0_SDCOPY=true, DE0_TIMER=true, DE0_SYS_CLOCK=50000000, DE0_LINK_BAUD=458000, DE0_MEM_AW=15, DE0_CACHE_AW=9, DE0_BL=8, DE0_BOOT_ROM=1, DE0_READER=1, DE0_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
+
   vm2_sdram_sd_fast:
     <<: *default
     description: VM2 SoC at 50 MHz with the RAM in the SDRAM chip, started from the boot ROM that loads an .lda tape, with the SD card socket (wb_sdio at 17777400) and a console of 400000 baud (about 40 KB/s, for the transfer of files)
@@ -452,6 +459,10 @@ parameters:
   DE0_SDIO:
     datatype: bool
     description: the SD card socket on the x_* port of wb_soc (wb_sdio, docs/sdcard.md), the macro only has to be defined
+    paramtype: vlogdefine
+  DE0_SDCOPY:
+    datatype: bool
+    description: with DE0_SDIO, the configuration of SD.SYS (RT-11) as the QA7 and the Nano 9K, wb_sdio with BSWAP, the CSR, the interrupt (XIRQ) and the copy engine (DMA, docs/wb-sdcopy.md), the macro only has to be defined
     paramtype: vlogdefine
   DE0_IMG_WORDS:
     datatype: int

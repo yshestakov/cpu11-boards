@@ -332,3 +332,13 @@ The link divisor is chosen so that the FPGA is **not slower** than the host (a s
 - The bitstream is loaded into the SRAM only (volatile); programming the flash was not tried.
 - The ladder was built once per target with two option sets (see above); the fitter is noisy, other seeds or Gowin versions may do better. A faster clock needs shorter half-cycle paths in the vm2 or a different arrangement of the two clock phases.
 - A long run of any CPU (hours); only the link test (a few minutes) was done.
+
+## Summary
+
+| Question | Answer |
+|----------|--------|
+| Board | Tang Nano 20K (GW2AR-18C), the 27 MHz oscillator, the USB UART of the BL616 (`/dev/ttyUSB2`, never open `ttyUSB1`), 921600 baud with `--chunk 32` (the UART loses bytes in bursts of more than about 64) |
+| What runs | all seven CPUs, plain and with `wb_dbg`; link test 9/9, `board_dbg_test.py --soak` 11/11 and GDB sessions (also with a program compiled by GCC) |
+| Best clocks (plain) | vm2 60.75, vm1 85.5, f11 75.6, lsi 72, t11 58.5, am4 58.5, vm3 54 MHz; several builds have margins under 0.5 MHz |
+| RAM | the BSRAM; the embedded SDRAM through `wb_sdram` / `wb_sdram_gw` ([mem_ctrl.md](mem_ctrl.md)) |
+| Not done | the buttons and LEDs on the board, a long run, programming the flash, a GDB session with a bigger program, an option sweep of the debug builds |

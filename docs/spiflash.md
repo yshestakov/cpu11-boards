@@ -69,3 +69,11 @@ The tape has not been run on a simulator (no flash model in SIMH); its first run
   first: 0170000 .. 0173000 overlaps 0172200 .. 0172377, the MMU registers on the CPUs that have one (are they decoded inside the CPU or on the bus?); the switch-off latch
   must be cleared only by power-up (DCLO), never by the bus INIT, or a RESET instruction under RT-11 would bring the ROM back.
 - A read-only `SF.SYS` volume (postponed by the owner).
+
+## Summary
+
+| Question | Answer |
+|----------|--------|
+| What | `wb_spiflash`: a read-only reader of the 32 Mbit PUYA P25Q32U on the dedicated MSPI pins (only the opcodes 9F, 05 and 03 exist in the module), target `f11_psram_flash_rom_22_5`, probe tape `sfprobe` |
+| Result | simulated (a flash model that fails on any other opcode) and run on the board: ID `85 60 16`, 4 MB, status `00`, blank in the samples; **not the configuration source of the FPGA** (the GW1NR-9 configures from its internal flash) |
+| Not started | a ROM image for `wb_bootrom` in the flash, a read-only `SF.SYS` volume (postponed by the owner) |

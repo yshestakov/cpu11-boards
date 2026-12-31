@@ -1,7 +1,7 @@
 # Terasic DE0 board (`boards/de0`)
 
-The DE0 (Cyclone III EP3C16F484C6) with the generic `wb_soc`: PDP-11 CPU, console, the virtual GPIO panel and
-the other channels over one serial link on the RS-232 connector.
+The Terasic DE0 (Cyclone III EP3C16F484C6) runs all seven CPUs through the generic `wb_soc` with the console, the virtual panel and the other channels over one RS-232 link, from block RAM and from the SDRAM chip, with a microSD socket and RT-11 from the card on six CPUs.
+This page is the board layer, the clocks found for each CPU, the SD card, the faster clocks with the SDRAM cache in its own clock, and what was checked.
 
 **Status (2026-12-31).** The DE0 runs all seven CPUs (vm1, vm2, vm3, lsi, t11, f11, am4) and, on the SDRAM of the board, six of them (not the t11) boot **RT-11 from a microSD card**:
 - **Block RAM targets** (2026-12-18/19): each CPU without and with the debug module `wb_dbg`, compiled and timed by Quartus II 13.0sp1, programmed over JTAG (volatile, SRAM) and tested on the board through a USB-RS232 adapter (PL2303) at 460800 baud: the link test (`tools/board_link_test.py`), the debug soak (`tools/board_dbg_test.py --soak`) and a GDB session. All 14 pass. See "The seven CPUs on the DE0" and "Build with Quartus 13.0sp1".
@@ -350,3 +350,13 @@ Not checked: the physical switches and buttons and the 7-segment digits (only wh
 - **The t11** runs on the SDRAM from a tape, but has no RT-11 target (see [rt11_sd.md](rt11_sd.md)); a finer clock ladder for the other CPUs was not done (the am4 gained 2.9 MHz over the 5 MHz step).
 - **`syn/de0_speed.tcl`** is missing from `main` (see the file table).
 - **The 7-segment display on the panel** (see [panel.md](panel.md)).
+
+## Summary
+
+| Question | Answer |
+|----------|--------|
+| Board | Terasic DE0, EP3C16F484C6 (speed grade 6), Quartus II 13.0sp1 in a container (`q13.sh`), RS-232 link at 460800 baud (a USB-RS232 adapter) |
+| Block RAM targets | all seven CPUs without and with `wb_dbg`, 65 to 120 MHz (vm1 95, vm2 120, vm3 95, lsi 85, t11 95, f11 115, am4 65), link test and debug soak on the board |
+| SDRAM | `<cpu>_sdram_rom` at 50 MHz; with one clock for the SoC and the cache (`_f80_as`) up to 80 MHz; with the cache in the SoC clock against the 100 MHz controller (`_cc<MHz>_as`) vm1 110, vm2 100, vm3 85, lsi 85, f11 105, am4 65 (67.86 with a finer ladder) MHz |
+| SD card | 1-bit socket, 64 GB SDXC, RT-11 from the card on vm1, vm2, vm3, lsi, f11, am4, 6 of 6 resets at every clock; the card runs at 12.5 MHz (writes fail at 25 MHz, cause unknown) |
+| Open | `de0_speed.tcl` missing from `main`, the 25 MHz card clock, a seed or exploration sweep of the Quartus builds, the t11 under RT-11 |

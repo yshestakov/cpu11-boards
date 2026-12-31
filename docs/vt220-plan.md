@@ -58,3 +58,7 @@ Only graphics would need it (Tektronix or ReGIS emulation, 4 or 8 bits per pixel
 - The second rPLL: the output ranges, and whether the 126 MHz serial clock fits the I/O.
 - Which resolution: 640 x 480 (simplest) or 720 x 400 (the 9 x 16 cells of the VT220 give 80 x 25 with 720 x 400).
 - Where the escape-sequence parser lives (hardware, or a program on a supervisor CPU, see the "Direction" section of `AGENTS.md`).
+
+## Summary
+
+An idea only (2026-12-26): a VT220-style text terminal on the HDMI output of the Tang Nano 9K, text mode first (cell RAM and a font ROM in BSRAM, 80 x 24 and 132 x 24), a frame buffer in the PSRAM only if graphics are wanted; nothing designed, built or measured, and the board facts have to be checked against the schematic.

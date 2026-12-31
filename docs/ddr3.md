@@ -1,9 +1,9 @@
 # DDR3 for the QA7: MIG and the Wishbone bridge `wb_ddr3`
 
-Goal: more RAM for the PDP-11 CPUs on the QMTech QA7 (`QM_XC7A35T_DDR3`), above all for the vm3 and f11 with their MMU (22-bit physical address, 4 MB),
-where the block RAM allows only 16 to 32 KB. Plan and decisions: the milestones M0 to M4 below.
+The DDR3 of the QMTech QA7 (`QM_XC7A35T_DDR3`) is the RAM of the PDP-11 CPUs through a Xilinx MIG and the Wishbone bridge `wb_ddr3` (a write-back cache), above all for the vm3 and f11 with their 22-bit MMU, where the block RAM allows only 16 to 32 KB; `wb_ddr3_cc` puts the cache in the clock of the SoC.
+This page is the memory and its clocks, the bridge and the cache in the SoC clock, the simulation and the board milestones M0 to M4.
 
-**Status (2026-12-19): M0 to M4 (f11) are done: the bridge works in xsim against the real MIG and DDR3 model, the whole 256 MB passes the tests on the QA7 board, and the vm3 and the f11 run from the DDR3 and test 2 MB of it through their 22-bit MMUs.** The vm2, the am4, the lsi, the vm1 and the t11 run from the DDR3 too (at 50 MHz, no MMU).
+**Status (2026-12-31):** all seven CPUs run from the DDR3 (the vm3 and f11 test 2 MB of it through their MMUs), the whole 256 MB passes the board tests, and six CPUs boot RT-11 from the SD card with the cache in the SoC clock at 85 to 125 MHz ([board-qa7.md](board-qa7.md)).
 
 ## The memory
 
@@ -131,8 +131,7 @@ Results on the board (RT-11 from the card, 6 resets each): vm3 85, lsi 85, am4 9
 
 - **The longest access is 656 to 671 ns whatever the SoC clock** (the old bridge: 570 ns). The 90 to 100 ns more are the two crossings of a miss and the wait for the victim write; the maximum itself comes from the refresh and calibration stalls of the MIG.
 - **The bus timers did not fire** although the f11 (76 clocks against 64), vm1 (79, 82) and vm2 (63 against 51) exceed their limits: the grant `MEM_GNT` stops the bus timer while the DDR3 answers (below), so the limit does not apply to DDR3 accesses.
-- **The panel shows wrong nanoseconds for the `_cc` targets**: `qa7_top.v` reports `ui_clk` (100 MHz) as the memory clock (`QA7_MEM_10KHZ` 10000), so `cpu11_panel.py stats` prints `57 clocks = 570 ns` where it is 57 clocks of 85 MHz = 671 ns. Divide the clocks by the SoC clock yourself
-  (the panel `info` shows it). Setting `QA7_MEM_10KHZ` to the SoC clock when `QA7_DDR3_CDC = 1` fixes it; not done yet (it changes the RTL, the `_cc` bitstreams above were measured without it).
+- **The panel nanoseconds of the first `_cc` bitstreams were wrong** (`qa7_top.v` reported `ui_clk`, 100 MHz, as the memory clock, so `stats` printed `57 clocks = 570 ns` for 57 clocks of 85 MHz = 671 ns); fixed: `MEM_10KHZ` is the SoC clock when `QA7_DDR3_CDC = 1`, and the `stats` of the later builds show the right time.
 
 ## Simulation in xsim
 
@@ -352,13 +351,18 @@ target gave identical misses and write-backs. The longest access of a CPU run (5
 
 ## Open points
 
-- **Clock crossing.** The bridge runs in `ui_clk` (100 MHz at 400 MHz DDR3). The best clocks of the CPUs are 85 to 115 MHz (see [board-qa7.md](board-qa7.md)); the vm3 uses `ui_clk` / 2 (M3), the vm2, f11 and vm1 could run at `ui_clk`;
-  anything else needs an asynchronous crossing in the bridge: **done** as `wb_ddr3_cc` (section "The cache in the SoC clock").
-- **The boot loader** (solved by the boot ROM, [bootrom.md](bootrom.md): `f11_ddr3_rom` loads the PI program into the empty DDR3 from an `.lda` tape; the text below is the problem as it was posed).
-- **The boot loader, as it was posed.** The bootstrap loader of [bootloader.md](bootloader.md) modifies its own code, so it cannot be in a ROM; it works in the DDR3 window (the cache preload gives a RAM that is initialised at reset, the image can be the loader). A CPU that
-  should start with its low 56 KB mapped to the DDR3 and nothing preloaded needs a loader in a ROM at high addresses that does not modify itself (the DEC absolute loader for `.lda` tapes fits), or a few words of RAM in the I/O page for a
-  self-modifying one. Not designed yet.
-- **DDR3 speed.** 400 MHz on a -1 speed grade device: the MIG 4.2 generated it without complaint, but check the limit in the data sheet; 333 MHz (period 3000 ps) gives `ui_clk` 83.3 MHz.
-- **Cache policy.** Write-back as implemented; a write buffer or a larger cache can follow the first measurements.
-- **I/O page.** The 4 MB of the 22-bit space include the I/O page at the top (8 KB); the bridge must not cover it (the interconnect decodes a power of two now).
+- **Done since the first plan:** the clock crossing (`wb_ddr3_cc`), the boot loader (the boot ROM, [bootrom.md](bootrom.md): `f11_ddr3_rom` loads the PI program into the empty DDR3 from an `.lda` tape).
+- **DDR3 speed.** 400 MHz on a -1 speed grade device: the MIG 4.2 generated it without complaint and it works on the board, but the limit in the data sheet was not checked; 333 MHz (period 3000 ps) gives `ui_clk` 83.3 MHz.
+- **Cache policy.** Write-back as implemented; a write buffer or a larger cache was not tried.
+- **I/O page.** The 4 MB of the 22-bit space include the I/O page at the top (8 KB); the bridge must not cover it (the interconnect decodes a power of two now); a window up to 4 MB was not done.
 - **Not simulated:** the preload of an image, long runs, refresh and temperature effects on the board.
+
+## Summary
+
+| Question | Answer |
+|----------|--------|
+| Memory | DDR3 on the QA7, MIG 4.2 at 400 MHz (`ui_clk` 100 MHz), 256 MB tested on the board |
+| Bridge | `wb_ddr3` (cache in `ui_clk`, SoC clock `ui_clk` or `ui_clk / 2`) and `wb_ddr3_cc` (cache in the SoC clock, any clock, toggle handshake, `set_max_delay -datapath_only 8` ns; simulation PASS at 7 clock periods, 4 mutations caught) |
+| Latency | the longest access 656 to 671 ns whatever the SoC clock (the old bridge 570 ns); `MEM_GNT` stops the CPU bus timer while the DDR3 answers |
+| Who runs from it | all seven CPUs; the vm3 and f11 with 2 MB; RT-11 from the SD card on six CPUs at 85 to 125 MHz |
+| Milestones | M0 to M4 done |

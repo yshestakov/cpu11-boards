@@ -290,3 +290,13 @@ So `PAIR 0` stays right up to 49.5 MHz and the window is at least two steps wide
 | `f11_psram_45` / `_49_5` | 39.3 / 30.4 MHz | 45 / 49.5 MHz | 9/9, 9/9 |
 
 Each ran once. All six run well above the Fmax of their reports (up to 1.6 times for the f11 and am4 at 49.5 MHz), so the limit of these CPUs on the 9K was again **not found**; 49.5 MHz is the highest clock with a ratio of the PLL tried here (54 MHz is the next in `RATIO`). The benchmark and the memory test were not run at these clocks.
+
+## Summary
+
+| Question | Answer |
+|----------|--------|
+| What | `lib/wb_psram`: a HyperBus controller written from the W955D8MBYA datasheet (the Gowin IP cannot be used: an encrypted netlist `gw_sh` does not read), die 0 only (4 MB), a write-back cache of 2 KB, image copy at the start |
+| Result | all seven CPUs run from it on the Tang Nano 9K: PI / link test 9/9 and `MWVOK` at 22.5 and 31.5 MHz; vm1 up to 40.5, lsi, am4 and f11 up to 49.5 MHz (the CPU limit was not found: they run well above the Fmax of the reports) |
+| Capture | above 36 MHz the read capture changes (`PAIR 0`, CK at 135 degrees); `PSRAM_HIGH` in `gen_targets.py` |
+| `wb_dbg` | `<cpu>_psram_dbg_31_5` built only; does not fit on the vm3 and f11 |
+| Not done | die 1, a clock above 49.5 MHz |

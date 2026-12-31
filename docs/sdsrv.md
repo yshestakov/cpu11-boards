@@ -1,8 +1,7 @@
 # `wb_sdsrv`: the SD card for the host, without a CPU
 
-Status (2026-12-28): the module (`lib/wb_sdsrv`), the second master port of `wb_sdio`, the host tool `tools/sdsrv.py` and the QA7 target
-`vm2_ddr3_sd4_srv` are written. **Simulated** (`lib/wb_sdsrv/tb/wb_sdsrv_tb.v`: 4677 frames, 0 errors, the card model of ZipCPU/sdspi) and the host tool is
-unit tested (`tools/test_sdsrv.py`). The board results are in section 6.
+`wb_sdsrv` is a second master of `wb_sdio` on channel 2 of the serial link, so the host reads and writes the SD card through `tools/sdsrv.py` without a working CPU; it is simulated (`lib/wb_sdsrv/tb/wb_sdsrv_tb.v`: 4677 frames, 0 errors) and ran on the QA7 target `vm2_ddr3_sd4_srv`.
+The DE0 top has no `wb_sdsrv` (yet); the host tool is unit tested (`tools/test_sdsrv.py`).
 
 ## 1. What it is for
 
@@ -86,3 +85,11 @@ Board run on the QA7 (2026-12-29, bitstream `vm2_ddr3_sd4_srv`, the CP2102 at 92
 - Block 0 is the RT-11 boot block (`A000 0D01 ...`, `LAST FFFF`), identical to the `sdtest` dump through the CPU; the home blocks (`DECRT11A`, `INERAFOS`, `DECFILE11A`) are where the earlier scan found them.
 - **Limit found on the board: `wb_uart_mux` does not pace a channel** (`tx_ready_o` is always 1 and the FIFO of a channel is 64 bytes, the rest is dropped and counted). A `RD_FIFO` response of 63 words (256 bytes) lost bytes; the host now asks for at most **15 words** per frame (60 data bytes + 4 = 64). The simulation did not show it, the testbench has no such FIFO. A faster link needs the module to send at the pace of the serial line, or a larger `FIFO_AW` for the channel.
 - Speed: 32 .. 33 KB/s (a frame round trip per 60 bytes), 2 GB would take about 17 hours; so the RT-11 volumes are copied one by one.
+
+## 7. Summary
+
+| Question | Answer |
+|----------|--------|
+| What | `wb_sdsrv`: frames on channel 2 of `wb_uart_mux`, a second master port of `wb_sdio`, the host tool `tools/sdsrv.py` (`id`, `info`, `read`, `dump`, `write --yes-write`) |
+| Result | board run on the QA7 (2026-12-29): the card read through the link equals the dump through the CPU; 32 .. 33 KB/s (a frame round trip per 60 bytes: `wb_uart_mux` does not pace a channel, the FIFO of a channel is 64 bytes) |
+| Limits | a 2 GB card takes about 17 hours: volumes are copied one by one; only `write` changes the card; not wired on the DE0 |

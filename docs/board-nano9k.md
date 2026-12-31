@@ -1,14 +1,19 @@
 # Sipeed Tang Nano 9K (`boards/nano9k`)
 
-The Tang Nano 9K (Gowin GW1NR-LV9QN88PC6/I5, device name `GW1NR-9C`: 8640 LUT4, 26 BSRAM of 18 Kb = 468 Kb, speed grade C6/I5, 64 Mbit PSRAM in the package)
-with the generic `wb_soc`: the vm2, the console, the virtual GPIO panel and the other channels over one serial link on the USB UART of the on-board BL702.
-It is the flow of [board-nano20k.md](board-nano20k.md) with another device; read that file for the build flow, the `rPLL` and the link.
+The Sipeed Tang Nano 9K (Gowin GW1NR-9C: 8640 LUT4, 26 BSRAM of 18 Kb = 468 Kb, speed grade C6/I5, 64 Mbit HyperRAM PSRAM in the package) runs all seven CPUs through the generic `wb_soc` on the USB UART of the on-board BL702, from the BSRAM and from the PSRAM, with a microSD slot and RT-11 from the card.
+It is the flow of [board-nano20k.md](board-nano20k.md) with another device (read that file for the build flow, the `rPLL` and the link); this page is what differs, the clock ladder and the state of each feature.
 
-**Status (2026-12-25): only the vm2 plain (`vm2_mux_<MHz>`; the panel board ID is 4, `nano9k`), the RAM is the BSRAM (16 KB).** Built with the Gowin IDE 1.9.8 (`gw_sh`), loaded into the SRAM with
-`openFPGALoader`. **`vm2_mux_22_5` and `vm2_mux_31_5` (a timing report below the clock, see the ladder) pass `tools/board_link_test.py --chunk 32` 9/9** (PI program on the PDP-11, echo of 20000 random bytes, warm and power reset).
-The panel has 2 keys (S1 reset, S2) and 6 LEDs, as the board has (`PANEL_SOC_LEDS(6)`, `PANEL_KEYS(2)`); there are no virtual timer, slow clock and halt keys.
-**The PSRAM as the RAM (2026-12-25):** targets `vm2_psram_<MHz>` (PI program) and `vm2_psram_mem_<MHz>` (memory test `MWVOK`), 22.5, 27 and 31.5 MHz, with `wb_psram` (a controller written from the datasheet, see [psram.md](psram.md)) and a 2 KB write-back cache. **Run on the board: `vm2_psram_22_5` and `vm2_psram_27` pass the link test 9/9, `vm2_psram_mem_22_5` and `vm2_psram_mem_27` print `MWVOK`; the panel reports `memory PSRAM 4 MB, window 64 KB`** (memory type 4). The panel shows 10 LEDs: the 6 of the board and 4 virtual memory LEDs (as the SDRAM targets of the 20K; `nano9k.json` names only the 6). The vm2 at 31.5 MHz has a timing report below the clock (Fmax 23..29 MHz) but runs: link test 9/9 and `MWVOK` 9 of 9 on the board (not a margin to rely on). **PI program and link test (9/9) of all seven CPUs from the PSRAM at 22.5 and 31.5 MHz** (`<cpu>_psram_<MHz>`; the t11 its test program), `MWVOK` on all of them. **`wb_dbg` with the PSRAM does not fit on the vm3 and f11 (110 % and 107 % of the logic) and costs about 3600 logic elements on the others** (`<cpu>_psram_dbg_31_5`, build only), see [psram.md](psram.md). **Speed and resources of all seven CPUs on the PSRAM (the `<cpu>_psram_bench_<MHz>` targets with `wb_timer`, vm1 .. t11 at 22.5 and 31.5 MHz run on the board) are in [psram.md](psram.md).** **The vm1** (`vm1_psram_<MHz>`, register RAM in the BSRAM, Fmax 40..43 MHz) passes the link test 9/9 at 22.5, 27, 31.5 and 36 MHz and `MWVOK` at 22.5 and 31.5; 40.5 MHz passes too with another read capture (`PAIR 0`, CK 135 degrees; with the settings of 31.5 MHz it fails, see [psram.md](psram.md)); 22.5 MHz has 3 MHz of margin, 27 MHz only 0.2 MHz (the fitter is noisy). **The lsi, am4 and f11 pass the link test 9/9 from the PSRAM at 22.5, 31.5, 36, 40.5, 45 and 49.5 MHz** (`<cpu>_psram_<MHz>`; 40.5 MHz and above with `PAIR 0`, CK 135 degrees, far above the Fmax of their timing reports; the limit was not found), see [psram.md](psram.md).
-The other six CPUs, the debug module `wb_dbg`, the buttons and the LEDs on the board were **not tried**.
+**State (2026-12-31)**, built with the Gowin IDE 1.9.8 (`gw_sh`) and loaded into the SRAM with `openFPGALoader`:
+
+| Feature | State | Where |
+|---------|-------|-------|
+| BSRAM as the RAM (16 KB) | the vm2 only: `vm2_mux_22_5` and `vm2_mux_31_5` pass `tools/board_link_test.py --chunk 32` 9/9 (PI program, echo of 20000 random bytes, warm and power reset) | the ladder below |
+| PSRAM as the RAM (`<cpu>_psram_<MHz>`, `wb_psram`, 2 KB write-back cache) | all seven CPUs: PI / link test 9/9 and the memory test `MWVOK` at 22.5 and 31.5 MHz, the speed benchmark; the vm1 up to 40.5 MHz, the lsi, am4 and f11 up to 49.5 MHz | [psram.md](psram.md) |
+| `wb_dbg` with the PSRAM | built only (`<cpu>_psram_dbg_31_5`); does not fit on the vm3 and f11 | [psram.md](psram.md) |
+| microSD slot (`wb_sdio`, 1-bit, 64 GB SDXC), boot ROM and `.lda` tapes | the five SD tapes pass on all seven CPUs at 22.5 MHz (and on the lsi at 49.5 MHz); RT-11FB boots from the card on six CPUs (not the t11) | [sdcard.md](sdcard.md), [rt11_sd.md](rt11_sd.md) |
+| SPI flash probe | `wb_spiflash`: ID `85 60 16` (PUYA, 4 MB), blank in the samples | [spiflash.md](spiflash.md) |
+| panel | 2 keys (S1 reset, S2) and 6 LEDs (`PANEL_SOC_LEDS(6)`, `PANEL_KEYS(2)`; no virtual timer, slow clock or halt key); the board ID is 4, `nano9k` | [panel.md](panel.md) |
+| buttons and LEDs on the board | not tried | |
 
 ## What differs from the Nano 20K
 
@@ -67,67 +72,34 @@ Fmax of the system clock from the timing analysis, default options (`-place_opti
 The fitter is noisy (as on the 20K): the Fmax does not follow the target. The limit is about 33 MHz. A diagnostic design (PLL locked, clocks running, UART TX and RX, button levels, sent
 over the UART) is how the pins, the polarity of the buttons and the PLL settings (27 MHz: IDIV_SEL 0, FBDIV_SEL 0, ODIV_SEL 32; 54 MHz: 0, 1, 16) were checked; it is not in the repository.
 
-## Next steps (not done)
+## Not done
 
-- the other CPUs (vm1 vm3 lsi t11 f11 am4): copy their entries from `boards/nano20k/gen_targets.py`; vm3 and f11 with the 32 KB RAM, the MMU RAMs and `wb_dbg` compete for 26 BSRAM
-- `wb_dbg` targets, the buttons S1 / S2 and the LEDs on the board
-- the PSRAM: other CPUs, the vm2 at 31.5 MHz misses timing in the report but runs; the failing paths are all inside the vm2 (`cpu_0`: reset, `mc_drdy`, `br_iocmd`, `wb_iak`), none in `wb_psram`; the PSRAM logic only makes the placement worse (Fmax 23..24 MHz against 28..33 MHz of the plain vm2). Speed of the PI program from the PSRAM against the BSRAM: not compared
+- `wb_dbg` on the vm3 and f11 with the PSRAM (does not fit), the BSRAM targets of the other CPUs (vm3 and f11 with the 32 KB RAM and their MMU RAMs compete with `wb_dbg` for the 26 BSRAM), the buttons S1 / S2 and the LEDs on the board.
+- The vm2 at 31.5 MHz with the PSRAM misses timing in the report but runs; the failing paths are all inside the vm2 (`cpu_0`), none in `wb_psram`; the PSRAM logic only makes the placement worse (Fmax 23 .. 24 MHz against 28 .. 33 MHz of the plain vm2).
 
 ## microSD slot
 
-The board provides a MicroSD slot to extend MicroSD or TF card.
-TF (microSD) card pins are located on Bank 2 (VCCO = 3.3V), so you should
-set `IO_TYPE=LVCMOS33` in your .cst constraints file.
+The slot is on bank 2 (3.3 V, `IO_TYPE=LVCMOS33`) and is wired for **1-bit SD mode** only (DAT1, DAT2 and the card detect are not connected):
 
-Below table shows the hardware pinout of MicroSD slot (all pins have `IOSTANDARD LVCMOS33`):
+| Pin | SD signal | Notes |
+|-----|-----------|-------|
+| 36 | `SD_CLK` | a 0 Ohm series resistor, no pull-up |
+| 37 | `SD_CMD` | 10 kOhm pull-up to 3.3 V on the board |
+| 38 | `SD_DAT3` | 10 kOhm pull-up |
+| 39 | `SD_DAT0` | 10 kOhm pull-up |
 
-| Pin | sdio signal | SPI      | Notes         |
-|-----|-------------|----------|---------------|
-|     | SD_DAT2     |          | not connected |
-| 38  | SD_DAT3     | CS       | |
-| 37  | SD_CMD      | MOSI     | |
-| 36  | SD_CLK      | CLK      | | 
-| 39  | SD_DAT0     | MISO     | |
-|     | SD_DAT1     | | not connected |
-|     | SD_CD       | | not connected |
-
-An example of `*.cst` file for TF card slot wired for SPI mode:
-
-```
-IO_LOC  "tf_sclk" 36;
-IO_PORT "tf_sclk" IO_TYPE=LVCMOS33 PULL_MODE=UP DRIVE=8;
-
-IO_LOC  "tf_mosi" 37;
-IO_PORT "tf_mosi" IO_TYPE=LVCMOS33 PULL_MODE=UP DRIVE=8;
-
-IO_LOC  "tf_cs"   38;
-IO_PORT "tf_cs"   IO_TYPE=LVCMOS33 PULL_MODE=UP DRIVE=8;
-
-IO_LOC  "tf_miso" 39;
-IO_PORT "tf_miso" IO_TYPE=LVCMOS33 PULL_MODE=UP;
-```
-
-_External Pull-Ups._ The board includes external 10kΩ pull-up resistors to 3.3V
-on CS (pin 38), MOSI (pin 37), and MISO (pin 39), while SCLK (pin 36) has a 0Ω
-series resistor. Setting `PULL_MODE=UP` in the .cst file is safe and matches the
-idle high state of SPI/SD lines.
-
-
-In this experiment, we are usinng 64GB Class 10 Micro SDXC card provided by MediaRange.
-The MediaRange 64GB microSDXC Class 10 (model MR955) is rated for sequential
-read speeds up to 60 MB/s and sequential write speeds up to 15 MB/s.
-Workload Fit: Well suited for general storage, Full HD (1080p) recording, and sequential block transfers, but not rated for 4K video or heavy random I/O (no A1/A2 app-performance rating)
-
-The Micro SDXC card meets following key specifications:
-* Speed Class: Class 10 (C10) — 10 MB/s minimum sustained write speed;
-  frequently paired with UHS Speed Class 1 (U1) and Video Speed Class V10 (same 10 MB/s baseline)
-* Bus Interface & Peak Transfer: Commonly UHS-I (up to 104 MB/s theoretical bus max; real-world retail sequential reads are often around 45–100 MB/s depending on the model)
-* Capacities: Typically 64 GB, 128 GB, 256 GB, and 512 GB (SDXC tier; some product lines span both SDHC and SDXC)
-* File System: exFAT by default (supports files larger than 4 GB; requires an SDXC-compatible host).
-* Voltage: Nominal 2.7 V–3.6 V (3.3 V standard signaling; UHS-I modes can negotiate lower signaling voltage on supported hosts)
-
+`PULL_MODE=UP` in the `.cst` is safe (the idle level is high). The card is a 64 GB microSDXC (MediaRange MR955, Class 10, exFAT by default). The macro `NANO9K_SDIO` of `nano9k_top.v` puts the controller of [sdcard.md](sdcard.md) on the `x_*` port of `wb_soc` (pins in `boards/nano9k/syn/nano9k_sd.cst`, fileset `sdio`); the targets are `<cpu>_psram_sd_rom_22_5` of all seven CPUs and `lsi_psram_sd_rom_49_5`; the SD clock is `f / (4 (n - 2))` of the 22.5 MHz.
 
 ## SPI flash (read-only probe)
 
 The 32 Mbit flash of the board (PUYA P25Q32U) is on the MSPI pins 59 (SCK), 60 (CS#), 61 (MOSI), 62 (MISO) of bank 1 (3.3 V); the project needs `set_option -use_mspi_as_gpio 1`. Target
 `f11_psram_flash_rom_22_5` (`wb_spiflash` on the `x_*` port instead of the SD card, 22.5 MHz, Fmax 35.7 MHz in the build report) and the tape `lib/soc/tst/sfprobe_nano.lda`. Run on the board (SRAM load): ID `85 60 16`, 4 MB, blank in the samples (not the configuration source of the FPGA): [spiflash.md](spiflash.md).
+
+## Summary
+
+| Question | Answer |
+|----------|--------|
+| Board | Tang Nano 9K, GW1NR-9C, 27 MHz oscillator, UART `/dev/ttyUSB1` (never open `ttyUSB0`, the JTAG channel), 921600 baud |
+| Clock limit | the vm2 from the BSRAM about 33 MHz (the fitter is noisy); with the PSRAM the lsi, am4 and f11 reach 49.5 MHz, the vm1 40.5 MHz |
+| What runs | all seven CPUs from the PSRAM, the SD card with RT-11 on six, the flash probe; `wb_dbg` + PSRAM only on the CPUs that fit |
+| Open | `wb_dbg` on the vm3 and f11, the buttons and LEDs, the identification of the card at 89 kHz with the new `SD.SYS` |

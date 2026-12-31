@@ -91,5 +91,12 @@ the supervisor should set them before it releases a reset. The meaning depends o
 | t11 | bits 2:0 are the BSEL pins (`wb_soc` gets 0 by default = 140000; the t11 test benches use 5 = address 0): 000 = 140000, 001 = 100000, 010 = 040000, 011 = 020000, 100 = 010000, 101 = 000000, 110 = 173000, 111 = 172000 | unused |
 
 In `wb_soc` they are the ports `ext_una` (start) and `ext_boot` (boot mode); `ext_una` also feeds the
-`rsel` input of `wb_vic`. Only the vm2 adapter is complete, the others document their mapping in
-their header and are skeletons.
+`rsel` input of `wb_vic`. All seven adapters are complete; each documents its mapping in its header.
+
+## Summary
+
+| Question | Answer |
+|----------|--------|
+| What | `wb_rst`: a port of `wbc_rst` of cpu11 that makes the resets of the SoC from the oscillator, the PLL lock, the button and a ready input, plus two supervisor requests `sup_rst_i` / `sup_pwr_i` (the mux commands), the strobes and the timer tick |
+| Start | every adapter has `start_i[15:0]` and `boot_i[1:0]`; with the boot ROM every CPU starts from 0173000 (`rom_start_o`, `rom_boot_o`); the t11 has its BSEL pins |
+| Tests | lock-step against the original (488994 comparisons, 0 errors); 13 directed supervisor checks |

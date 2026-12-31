@@ -150,3 +150,11 @@ binutils. See [bootloader.md](bootloader.md).
 
 Flow control or low latency settings of the USB-UART, a real device behind channel 1 (reader protocol) and
 channel 2, a storage backend. The script was run against the QA7 board ([board-qa7.md](board-qa7.md)) and against a software model of the multiplexer and the Verilog test bench ([verification.md](verification.md)).
+
+## Summary
+
+| Tool | What |
+|------|------|
+| `tools/cpu11_mux.py` | the host side of `wb_uart_mux`: a PTY per channel, `run` (also as a service, `--pidfile`, `--lda` for the tape service of the reader, `--channels`, SIGUSR1 / SIGUSR2 reset requests), `reset` |
+| `tools/board_link_test.py`, `board_boot_test.py`, `board_dbg_test.py`, `board_rom_pi_test.py` | the board tests of the link, the boot loaders, the debug module and the boot ROM |
+| other tools | `cpu11_panel.py` ([panel.md](panel.md)), `cpu11_gdb.py` and `cpu11_dbg.py` ([gdb-host.md](gdb-host.md)), `sdsrv.py` ([sdsrv.md](sdsrv.md)), `rt11sd_map.py` ([rt11_sd.md](rt11_sd.md)), `ddr3_test.py` |

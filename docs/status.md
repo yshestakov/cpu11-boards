@@ -1,15 +1,16 @@
 # Status and plan
 
-**Revision of 2026-12-20.** Everything is verified in simulation (Icarus Verilog) or in software, and the QA7 board has been used for the hardware tests of all seven CPUs. The DE0 and the Tang Nano 20K were worked on
-at other machines; their rows below are quoted from their own documents ([board-de0.md](board-de0.md), [board-nano20k.md](board-nano20k.md), [mem_ctrl.md](mem_ctrl.md)) and were not repeated on the QA7 machine.
+**Revision of 2026-12-31.** Everything is verified in simulation (Icarus Verilog) or in software, and all seven CPUs have been run on the QA7, the DE0, the Tang Nano 20K and the Tang Nano 9K (per board in the table below and in the board documents); RT-11 boots from a microSD card on six CPUs of three boards.
+This page is what is ported or written, what runs on which board, the plan and the known limits.
 
 ## What runs on which board
 
 | Board | What is verified | Details |
 |-------|------------------|---------|
 | `boards/qa7` (QMTech XC7A35T, Vivado 2023.2) | **all seven CPUs** (vm1, vm2, vm3, lsi, am4, t11, f11) on the board: the link and the console (`<cpu>_mux`), with the debug module and GDB (`<cpu>_mux_dbg*`), the bootstrap loader (`vm2_boot`, `vm3_boot`, `am4_boot`, `f11_boot`, `t11_boot`), the clocks explored for every CPU (75 to 125 MHz), **the 256 MB DDR3 as RAM** (`*_ddr3*`, all seven), **the boot ROM** with the absolute loader and the read-ahead reader (`*_ddr3_rom`, all seven) | [board-qa7.md](board-qa7.md) (the clock table of the seven CPUs), [ddr3.md](ddr3.md), [bootrom.md](bootrom.md), [wb-dbg.md](wb-dbg.md), [gdb-port.md](gdb-port.md) |
-| `boards/de0` (Terasic DE0, Cyclone III, Quartus II 13.0sp1) | per [board-de0.md](board-de0.md) (2026-12-19): all seven CPUs, each without and with `wb_dbg`, compiled, timed and tested on the board (link test, debug soak, GDB). Per [mem_ctrl.md](mem_ctrl.md) (2026-12-20): the 8 MB SDRAM as RAM through `wb_sdram_sdc` with a write-back cache, all seven CPUs started from the boot ROM with the PI tape (`<cpu>_sdram_rom`, the results are in that document) | quoted, not repeated here |
-| `boards/nano20k` (Sipeed Tang Nano 20K, Gowin GW2AR-18C) | per [board-nano20k.md](board-nano20k.md) (2026-12-19): the vm2 at 60.75 MHz, the other six CPUs pass the link test at their best clocks, all seven also with `wb_dbg`; per [mem_ctrl.md](mem_ctrl.md): the embedded SDRAM works through the OpenCores `mem_ctrl` (`wb_sdram`) and a PDP-11 runs from it (a path with the Gowin IP, `wb_sdram_gw`, is in the repository too) | quoted, not repeated here |
+| `boards/de0` (Terasic DE0, Cyclone III, Quartus II 13.0sp1) | per [board-de0.md](board-de0.md) (2026-12-19): all seven CPUs, each without and with `wb_dbg`, compiled, timed and tested on the board (link test, debug soak, GDB). Per [mem_ctrl.md](mem_ctrl.md) (2026-12-20): the 8 MB SDRAM as RAM through `wb_sdram_sdc` with a write-back cache, all seven CPUs started from the boot ROM with the PI tape (`<cpu>_sdram_rom`, the results are in that document) **Since 2026-12-25:** the microSD socket (`<cpu>_sdram_sd`), **RT-11 from a 64 GB card on six CPUs** (`<cpu>_sdram_sd_rom_cp`, the card at 12.5 MHz), the SoC at 66.7 to 110 MHz with the SD controller in its own clock and the SDRAM cache in the SoC clock (`wb_sdram_sdc_cc`) | [board-de0.md](board-de0.md), [mem_ctrl.md](mem_ctrl.md) |
+| `boards/nano20k` (Sipeed Tang Nano 20K, Gowin GW2AR-18C) | per [board-nano20k.md](board-nano20k.md) (2026-12-19): the vm2 at 60.75 MHz, the other six CPUs pass the link test at their best clocks, all seven also with `wb_dbg`; per [mem_ctrl.md](mem_ctrl.md): the embedded SDRAM works through the OpenCores `mem_ctrl` (`wb_sdram`) and a PDP-11 runs from it (a path with the Gowin IP, `wb_sdram_gw`, is in the repository too) | [board-nano20k.md](board-nano20k.md), [mem_ctrl.md](mem_ctrl.md) |
+| `boards/nano9k` (Sipeed Tang Nano 9K, Gowin GW1NR-9C) | the vm2 from the BSRAM; **all seven CPUs from the embedded PSRAM** (`lib/wb_psram`, 22.5 .. 49.5 MHz); the microSD slot with the register tapes on all seven CPUs and **RT-11 from the card on six**; the SPI flash probe | [board-nano9k.md](board-nano9k.md), [psram.md](psram.md), [sdcard.md](sdcard.md), [spiflash.md](spiflash.md) |
 
 ## Blocks
 
@@ -29,9 +30,10 @@ at other machines; their rows below are quoted from their own documents ([board-
 | `wb_panel`, `tools/cpu11_panel.py` | written, **on the QA7** | virtual LEDs and keys on a channel; INFO with the board, CPU, clock, **the memory record** (type and size of the RAM, the window) and **the statistics record** (the cache counters of the DDR3 or SDRAM bridge); web server and WebUI; [panel.md](panel.md) |
 | `wb_dbg` | written, **tested on the QA7 on all seven CPUs** | registers and memory of a parked CPU, step, `BPT`, four comparators, `RUN`, `HALT`, data watchpoints over channel 4; [wb-dbg.md](wb-dbg.md) |
 | GDB for the PDP-11 (`gdb-port/`, `tools/cpu11_gdb.py`) | works, **local only**: the sources are a branch of a separate worktree, the patches are in `gdb-port/patches/` | a session on a board, also with a program compiled by GCC; [gdb-port.md](gdb-port.md), [gdb-host.md](gdb-host.md) |
-| `wb_ddr3`, `wb_hostmem` | written, simulated with the real MIG model in xsim, **on the QA7** | write-back cache of 16-byte lines in front of the Xilinx MIG 7-series DDR3; the bring-up tester; milestones M0 to M4 done, all seven CPUs run from the DDR3; [ddr3.md](ddr3.md) |
+| `wb_ddr3`, `wb_ddr3_cc`, `wb_hostmem` | written, simulated with the real MIG model in xsim, **on the QA7** (`wb_ddr3_cc`: the cache in the SoC clock, RT-11 at 85 to 125 MHz) | write-back cache of 16-byte lines in front of the Xilinx MIG 7-series DDR3; the bring-up tester; milestones M0 to M4 done, all seven CPUs run from the DDR3; [ddr3.md](ddr3.md) |
 | `wb_sdram`, `wb_sdram_gw` (+ `gowin_sdrc`), `wb_sdram_sdc`, `wb_sdram_sdc_cc` | written (other machines); `wb_sdram_sdc_cc` (the cache in the clock of the SoC) simulated and run on the DE0 (vm3, 85 MHz) | SDRAM bridges with a write-back cache: the OpenCores `mem_ctrl` path, the Gowin IP of the Tang Nano 20K, the `sdram_ctrl` of the DE0; [mem_ctrl.md](mem_ctrl.md) |
-| `wb_timer` | **skeleton** | the old SoCs have no separate timer, the tick comes from `wb_rst` |
+| `wb_timer` | written, **run on the QA7 and the DE0** | counters of clocks and bus cycles (`TIMER = 1`, 17777500) for the speed measurements; the system tick still comes from `wb_rst` |
+| `wb_sdio` (+ `wb_sdio_cdc`), `wb_sdsrv` | written, simulated, **run on the DE0, the Nano 9K and the QA7** | the SD card controller bridge (registers, `BSWAP`, CSR, interrupt, copy engine, own clock domain) with the ZipCPU `sdspi`; the host SD server over the link; the RT-11 handler `SD.SYS`; [sdcard.md](sdcard.md), [rt11_sd.md](rt11_sd.md), [sdsrv.md](sdsrv.md) |
 | `tools/cpu11_mux.py` | written | host side of the link: PTYs per channel, the tape service for the reader (`--lda`, `--lda-repeat`, `--lda-blank`, the rewind token), resets |
 | test tools | written | `board_link_test.py`, `board_boot_test.py`, `board_dbg_test.py`, `board_echo_soak.py`, `board_rom_pi_test.py`, `ddr3_test.py` |
 
@@ -108,7 +110,7 @@ Open, in rough order:
 1. **A tape source that needs no host** behind the reader: a tape ROM built into the bitstream, or the SPI flash; a key to choose "run the ROM loader" or "start at 0 and keep the memory" for warm resets ([bootrom.md](bootrom.md)). The loader of the ROM is host independent already, the tape is not.
 2. **Bus registers** for the reset requests and for the start options, run-time configurable reset timing.
 3. **Block device emulation** (floppy, RL02): a packet channel with a length and a CRC, a storage backend in the host script, and an I/O co-processor behind the window of `wb_bootrom` (the module was kept open for it).
-4. **DDR3:** a clock crossing for SoC clocks that are not `ui_clk` or `ui_clk / 2` (the vm3, lsi, am4 and t11 run at 50 MHz instead of their best 75 to 90 MHz); a window of 4 MB; a check of the speed grade limit for 400 MHz DDR3; a small cache (2 KB) for the 16-bit CPUs now that the loader can fill the DDR3, so that the DDR3 is exercised by the programs and not only by the test sweeps ([ddr3.md](ddr3.md), "Open points").
+4. **DDR3:** a window of 4 MB; a check of the speed grade limit of 400 MHz (the clock crossing for SoC clocks that are not `ui_clk` or `ui_clk / 2` is done: `wb_ddr3_cc`).
 5. **More boards.**
 6. **GDB:** the PDP-11 port was local only when [gdb-port.md](gdb-port.md) was written (2026-12-17); source level debugging needs DWARF from GCC for the PDP-11 ([gdb-port.md](gdb-port.md), "What does not work"). The RT-11 notes ([rt11-plan.md](rt11-plan.md)) are a plan, nothing is implemented.
 7. **Flow control per channel** if the drop policy of the multiplexer turns out to be a problem in use (the read-ahead reader keeps its tokens below the 64 bytes of a channel FIFO by design).
@@ -124,3 +126,12 @@ Open, in rough order:
 - The DDR3 windows are 64 KB (16-bit CPUs) and 2 MB (vm3, f11); the cache is write-back with 16-byte lines, 8 or 32 KB. The vm2 at 100 MHz closes timing by 14 ps with the strategy of its target.
 - A reset does not clear the DDR3 cache; with the 8 KB cache of the `*_ddr3_rom` targets the first load after the configuration has about 640 misses, a reload about 256 (the lines that conflict).
 - The PDP-11 port of GDB is a set of patches on upstream `binutils-gdb` ([gdb-port.md](gdb-port.md)), not a repository of its own.
+
+## Summary
+
+| Area | State |
+|------|-------|
+| Library | the peripherals, the CPU adapters and `wb_soc` (all seven CPUs), the multiplexed link, the panel, the debug module, the boot ROM, the RAM bridges (DDR3, SDRAM, PSRAM), the SD controller with its copy engine and own clock domain: written, simulated and run on boards |
+| Boards | QA7 (all seven CPUs, DDR3, RT-11), DE0 (all seven CPUs, SDRAM, RT-11 on six, up to 110 MHz with the SDRAM), Tang Nano 20K (all seven CPUs, SDRAM), Tang Nano 9K (all seven CPUs from the PSRAM, RT-11 on six) |
+| Software | RT-11 `SD.SYS` and `SDSCAN` ([rt11_sd.md](rt11_sd.md)), the PDP-11 GDB (local patches), the host tools |
+| Open | the t11 under RT-11, a host-free tape source, bus registers for the reset requests, block device emulation, source level debugging; the list in "Plan" |

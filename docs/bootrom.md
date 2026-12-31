@@ -27,7 +27,7 @@ link (`sim_bootrom_<cpu>` of `lib/soc/wb_soc.core`). The loader itself is tested
 | content | `0173000..0173313` the loader (204 bytes, `sw/absldr.s`); `0173400`: the word pair PC = 0173000, PSW = 0340 (for the vm2, see below); the rest is zero |
 | in `wb_soc` | parameters `BOOT_ROM` (0/1), `BOOT_ROM_AW`, `BOOT_ROMF`, `BOOT_ROM_BASE` (17773000); input `ext_bootrom`: 1 - the CPU is started from the ROM and `ext_una` / `ext_boot` are ignored |
 | QA7 | `QA7_BOOT_ROM=1` (the define of `qa7_top.v`, the CPU starts from the ROM); the DE0 and the Nano 20K tops tie `ext_bootrom` to 0 |
-| Nano 9K | `NANO9K_BOOT_ROM=1` (`nano9k_top.v`; `READER` on channel 1 with `NANO9K_READER_FIFO_AW=5`): the targets `<cpu>_psram_sd_rom_22_5`, the PSRAM has no image, see [sdcard.md](sdcard.md#boot-rom-and-lda-tapes-on-the-nano-9k-2026-12-27) |
+| Nano 9K | `NANO9K_BOOT_ROM=1` (`nano9k_top.v`; `READER` on channel 1 with `NANO9K_READER_FIFO_AW=5`): the targets `<cpu>_psram_sd_rom_22_5`, the PSRAM has no image, see [sdcard.md](sdcard.md#4-the-test-programs) |
 
 `wb_bootrom` is also the place to put more behind this window later, for example a mailbox RAM shared with an I/O co-processor that emulates disks; the CPU side would not change.
 
@@ -172,3 +172,11 @@ start of the HALT test); everything else of the program, including all the inter
 - The other QA7 CPUs as `*_rom` targets (only the f11 was run on the board), and a DDR3 target with a 2 KB cache and the loader for the 16-bit CPUs (see [ddr3.md](ddr3.md)).
 - Other tape sources behind the reader: a tape ROM in the bitstream (no host at all), the SPI flash; a strap or key to select the source. A key to select "run the ROM" or "start at 0 and keep the memory" for warm resets.
 - The disk emulation co-processor behind `wb_bootrom`.
+
+## Summary
+
+| Question | Answer |
+|----------|--------|
+| What | `wb_bootrom` at 0173000: a read-only slave with `absldr.s`, an absolute loader for `.lda` tapes that does not modify itself; the CPU starts from it after a reset (`rom_start_o`, `rom_boot_o` of the adapters) |
+| Result | the QA7 (all seven CPUs, four loads in a row each), the DE0 and the Tang Nano 9K start from it; a tape of 10 KB loads in 0.65 s with the read-ahead FIFO of the reader instead of 9.4 s |
+| Not done | a ROM image in the SPI flash ([spiflash.md](spiflash.md)); a boot ROM that also boots RT-11 from the card (the tape `sdboot` does it) |

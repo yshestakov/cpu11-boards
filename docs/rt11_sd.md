@@ -1,16 +1,14 @@
-# RT-11 volumes on the SD card of the Tang Nano 9K (design)
+# RT-11 volumes on the SD card (design and record; runs on the Tang Nano 9K, the QA7 and the DE0)
 
-Status: **design; only the ERR bit of the CSR (decision 1) is implemented** (2026-12-27). Written with the owner's decisions of the same day; reviewed by the advisor model (section 12).
-What exists today: the controller bridge `lib/wb_sdio` with its CSR (INT / IE at 17777474), the interrupt (vector 0200, BR5) and five test tapes
-(`lib/soc/tst/sd*.s`), see [sdcard.md](sdcard.md). What this document adds: an RT-11 device handler `SD.SYS` and a program `SD_SCAN.SAV`
-that maps RT-11 volumes, stored as **contiguous files on the first exFAT partition** of the card, to the units `SD0:` .. `SD7:`.
+RT-11 volumes are stored as contiguous files on the first exFAT partition of the SD card and reached through the device handler `SD.SYS` and the program `SDSCAN`; RT-11FB boots from the card on six of the seven CPUs.
+This page is the design with the owner's decisions of 2026-12-27, the record of the runs and the work packages; the controller is in [sdcard.md](sdcard.md).
 
 ## 1. Decisions of the owner
 
 | # | Decision |
 |---|----------|
 | 1 | Add the controller error bit **ERR** to the CSR of `wb_sdio` (**done**, merged: `sdspi` PR #1, this repository #46) |
-| 2 | Data moves by **programmed I/O** (the FIFO window), no DMA: `wb_soc` has no DMA controller |
+| 2 | Data moves by **programmed I/O** (the FIFO window), no DMA: `wb_soc` had no DMA controller. **Superseded 2026-12-28** as an option: `wb_soc` has a second master (`DMA = 1`) and `wb_sdio` a copy engine (`COPY = 1`), used by `SD.SYS` built with `SDCPY = 1` ([wb-sdcopy.md](wb-sdcopy.md)); programmed I/O is the default build |
 | 3 | A volume is a **file on the first partition, formatted exFAT** (2026-12-27: the owner's decision, the file system the SDXC card ships with; the first draft assumed FAT32). A text file `RT11SDIO.INI` maps the unit names `SDn` to the volume files. `SD_SCAN.SAV` opens exFAT, reads the INI file, checks the allocation of each file; **fragmented file: report and do not map; contiguous file: keep the start LBA and the size**. The mapping lives in the memory of the handler |
 
 ## 2. Overview
@@ -268,42 +266,31 @@ rt11sd_map.py make-ini <device-or-image>                 # an RT11SDIO.INI for t
 - Cards made by the SD Association format (partition at sector 32768) and by common tools (2048, 8192) leave sector 1 free. **The card in the slot now** (checked 2026-12-27) has an MBR with three partitions, the first FAT12 at sector 2048 (type 0E, 14 MB), the others FAT16 and FAT32: sector 1 is free, but the card has **no exFAT first partition**, so it must be re-partitioned (the data on it is lost) before `SD_SCAN` can be tried on it; the tool is tested on images until then. A card without an MBR (an exFAT boot sector at sector 0, sector 1 is part of it) is **refused**: sector 1 is not available there.
 - Not covered: a record per several boot volumes (one system volume only), a boot menu.
 
-### 8.4 Order of work
+### 8.4 Order of work and what was run
 
-1. **SIMH first** (done for the handler, 2026-12-27): develop the handler against a model of the SDIO registers (a stub with the same FIFO protocol) and an exFAT image; `SD_SCAN` is tested with a sector source on an RT-11 file.
-2. **System volume from SIMH** (**done**, 2026-12-27): an RT-11 V5.3 image (the SIMH system disk) copied into the volume file; the boot block built with the `.DRBOT` of `SD.SYS` by `COPY/BOOT`.
-3. **Boot tape in SIMH** (**done**, 2026-12-27, `tools/simh/boot_test.sh`): the machine is board-like (11/23, no disk but the SDIO model), the tape `sdboot_nano.lda` (init, record, block 0 to address 0, jump) boots **RT-11FB V05.03** and **RT-11SJ V05.03** from the card image: banner, `STARTF.COM`, `SHOW DEVICES` lists `SD Resident 177400 200`, `DIRECTORY SY:` reads the card, a `COPY` in the booted system writes it and `DIFFERENCES` finds none; the FB monitor also boots with the line clock disabled; `RUN SDSCAN` in the booted system keeps the boot unit. The test fails when the `SETTBL` rule is switched off (checked by a mutation). SJ is the first run of `SD.SYS` under SJ. The same on the board: item 4.
-4. **The board** (**done on the f11**, 2026-12-27; SRAM load of the bitstream, the card's data safe): the tape `sdboot_nano.lda` through the reader (`cpu11_mux.py --lda`), no change of the boot ROM; the sector-1 record and a volume file on the card are needed: the host tool writes sector 1 only, after the confirmation. The f11 target `f11_psram_sd_rom_22_5` fits (built and run with the SD tapes).
+| # | Step | Result |
+|---|------|--------|
+| 1 | `SD.SYS` against a model of the SDIO registers in SIMH (a stub with the same FIFO protocol), an exFAT image | done 2026-12-27 |
+| 2 | system volume: the SIMH RT-11 V5.3 disk copied into the volume file, the boot block built by `COPY/BOOT` with the `.DRBOT` of `SD.SYS` | done 2026-12-27 |
+| 3 | boot tape `sdboot_nano.lda` (init, record, block 0 to address 0, jump) in SIMH (`tools/simh/boot_test.sh`, a board-like 11/23) | RT-11FB and RT-11SJ boot from the card image; `SHOW DEVICES` lists `SD Resident 177400 200`; a `COPY` writes and `DIFFERENCES` finds none; the test fails when the `SETTBL` rule is switched off (mutation) |
+| 4 | the boards (SRAM load of the bitstream, the tape through the reader, `cpu11_mux.py --lda`; the volume `SYS.DSK` and the sector-1 record are written by the owner with `rt11sd_map.py write`, which writes sector 1 only after a confirmation) | below |
 
-   **Result on the Tang Nano 9K, f11, 22.5 MHz, 64 GB SDXC card (exFAT):** the owner copied `SYS.DSK` (10,486,272 bytes, 20481 blocks: the RT-11 V5.3 volume of `boot_test.sh` with `SD.SYS`, `SDSCAN.SAV` and the FB bootstrap; `RK`, `DM`, `RF` deleted) into the root of the card and checked it with `rt11sd_map.py scan`; the owner wrote the record with `rt11sd_map.py write --volume SYS.DSK /dev/sdb` (sector 1 only, read back ok). The tape printed `NO BOOT RECORD` before the record (a read only run) and after it:
+**Board runs.** Prompt, `SHOW CONFIGURATION`, `RUN SY:SDSCAN`, `COPY *.* NL:`, `COPY` + `DIFFERENCES/BINARY` of four files to `.TMP` files and back, `DELETE`, `DIRECTORY/FREE`; the same suite for every CPU and board:
 
-   ```
-   SD boot
-   CID FE34 3253 4400 0000 2000 0002 5201 A5E7
-   RCA 0001  OCR C0FF 8000
-   BOOT 0004  2300  5001
-   RT-11FB  V05.03
-   .TYPE V5USER.TXT        (STARTF.COM)
-   .
-   ```
+| When | Board, CPU | Result |
+|------|------------|--------|
+| 2026-12-27 | Tang Nano 9K, f11, 22.5 MHz, 64 GB SDXC (exFAT) | the tape prints `NO BOOT RECORD` before the record and `BOOT 0004 2300 5001` after (START LBA 0x42300, 20481 blocks), then `RT-11FB V05.03`; copies and `DIFFERENCES` clean: `SD.SYS` reads and writes, the primary boot and the record work |
+| 2026-12-28 | Nano 9K, f11, CMD18 handler | `COPY *.* NL:` (about 4100 blocks) 4.6 s against 6.5 s with CMD17; 859 blocks written at divider 2 (six files) and compared; a 727-block `COPY/CONCATENATE` 4.7 s; a 216-block read and write 1.3 s (the write, one CMD24 per block with the programming time of the card, dominates) |
+| 2026-12-28 | Nano 9K, vm2, vm1, lsi, am4, vm3 | all pass; `COPY *.* NL:` of about 4500 blocks 3.6 s (vm2), 5.3 (vm1), 4.8 (lsi), 4.3 (am4), 4.3 s (vm3) |
+| 2026-12-28 | Nano 9K, **t11** | **does not boot**: `sdboot` prints the record (the read works at divider 2) and the console stays silent; not investigated (open: whether RT-11 FB needs something the t11 target lacks, e.g. a timer, or the `.DRBOT` / monitor start) |
+| 2026-12-28 | Nano 9K, f11, SJ | `COPY/BOOT:SD SY:RT11SJ.SYS SY:` (blocks 0 and 2 .. 5), a new boot by the tape: `RT-11SJ V05.03`, copies clean; `COPY/BOOT:SD SY:RT11FB.SYS SY:` puts FB back. `KMON BOOT SY:RT11SJ.SYS` alone does not work (the boot blocks are those of FB) |
+| 2026-12-28 | Nano 9K, f11, `SDSCAN` on the real card | reads the owner's `RT11SDIO.INI` and the exFAT root directory, maps five contiguous volume files (`SD0:` the system volume, `SD1:` .. `SD4:` empty images of 32 MB, clamped to 65535 blocks with the warning) |
+| 2026-12-28 | Nano 9K, f11, `FIFOAS` | the handler runs the SD clock at divider 2 and moves a sector with two words per read (assembly flag `SDSWP`): 373 to 519 KB/s raw, needs a `BSWAP` bitstream; the new `SD.SYS` does not run on the old bitstream, the old one runs on the new |
+| 2026-12-29 .. 12-31 | QA7 (DDR3) and DE0 (SDRAM) | boots and passes on every CPU but the t11, with the copy engine, at 50 to 125 MHz, 6 of 6 resets: [board-qa7.md](board-qa7.md), [board-de0.md](board-de0.md) |
 
-   START is LBA 0x42300, SIZE 20481 blocks (0x5001). Commands typed at the prompt through the console channel `ch0` of `cpu11_mux.py`: `DIRECTORY/BRIEF SY:*.COM` (10 files, as in SIMH), `SHOW DEVICES` (`SD Resident 177400 200`; `RK`, `DM`, `RF` not listed; `LP` installed, which the SIMH machine did not have), `COPY SY:V5USER.TXT SY:X.TMP` and `COPY SY:SD.SYS SY:X2.TMP` each followed by `DIFFERENCES` (no differences), then `UNPROTECT` and `DELETE` (free blocks 15351 again). So **`SD.SYS` reads and writes on the board** (polled command path of the handler, interrupts, the 22.5 MHz clock) and the boot tape, the primary boot and the boot record work there.
+**Not checked:** the host's view of the card after the writes (no `fsck` of the volume file contents); the t11; **the line clock:** `wb_soc` gives the f11 only the edge `evnt_i` and has no register at 17777546, FB runs the suite, but nothing proves that time-dependent monitor functions (`.TWAIT`, `.MRKT`, the date tick) tick: a `.TWAIT` test is open.
+`DUMP` of the monitor sends its output to the line printer unless `/TERMINAL` is given (with `LP` installed and nothing behind it the command waits for ever: the "hang" of the first `DUMP` on the board). The bridge of `cpu11_mux.py` has to be started after the previous one has exited.
 
-   **`SD.SYS` with CMD18 on the board** (2026-12-28, f11, 22.5 MHz, `f11_psram_sd_rom_22_5` with `BSWAP`, SRAM load; the volume with the CMD18 handler copied by the owner, sector 1 not rewritten: START stayed 00042300): boot from the card, `DIRECTORY` (203 files, 15350 free blocks: `SD.SYS` is one block larger than before), `SHOW DEVICES` (`SD Resident 177400`), `RUN SY:SDSCAN` (5 units), `COPY` + `DIFFERENCES/BINARY` of `SYSMAC.SML` (60 blocks), `HELP.SAV` (132) and `SD.SYS` (6): no differences. `COPY SY:*.* NL:` (147 files, about 4100 blocks; PIP skips the `.SYS` files) took 4.6 s, about 458 KB/s end to end; the same command took 6.5 s with the CMD17 handler (about 325 KB/s). The comparison reads through the same CMD18 path, so it is not an independent proof of the data: that is the SIMH card-image check and the `CHK 0000` of the tape `sdstream` (docs/sdcard.md). The `.TMP` copies were deleted.
-
-   **Large writes at divider 2 on the board** (2026-12-28, f11, same volume): `COPY` of `KMOVLY.MAC` (216 blocks), `SYSGEN.COM` (230), `RMONFB.MAC` (149), `HELP.SAV` (132), `TRANSF.TSK` (76) and `MDUP.MM` (56) to `.TMP` files, 859 blocks written with CMD24 at divider 2, each followed by `DIFFERENCES/BINARY` against the original, which was never written: no differences. `COPY/CONCATENATE` of four of them into `BIG.TMP` (727 blocks, read and write) took 4.7 s, and `COPY BIG.TMP BIG2.TMP` plus `DIFFERENCES/BINARY` was clean (3.0 s for the copy). A 216-block `COPY` (read and write) takes 1.3 s: the write, one CMD24 per block with the card's programming time, dominates. All `.TMP` files were deleted, free blocks back to 15350. This is a check through the controller, not a host check of the card contents (`fsck` of the volume was not run).
-
-   **The same on the vm2** (2026-12-28, `vm2_psram_sd_rom_22_5` with `BSWAP`, SRAM load): boot from the card, `SHOW DEVICES` (`SD Resident 177400`; `VM` is not installed here, it was on the f11: not investigated), `SDSCAN` (5 units), `COPY` + `DIFFERENCES/BINARY` of `SYSMAC.SML`, `HELP.SAV`, `KMOVLY.MAC`, `SYSGEN.COM`: no differences; `COPY *.* NL:` (about 4500 blocks including the four `.TMP` copies) 3.6 s, about 640 KB/s end to end (f11: 4.6 s for about 4100 blocks). `.TMP` files deleted.
-
-   **The other CPUs** (2026-12-28, `<cpu>_psram_sd_rom_22_5` with `BSWAP`, SRAM loads, FB, the same commands as on the vm2): **vm1, lsi, am4 and vm3 pass**: boot from the card, `SD` resident, `SDSCAN` 5 units, `COPY` + `DIFFERENCES/BINARY` of `SYSMAC.SML`, `HELP.SAV`, `KMOVLY.MAC` (written at divider 2) and `SYSGEN.COM` without differences, `COPY *.* NL:` of about 4500 blocks in 5.3 s (vm1), 4.8 s (lsi), 4.3 s (am4), 4.3 s (vm3) (vm2 3.6 s; the f11 4.6 s for fewer blocks), `.TMP` files deleted, 15350 free blocks. **The t11 does not boot**: `sdboot` prints `BOOT 0004 2300 5001` (the boot record and block 0 are read at divider 2: the tape `sdtiming` on the t11 gives `CHK 0000` at divider 2) and then the console stays silent (no monitor prompt, no echo). Not investigated (no `wb_dbg` in these targets); open: whether RT-11 FB needs something the t11 target does not have (the t11 has no timer, see AGENTS.md), or the `.DRBOT` / monitor start. The first bridge after a load sometimes shows nothing at all (known), so each CPU was run until a prompt came.
-
-   **SJ on the board** (2026-12-28, f11, with the owner's go-ahead to rewrite the boot blocks of the volume): `KMON BOOT SY:RT11SJ.SYS` does not work (`?BOOT-U- Monitor file not found`, then ODT: the bootstrap of the volume is that of `RT11FB.SYS`). `COPY/BOOT:SD SY:RT11SJ.SYS SY:` (blocks 0 and 2 .. 5 of `SYS.DSK`) and a new boot by the tape: `SHOW CONFIGURATION` says `RT-11SJ V05.03`, `Booted from SD0:RT11SJ`, `SD` resident, `SDSCAN` loads its 5 units, `COPY` + `DIFFERENCES/BINARY` of `SYSMAC.SML` (60 blocks) and `KMOVLY.MAC` (216): no differences, `COPY *.MAC NL:` runs, `.TMP` files deleted. Then `COPY/BOOT:SD SY:RT11FB.SYS SY:` from the SJ and a new boot: `RT-11FB V05.03`, `Booted from SD0:RT11FB`: the volume is as before. The line clock was not tested (SJ without it ran the commands above).
-
-   **SDSCAN on the real card** (2026-12-28, f11): `RUN SY:SDSCAN` read the owner's `RT11SDIO.INI` and the exFAT root directory of the card: `SD0: SYS.DSK LBA 00042300 20481 blocks` and `SD1` .. `SD4` = `DISK1.DSK` .. `DISK4.DSK` (32 MB each, LBA 00002300, 00012300, 00022300, 00032300, clamped to 65535 blocks with the warning, "block 1 has no DECRT11A" for the empty images). `SDSCAN` accepted all five files as contiguous (whether the Linux driver set `NoFatChain` for them, or wrote a contiguous FAT chain, was not looked at). `DIRECTORY SD1:` gives `?DIR-F-Invalid directory` (empty image, expected) and `DUMP/TERMINAL/NOASCII/START:0/END:0 SD1:` (and `SD4:`) shows block 0 as zeros. The same session also ran on the bitstream with `BSWAP` with the old `SD.SYS` (`DIRECTORY`, `SDSCAN`): the old handler works on the new bitstream.
-
-   **Not checked:** the t11 (does not boot, see above), the host's view of the card after the writes (no `fsck` of `SYS.DSK`'s contents). **The line clock:** `wb_soc` gives the f11 only the edge `evnt_i` (`i50Hz & ena_timer`, latched by `f11_wb`) and has no register at 17777546; FB booted and ran the commands above, but nothing here proves that time-dependent monitor functions (`.TWAIT`, `.MRKT`, the date tick) tick: a `.TWAIT` test is open. The bridge of `cpu11_mux.py` has to be started after the previous one has exited (the port stays busy: the new bridge dies at once).
-
-   **Speed (2026-12-28):** the handler now runs the SD clock at divider 2 and reads / writes the FIFO through `FIFOAS` (register 10 of `wb_sdio` with `BSWAP = 1`, byte order of the PDP-11, no `SWAB`; assembly flag `SDSWP` in `SD.MAC`, 0 gives the old `FIFOA` code); a whole sector is moved by a fast loop of two words per read. This needs the bitstream with `BSWAP` (`f11_psram_sd_rom_22_5` was rebuilt and tested with the timing tape: 373 -> 519 KB/s raw, docs/sdcard.md). The SIMH model has register 10 (`tools/simh/boot_test.sh`, `sd_test.sh`, `scan_cases.py` pass with `SDSWP = 1`; `sdt` also with 0). The volume file with this `SD.SYS` has to be copied to the card again (the old `SD.SYS` runs on the new bitstream, the new `SD.SYS` does not run on the old one); the boot tape reads with `FIFOA` and does not care. `DUMP` of the monitor sends its output to the line printer unless `/TERMINAL` is given (with `LP` installed and nothing behind it the command waits for ever: that was the "hang" of the first `DUMP` on the board).
 5. **Boot ROM entry** (a switch or a second entry point of `wb_bootrom`, section 8.2): not needed for the tape; the code size of the ROM was not examined.
 
 ## 9. Host tool and tests
@@ -320,9 +307,9 @@ rt11sd_map.py make-ini <device-or-image>                 # an RT11SDIO.INI for t
 | 0 | **Write test** (`lib/soc/tst/sdwr.s`, `build_sdwr.sh`; done on all seven CPUs): a tape that writes sectors with CMD24 and reads them back, and checks the busy phase and INT timing | **a scratch area of the card only: the user's card holds their data, write only to a sector range they name** |
 | 1 | ERR in the CSR: `sdspi` `o_err` (merged, PR #1, `4e5858d`), `wb_sdio`, `wb_sdio_tb` and the `sdirq` case (merged, #46): **done, simulation and all seven CPUs on the board** | nothing |
 | 2 | `tools/rt11sd_map.py` and exFAT test images: **done** (22 tests, `fsck.exfat` clean) | none |
-| 3 | `SD.SYS` in SIMH with a register model: **done on the model** (`rt11/SD.MAC`, `rt11/README.md`; model in the fork branch `feat/pdp11-sdio-model`, `tools/simh/README.md`); not yet run on the board, no `.DRSET` / `.DRBOT` / XM | the RT-11 handler macros (skill `rt11-prog`), a SIMH with the model |
-| 4 | `SD_SCAN.SAV` (`rt11/SDSCAN.MAC`, program `SDSCAN`: **done on the model**, 18 cases equal to `rt11sd_map.py`, `tools/simh/scan_cases.py` (including a contiguous file with a FAT chain and no `NoFatChain`, a size that is not a multiple of 512, and `ValidDataLength` below `DataLength`); **not run on the board or on a real card**) | package 2 for the reference |
-| 5 | Boot record tool (`rt11sd_map.py write`, **done**), `.DRBOT` of `SD.SYS` and the handler's boot unit (**done in SIMH**), boot tape `sdboot.s` (**done in SIMH**), the board run (**done on the f11**, item 4 of section 8.4), boot ROM entry (not started) (section 8) | package 2; **the card's sector 1 is written: ask the owner before the first write** |
+| 3 | `SD.SYS` in SIMH with a register model: **done on the model** (`rt11/SD.MAC`, `rt11/README.md`; model in the fork branch `feat/pdp11-sdio-model`, `tools/simh/README.md`) **and on the boards** (section 8.4: Tang Nano 9K, QA7, DE0, with `.DRBOT`; no `.DRSET` / XM) | the RT-11 handler macros (skill `rt11-prog`), a SIMH with the model |
+| 4 | `SD_SCAN.SAV` (`rt11/SDSCAN.MAC`, program `SDSCAN`: **done on the model**, 18 cases equal to `rt11sd_map.py`, `tools/simh/scan_cases.py` (including a contiguous file with a FAT chain and no `NoFatChain`, a size that is not a multiple of 512, and `ValidDataLength` below `DataLength`); **run on the boards with real 64 GB cards**: every RT-11 suite starts with `RUN SY:SDSCAN`) | package 2 for the reference |
+| 5 | Boot record tool (`rt11sd_map.py write`, **done**), `.DRBOT` of `SD.SYS` and the handler's boot unit (**done in SIMH**), boot tape `sdboot.s` (**done in SIMH**), the board runs (**done**, item 4 of section 8.4: Nano 9K, QA7, DE0), boot ROM entry (not started) (section 8) | package 2; **the card's sector 1 is written: ask the owner before the first write** |
 
 ## 11. References (DEC and repository)
 
@@ -331,7 +318,7 @@ rt11sd_map.py make-ini <device-or-image>                 # an RT11SDIO.INI for t
 - *RT-11 Volume and File Formats Manual*, AA-PD6PA-TC (Aug 1991): directory and volume layout of RT-11, the format of the volume files stored on the card (`RT11A.DSK` is an ordinary RT-11 volume image).
 - *RT-11 System Utilities Manual*, AA-M239B-TC: `LD` (logical disks: the model for a container-mapped unit), `INSTALL`/`LOAD`/`SET`, `DUP`/`INIT` for a new volume.
 - Examples in the skill `rt11-prog`: `RK.MAC` (retry loop, `.FORK`, `HDERR$`, `.DRSET`), `NL.MAC` (minimal), `sysmac_v53.mac` (`HDERR$ = 1`, `EOF$ = 020000`, `SPFUN$ = 02000`, `VARSZ$ = 0400`, `FILST$ = 0100000`).
-- Microsoft *exFAT file system specification* (main boot sector, directory entry sets `85`/`C0`/`C1`, `NoFatChain`, `ValidDataLength`; **not in the repository, offsets above are from memory: verify**), SD Physical Layer Simplified Specification (CMD17/24, SDHC block addressing).
+- Microsoft *exFAT file system specification* (main boot sector, directory entry sets `85`/`C0`/`C1`, `NoFatChain`, `ValidDataLength`; **not in the repository; the offsets above were verified by `SDSCAN` and `rt11sd_map.py` on the real exFAT cards of the boards (the Nano 9K, the QA7, the DE0), not by the specification**), SD Physical Layer Simplified Specification (CMD17/24, SDHC block addressing).
 - Repository: [sdcard.md](sdcard.md) (controller, CSR, interrupt, the error path as an idea), `lib/wb_sdio/rtl/wb_sdio.v`, `lib/soc/tst/sdtest.s` (card initialisation and block read in MACRO-11), [bootrom.md](bootrom.md).
 
 ## 12. Advisor review
@@ -350,4 +337,13 @@ Review by the advisor model of the first draft, 2026-12-27. Status of each point
 | 8 | Home block check `DECRT11A` | added to section 7; offset 0760 unverified |
 | 10 | The owner chose **exFAT** instead of FAT32 (2026-12-27): sections 1, 3, 7, 9, 11 rewritten (`NoFatChain`, entry sets, `ValidDataLength`) | done after the review: **the exFAT version is not reviewed by the advisor yet**; offsets are from memory |
 | 11 | Boot path: the owner chose the **sector-1 boot record** (2026-12-27): section 8 rewritten (record format, boot sequence, host tool, safety rules); the boot unit entry is filled by the handler from sector 1, nothing is patched | **not reviewed by the advisor**; register handover and `.DRBOT` room open |
-| 9 | Docs index, commit hygiene | index entry added; the design is committed on `feat/rt11sd` (pushed, PR pending) |
+| 9 | Docs index, commit hygiene | index entry added; merged |
+
+## 13. Summary
+
+| Question | Answer |
+|----------|--------|
+| What exists | the handler `SD.SYS` (`rt11/SD.MAC`; FB and SJ, no XM; reads as CMD18, optional copy engine `SDCPY`), the program `SDSCAN` (`rt11/SDSCAN.MAC`), the exFAT reader and the sector-1 boot record of `tools/rt11sd_map.py`, the boot tape `lib/soc/tst/sdboot.s`, the SIMH model of `wb_sdio` |
+| Where it runs | RT-11FB boots from the card on the vm1, vm2, vm3, lsi, f11 and am4 of the Tang Nano 9K (PSRAM), the QA7 (DDR3, up to 125 MHz) and the DE0 (SDRAM, up to 110 MHz); the t11 does not boot |
+| How a volume is found | `RT11SDIO.INI` maps `SDn` to files of the first exFAT partition; `SDSCAN` checks that each file is contiguous and keeps its start LBA and size; sector 1 holds the boot record |
+| Open | the t11, the `.TWAIT` test, the error logger and a removed-card check, XM, the boot ROM entry |

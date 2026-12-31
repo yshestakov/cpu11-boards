@@ -37,6 +37,12 @@ the per-channel data it expected; the Python decoder must recover exactly those 
 | `wb_uart_vc` | `--target=sim_vc yshestakov:wb:wb_uart` | 27 checks, 0 errors: registers equal to `wb_uart`, pacing exactly 1000 clocks per character at the test baud, stall, overrun, interrupts, loopback |
 | `wb_vic` | `--target=sim yshestakov:wb:wb_vic` | 240016 comparisons, 0 errors, N = 2 and N = 5 with random requests, abandoned cycles and resets |
 | `wb_uart_mux` | `--target=sim yshestakov:wb:wb_uart_mux` | 51 checks, 0 errors: framing, commands, drops both ways, framing error, resync, 420 random bytes both ways without a drop |
+| `wb_sdio` | `--target=sim`, `sim_cap`, `sim_copy`, `sim_async_s`, `sim_async_f`, `sim_copy_async_s`, `sim_copy_async_f` of `yshestakov:wb:wb_sdio` | the register path, the CSR and `ERR`, the interrupt (`strand`), `BSWAP`, multi-block, 4-bit; the SD clock counted (`wb_sdio_cap_tb`); the copy engine (`wb_sdcopy_tb`); the async clock domain with a slower and a faster controller clock; 0 errors |
+| `wb_arb` | `--target=sim_arb yshestakov:wb:wb_common` | the arbiter of `wb_soc`: 7 mutations caught |
+| `wb_sdsrv` | `--target=sim` and `sim_async_s|f` of `yshestakov:wb:wb_sdsrv` | 4677 frames, 0 errors; `tools/test_sdsrv.py` |
+| `wb_ddr3_cc` | `--target=sim_cc yshestakov:wb:wb_ddr3 --WBP=<ps>` (xsim of the MIG model) | PASS at 7 SoC clock periods, 4 mutations caught |
+| `wb_sdram_sdc`, `wb_sdram_sdc_cc` | `--target=sim`, `--target=sim_cc yshestakov:wb:wb_sdram_sdc` (the Micron model) | random accesses, byte writes, aborted requests, refresh; `_cc` with four SoC clocks that are no ratio of the 100 MHz of the controller, 0 errors; 2 mutations caught |
+| `wb_psram`, `wb_spiflash`, `wb_dbg` | `--target=sim` of each core | see [psram.md](psram.md), [spiflash.md](spiflash.md) (74 commands, 10 of 13 mutations caught), [wb-dbg.md](wb-dbg.md) |
 | Python tools | `.venv/bin/python -m unittest tools/test_cpu11_mux.py` | 24 tests (22 without the Verilog dumps): codec, bridge, pid file, tape service (`--lda`), the board boot test script |
 | `wb_soc` (vm2) | `--target=sim_vm2 yshestakov:wb:wb_soc` | the 40 console lines are identical to the old `wbc_vm2` SoC (`wbc_lib --target=cpu_vm2`); both then wait for a key until the 5 ms limit. Repeated after `MUX` was added: the same 40 lines, `Time limit reached` at the end |
 | regression after the display register parameters of `wb_soc` | `sim_vm1`, `sim_vm2`, `sim_lsi` | all three still print the same console lines as the old SoCs (55, 41 and 41 lines) |
@@ -125,3 +131,7 @@ mutation checked (each run takes about 10 minutes).
 - The Python encoder is checked by its own tests and as the inverse of the decoder, not replayed through the Verilog decoder.
 - All seven SoCs run in simulation; only vm2, vm3 and am4 have run on the board. The old vm3 SoC's debug register at 177710 is not implemented. The old vm3 SoC has a HALT-mode debug register at 177710 (`halt_rq`, `evnt_rq`); it is not in `wb_soc` (the PI test does not use it).
 - The reader interrupt (PRS bit 6) is stored but raises nothing; the bootstrap loader polls. A DEC absolute loader and `.lda` files were not tried: only the bootstrap tape format was, with a small test program.
+
+## Summary
+
+Every block has a test bench that runs in Icarus Verilog through FuseSoC (`--target=sim...`); ports of existing blocks run in lock step against the original and compare all outputs every clock; every test counts the events it exercises and fails if there are too few; after a test passes the block is broken on a temporary copy and the test must fail (mutation checks); the host tools have Python tests, cross checked against the Verilog wire dumps. The hardware checks are in the board documents; what is not covered is listed in "Not covered" above.

@@ -1,6 +1,6 @@
 # RT-11 object formats in binutils: feasibility notes
 
-Status: **notes for a decision, nothing implemented** (2026-12-17). Written to reconsider feasibility and priority. Two related questions:
+Notes (2026-12-17) on linking GCC code with RT-11 libraries (SYSLIB, DECUS C) and on source level debugging; the RT-11 object formats were read from the manual, the DECUS C part was checked against a local copy, and a fix branch of `yshestakov/pdp11-toolchain/hello-gcc` exists; the format reader and DWARF are not implemented (RT-11 programs in this repository are MACRO-11, [rt11_sd.md](rt11_sd.md)). Two questions:
 
 1. Can binutils read the RT-11 `.OBJ` / `.OLB` formats, so that GCC code can be linked with existing RT-11 libraries (SYSLIB, DECUS C)?
 2. What does DWARF debugging (source level GDB) need? (This is the other half of the same toolchain question.)
@@ -230,3 +230,12 @@ Not verified: the RT-11 `.SAV` under SIMH with these changes (automating SIMH fr
 - Is source level debugging worth the ELF/DWARF effort, or is machine level debugging (what works today, [gdb-port.md](gdb-port.md)) enough?
 - Which binutils base: the user's clone (2.43.1) or upstream master (the GDB work is on master)?
 - Where do the patches live (the same local-only policy as the GDB port)?
+
+## 7. Summary
+
+| Question | State |
+|----------|-------|
+| `.OBJ` / `.OLB` formats in binutils, linking with SYSLIB and DECUS C | feasible, not implemented; the binary interface of DECUS C is compatible, the names need a mapping (2.2) |
+| DWARF and source level debugging | summarised in section 3; machine level debugging works ([gdb-port.md](gdb-port.md)) |
+| GNU-only RT-11 applications | route C (a new libc in C, adding DECUS pieces as needed) recommended; the `hello-gcc` fix branch has the `.SAV` writer and `rt11.h` (5.3.1) |
+| Open | the four questions of section 6 |

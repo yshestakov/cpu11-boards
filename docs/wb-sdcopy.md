@@ -1,8 +1,7 @@
 # wb_sdcopy: register map, implementation and test plan
 
-Status (2026-12-28): **the engine is written (`COPY = 1` in `lib/wb_sdio/rtl/wb_sdio.v`, the arbiter `DMA = 1` in `lib/soc/rtl/wb_soc.v`) and tested in simulation
-(`lib/wb_sdio/tb/wb_sdcopy_tb.v`, section 4.1); not tried on a board, no handler uses it yet.** Section 2 is the register map the owner accepted; section 6 holds the decisions. The area figures come from the fit probe (commit `2c9e051`, branch
-`probe/sdcopy-fit`: a stub of this engine, vm2 +209, f11 +182, vm3 +164 LUT; no function, no testbench).
+The copy engine (`COPY = 1` of `lib/wb_sdio/rtl/wb_sdio.v`) moves a block from the FIFOs of the SD controller to memory as a second bus master, behind the arbiter `wb_arb` (`DMA = 1` of `wb_soc`), so the CPU is free during a stream; `SD.SYS` built with `SDCPY = 1` uses it on the Tang Nano 9K, the QA7 and the DE0.
+This page is the register map the owner accepted, the area and timing, the tests and the decisions; the test benches are `lib/wb_sdio/tb/wb_sdcopy_tb.v` (4.1) and `lib/wb_common/tb/wb_arb_tb.v` (4.2).
 
 ## 1. Scope
 
@@ -74,8 +73,8 @@ IE (bit 6); the request line and the vector are shared (0200, BR5): `irq_o` is o
   read and write, and the DMA must not enter there (case in 4.2). The DMA owns the bus from the clock after it sees `c_cyc = 0` until the acknowledge of its write; the CPU's request waits and its
   bus timer is held (`cpu_gnt` low), exactly as for a PSRAM miss. The CPU's added latency is at most **one write cycle**.
 - Starvation of the DMA is possible if the CPU issues bus cycles back to back. The drain by the CPU loop of `SD.SYS` leaves gaps (about 18 clocks per instruction), so
-  the engine progresses. *Open question:* add a counter that gives the DMA one cycle after N clocks of waiting (about 5 flip-flops), or leave it to the software
-  (a DMA that waits just takes longer, the FIFO is not lost: the card holds the next block in the other FIFO and `SHDN` stops its clock).
+  the engine progresses. *Answered by the arbiter test (4.2):* no starvation counter was built; even with the CPU's `cyc` high between its cycles both masters make progress (the engine's longest wait is 12 to 71 clocks, by the latency of the slave),
+  and a DMA that waits just takes longer, the FIFO is not lost (the card holds the next block in the other FIFO and `SHDN` stops its clock).
 - `DEBUG = 1` is not supported (the debug module owns the same point of the bus).
 
 ## 3. Area (measured, the real engine, 22.5 MHz, Gowin `project.rpt.txt`)
@@ -179,73 +178,47 @@ A CPU stub that issues requests with a programmable gap (0 .. 20 clocks) and a D
 
 ### 4.3 Handler and tapes (SIMH, then board)
 
-1. **SIMH model** (`/home/yu/work/simh`, `pdp11_sdio.c`, branch `feat/pdp11-sdio-copy` of the fork): **written (2026-12-28)**: registers 12 .. 14, CSR bit 4 `CPINT`, the copy as an event of a
-   second unit of the device (one double word per `CPDELAY` events, default 2), the ERR rules of 2.2 (GO / `CPADR` / `CPCNT` while BUSY, CMD write or FIFO read while BUSY, I/O page,
-   address beyond the memory), INIT stops it; registers `CPADR CPREM CPFB CPBUSY CPDONE CPERR CPINT CPDELAY NCP NCPW NCPERR` (`deposit` / `examine`). Differences from the RTL:
-   the model has a read pointer per FIFO (the controller has one shared pointer: the handler order of 2.2 is what makes both work), reads the FIFO word at once (no bridge arbitration),
-   and counts 0 = 256 double words from a 512-byte FIFO (the controller's FIFO is 1 KB). Not modelled: the timeout (a bus that never answers), CMD24 (read only engine).
-   Test: the tape `lib/soc/tst/sdcopy.s` (`sdcopy_nano.lda`, cases A .. F: 128 double words against the CPU read, one double word between guard words, the interrupt, GO while BUSY,
-   I/O page, RESET during a copy): `pdp11 tools/simh/bare.ini lib/soc/tst/sdcopy_nano.lda card.img` prints `A 0000 ... F 0000 PN <polls> OK`; passes at `CPDELAY` 0, 2 and 50;
-   three mutations of the model (halves swapped, GO while BUSY not an error, the event not cancelled by RESET) are caught after case F got its memory check (the first version missed the last).
-   **Board (2026-12-29, f11, `f11_psram_sd_rom_cp_22_5`, 22.5 MHz, SRAM load):** all six cases pass (`A 0000 .. F 0000`, `PN 001F`: the CPU polled 31 times while the engine copied 128 double words; the
-   data equal the CPU's own read of the sector, GO while BUSY gives ERR with the copy going on, the I/O page address gives ERR without a copy, RESET stops the engine, the end of a copy gives one interrupt
-   at vector 0200 with CPINT). The bitstream is the build of the commit with the inline arbiter (before `wb_arb` was split out; same logic). The first two runs of the tape failed in case C because of the
-   tape: the boot ROM starts the program at priority 7 (case C needs `psw0`), and cases A and B left INT set with IE = 1, a stale request that `wb_soc` latches. The other six CPUs were not tried
-   (the `cp` targets of vm1, lsi, am4 and t11 were added later; vm1 ran on the board, see below).
-   **`SD.SYS` with `SDCPY = 1` on the board (2026-12-29, f11, same bitstream):** RT-11FB boots from the card, `COPY *.* NL:` 4.1 s (twice) against 4.6 s with the CPU copy loop of the same
-   bitstream family (`BSWAP` build, divider 2) and 6.5 s with single sectors; `COPY` + `DIFFERENCES/BINARY` of `RT11FB.SYS` (93 blocks, read by streams) no differences. The gain is small (11 %): the card
-   (about 0.57 ms per sector at divider 2) is again the limit, not the copy; the point of the engine is the CPU time that the copy no longer takes, which the tape `sdcpuload` measures (4.3 item 4). `SDIO_STATS` does not print the copy counters yet.
-   **Other CPUs (2026-12-29, SRAM, the `cp` bitstreams, the same `SYS.DSK` v4):** vm1, vm2, vm3, lsi and am4 boot RT-11FB from the card, `SHOW DEVICES` lists `SD Resident 177400 200`, `COPY *.* NL:` takes 4.1 s (vm1, lsi) or 3.7 s (vm2, vm3, am4), `COPY SY:RT11FB.SYS X.TMP` + `DIFFERENCES/BINARY` find no differences, `X.TMP` is deleted again and the free blocks are 15349 on all five (as on the f11). One run per CPU; the CPU-copy time of each CPU was not measured, so the gain over the CPU loop is known for the f11 only. The t11 was not run (it does not boot RT-11).
-2. **`SD.SYS` option `SDCPY`** (**written and tested on the SIMH model, 2026-12-29**, see `rt11/README.md`; the text below is the plan it followed, the differences: the interrupt routine counts the INT and CPINT events and queues the fork block once, a copy error rolls the block back and the sectors are read singly, the last block's CMD12 goes out before the copy GO): the block event `SDMEV` issues the next block command and the copy `GO` for the arrived block; the copy-done INT replaces the CPU copy
-   loop (`SDMCP`). Partial blocks and the odd buffer addresses stay with the CPU loop (the engine needs a word-aligned memory address, count in double words).
-   The SDT cases (`PR0`, `PR300`, `PR257`), `sd_test.sh sdt|fs`, `boot_test.sh`, `scan_cases.py` and the fault injection runs of `mb_faults.sh` must give the same result as without it. **Done 2026-12-29 on the SIMH model (`SDCPY=1`):** `sd_test.sh sdt|fs` (earlier), `boot_test.sh` (`fb`, `fbnoclk`, `sj`, `fbscan` ok, the engine did 133 copies = 17024 double words, 0 ERR events) and `scan_cases.py` (18 of 18 ok); the fault-injection runs of `sd_test.sh` (`-n`, `-s`, `badcrc`, `CPFAILN`) were done earlier.
-3. **Tape `sdcopy.s`** (board, read only): the engine copies 16 and 512 sectors, a CPU read of the same sectors is the reference (`CHK 0000`), error cases of 2.2 (`GO` while `BUSY`,
-   I/O page address) print their `CPSTA`.
-4. **Tape `sdcpuload.s`** (`lib/soc/tst/sdcpuload.s`, `sdcpuload_nano.lda`; **run on the f11 board 2026-12-29**, bitstream `f11_psram_sd_rom_cp_22_5`, 22.5 MHz, SRAM; run twice, the results agree): the figure the owner asks for, **how much CPU time is left during a stream.**
-   The CPU waits for each event of the stream (INT of the controller, and CPINT with the engine) in a work loop that counts its iterations (register operations, a store and a load of the PSRAM, one poll of the
-   CSR; 202 clocks per iteration when nothing else runs, measured as the 64 CMD17 waits "IDLE" before and after). 512 sectors (256 KB) are read in streams of 16 and of 4 sectors (CMD18, polled, IE = 0, the order of
-   `SD.SYS`: next command or CMD12, then the copy GO, then wait); the CPU copy takes the blocks out of `FIFOAS` / `FIFOBS`, the engine takes them with `CPCTL`. Left = ITER / ITERidle * WAITidle / CLK:
+| Step | What | Result |
+|------|------|--------|
+| SIMH model (`pdp11_sdio.c`, branch `feat/pdp11-sdio-copy` of the fork) | registers 12 .. 14, CSR bit 4 `CPINT`, the copy as an event of a second unit (one double word per `CPDELAY` events), the ERR rules of 2.2, INIT stops it; differences from the RTL: one read pointer per FIFO, the FIFO word read at once, no timeout, no CMD24 | written 2026-12-28 |
+| tape `sdcopy.s` (`sdcopy_nano.lda`, cases A .. F: 128 double words against the CPU read, one double word between guard words, the interrupt, GO while BUSY, I/O page, RESET during a copy) | SIMH: `A 0000 ... F 0000 PN <polls> OK` at `CPDELAY` 0, 2, 50; three mutations of the model caught after case F got its memory check. **Board** (f11, `f11_psram_sd_rom_cp_22_5`, 22.5 MHz): all six cases pass, `PN 001F` (the CPU polled 31 times while the engine copied 128 double words), one interrupt at 0200 with CPINT | 2026-12-29 |
+| `SD.SYS` option `SDCPY` (`rt11/README.md`): `SDMEV` issues the next block command and the copy `GO` for the arrived block, the copy-done INT replaces the CPU loop `SDMCP`; the interrupt routine counts INT and CPINT and queues the fork block once; a copy error rolls the block back and reads the sectors singly; the last block's CMD12 goes out before the copy GO; partial blocks and odd buffer addresses stay with the CPU loop | SIMH: `sd_test.sh sdt|fs`, `boot_test.sh` (`fb`, `fbnoclk`, `sj`, `fbscan`; 133 copies = 17024 double words, 0 ERR), `scan_cases.py` 18 of 18, fault injection (`-n`, `-s`, `badcrc`, `CPFAILN`) | 2026-12-29 |
+| RT-11 on the boards | f11: `COPY *.* NL:` 4.1 s against 4.6 s with the CPU loop and 6.5 s with single sectors (an 11 % gain: the card, about 0.57 ms per sector, is the limit, not the copy); vm1, vm2, vm3, lsi, am4 boot and copy clean (`COPY *.* NL:` 3.7 to 4.1 s, 15349 free blocks); the t11 does not boot RT-11 | 2026-12-29 |
+| QA7, DE0 | the same engine, `<cpu>_ddr3_sd_rom_cp` and `<cpu>_sdram_sd_rom_cp` | [board-qa7.md](board-qa7.md), [board-de0.md](board-de0.md) |
 
-   | stream | mode | time for 256 KB | rate | CPU time left |
-   |---|---|---|---|---|
-   | 16 sectors | CPU copy | 289.7 ms | 0.90 MB/s | 7.6 % |
-   | 16 sectors | engine | 228.6 ms | 1.15 MB/s | 69.9 % |
-   | 4 sectors | CPU copy | 331.1 ms | 0.79 MB/s | 22.5 % |
-   | 4 sectors | engine | 262 ms | 1.00 MB/s | 79.0 % |
+**CPU time left during a stream** (tape `sdcpuload.s`, `sdcpuload_nano.lda`, f11 board, `f11_psram_sd_rom_cp_22_5`, 22.5 MHz, run twice, the results agree). The CPU waits for each event of the stream in a work loop that counts its iterations (202 clocks per iteration when nothing else runs, measured as the 64 CMD17 waits before and after; the loop also polls the CSR and writes to the PSRAM, so a program that only computes from the cache would have more time left in both modes). 512 sectors (256 KB) in streams of 16 and 4 sectors (CMD18, polled, the order of `SD.SYS`):
 
-   The engine takes the copy off the CPU: with 16-sector streams the CPU has 9 times the time left (7.6 % to 69.9 %) and the stream takes 21 % less time. The prediction above (CPU copy 20 %, engine 75 to 80 %) was
-   too optimistic for the CPU copy of long streams (the copy plus the command traffic need 92 % of the CPU at this clock) and about right for the engine; what the engine does not give back (30 % at 16
-   sectors) is the command traffic, the polls, and the cache misses of the PSRAM that the engine's writes cause. `CHK 0000`: the 16 sectors of both modes are identical. The SIMH model passes the same tape
-   (`CHK 0000`; its timer is not modelled, the counters mean nothing there). One caveat: the work loop polls the CSR and writes to the PSRAM like a program; a program that only computes from the cache
-   would have more time left in both modes.
-5. **Board regression** as for the CMD18 run (`cpu_session.sh`): boot, `SDSCAN`, `COPY` + `DIFFERENCES`, `COPY *.* NL:` time on f11, vm2 and vm3 (the largest cores first).
+| Stream | Mode | Time for 256 KB | Rate | CPU time left |
+|--------|------|-----------------|------|---------------|
+| 16 sectors | CPU copy | 289.7 ms | 0.90 MB/s | 7.6 % |
+| 16 sectors | engine | 228.6 ms | 1.15 MB/s | **69.9 %** |
+| 4 sectors | CPU copy | 331.1 ms | 0.79 MB/s | 22.5 % |
+| 4 sectors | engine | 262 ms | 1.00 MB/s | 79.0 % |
+
+The engine takes the copy off the CPU: the CPU has 9 times the time left with 16-sector streams and the stream takes 21 % less time; what it does not give back is the command traffic, the polls and the PSRAM cache misses of the engine's writes. `CHK 0000`: both modes give identical data.
 
 ### 4.4 Build checks
 
 `fusesoc --target=lint`, the existing `gw_batch.sh` builds of `<cpu>_psram_sd_rom_cp_22_5` for f11, vm3, vm2: LUT / CLS / Fmax (acceptance: **f11 and vm3 at or below the probe, Fmax at
 least 22.5 MHz with the margin of the probe**), and the old targets unchanged byte for byte in LUT count (default off).
 
-## 5. Order of work and effort (estimate)
+## 5. Order of work and effort
 
-1. Owner decisions (section 6) and this draft reviewed.
-2. `wb_sdcopy` inside `wb_sdio` + `wb_sdcopy_tb` (cases 1 .. 10 and the mutations): 2 to 3 days.
-3. Arbiter test (4.2): 1 day.
-4. Builds for f11, vm3, vm2 (4.4): half a day of machine time.
-5. SIMH model and `SDCPY` handler (4.3 items 1, 2): 2 days.
-6. Board tapes and regression (4.3 items 3 .. 5): 1 day.
+Done, in this order (2026-12-28 to 12-29): the owner's decisions (section 6), the engine inside `wb_sdio` with `wb_sdcopy_tb` and its mutations (4.1), the arbiter and its test (4.2), the builds for the f11, vm3 and vm2 (4.4, section 3),
+the SIMH model and the `SDCPY` handler (4.3), the board tapes and the regression on the boards (4.3); later the QA7 and DE0 builds. The effort estimates of the draft (a few days) are not kept.
 
 ## 6. Decisions
 
 Decided by the owner (2026-12-28):
 1. The register map of section 2 is accepted (addresses 17777460 .. 17777472, bit positions, 0 = 256).
 2. **A dedicated `CPINT` bit in the CSR** (bit 4: read = the copy ended, write 1 clears; sets with `DONE` or `ERR`; IE of bit 6 enables it; the INT of bit 7 stays the controller's).
-3. *(open: the optional items, section 6.1)*
+3. The optional items of section 6.1: decided and built as listed there.
 4. Memory to FIFO (CMD24 writes): **nice to have, omitted if it does not fit the FPGA.** The first version is read only (FIFO to memory); bit 3 of `CPCTL` is reserved for a direction bit later.
 5. **Build for the vm3** (the probe already fits there with 57 CLS left; the real engine is measured, section 4.4).
 6. `CPINT` shares the controller's vector (0200, BR5).
 7. The count is **256 double words at most** (8 bits, 0 = 256), as drafted.
 
-### 6.1 The optional items (open; recommendation of the draft)
+### 6.1 The optional items (decided; built: the timeout, the I/O-page check, the CMD / FIFO-access check and the check of a write while BUSY; not built: `ABORT`, the `CPCNT` readback, the starvation counter)
 
 Each item protects against a failure that the rest of the design does not catch. Costs are guesses to be replaced by builds.
 
@@ -258,7 +231,7 @@ Each item protects against a failure that the rest of the design does not catch.
 | **`CPCNT` readback** (remaining count while `BUSY`) | the CPU can see how far the copy is | `CPCNT` reads 0; the handler does not need the progress (on `ERR` it repeats the block with the CPU loop). `CPADR` still reads back (needed by the tests) | about 8 LUT (read mux) | **drop** |
 | **Starvation counter** (a DMA that waited N clocks gets one cycle) | guarantees progress when the CPU issues bus cycles back to back | the copy takes longer; no data is lost (the next block waits in the other FIFO, the card clock is stopped by `SHDN`). The arbiter test of 4.2 *measures* whether it is a real problem, with CPU gaps of 0 .. 20 clocks | 6 .. 10 LUT | **decide after the arbiter test**; not built in the first version |
 
-Facts still **unverified** (to settle before the RTL): whether the read pointer reset by a command that does not ask for data (e.g. CMD12, a status read) can fall inside a copy
+Facts that were **unverified** when the engine was designed (no failure was seen in the simulation or on the boards, where every RT-11 suite with `SDCPY` passes): whether the read pointer reset by a command that does not ask for data (e.g. CMD12, a status read) can fall inside a copy
 (rule 1 forbids CMD writes during `BUSY`, but the controller's own *internal* resets, e.g. `dma_busy`-related, were not traced); whether every `cpu11` adapter keeps `cyc` low between
 bus cycles, except for the read-modify-write case (adapter headers not yet read for this); the Fmax effect on the vm3 of a real engine (the probe gave 24.1 against 25.9 MHz before).
 
@@ -266,4 +239,14 @@ bus cycles, except for the read-modify-write case (adapter headers not yet read 
 ## The QA7 (DDR3) with the copy engine (2026-12-29)
 
 The targets `<cpu>_ddr3_sd_rom_cp` of the QA7 ([board-qa7.md](board-qa7.md), "RT-11 from the microSD card on the DDR3 targets") use the same `wb_sdio` and `SD.SYS` `SDCPY`. vm1, vm2, vm3, lsi and am4 boot RT-11FB from the card and pass `COPY` + `DIFFERENCES/BINARY`;
-the **f11 stops or crashes in `COPY *.* NL:` when the card runs at 25 MHz** (not isolated: the engine, the DDR3 with the f11, or the interrupt path; the Nano 9K f11 with the same handler passes, so it is not the handler alone; open). The copy times are 0.6 .. 1.3 s for about 4500 blocks, the same order as the Nano 9K.
+the **f11 stopped or crashed in `COPY *.* NL:` when the card ran at 25 MHz** (2026-12-29): the cause was a CSR event of `wb_sdio` that arrived between the read of the CSR by the interrupt routine and its clearing write and was stranded (the interrupt was only the rising edge of the level); fixed on 2026-12-30 (`csr_wq`, test `strand`), the f11 passes 6 of 6 resets with the 25 MHz card, see [board-qa7.md](board-qa7.md) and [sdcard.md](sdcard.md). The copy times are 0.6 .. 1.3 s for about 4500 blocks, the same order as the Nano 9K.
+
+## 7. Summary
+
+| Question | Answer |
+|----------|--------|
+| What it is | one transfer of up to 256 double words (0 = 256) from FIFOA / FIFOB to memory, in the byte order of `FIFOAS` (`BSWAP = 1` needed), registers 17777460 .. 17777472, `CPINT` = CSR bit 4, vector 0200, BR5 |
+| What it costs | +378 LUT on the f11 for the real engine with `wb_arb` (the probe stub: +164 .. +209), the f11 and vm3 at 98 % of the CLS of the Nano 9K, the vm2 lost 7.6 MHz of Fmax in the first build (section 3) |
+| What protects the bus | the timeout (255 clocks while granted), the I/O-page check, the CMD / FIFO-access check and the write-while-BUSY check; the arbiter gives the CPU priority and never splits a read-modify-write |
+| What it gives | the CPU has 69.9 % of its time left in a 16-sector stream instead of 7.6 %, the stream takes 21 % less time; RT-11 `COPY *.* NL:` 11 % faster on the f11 |
+| Not built | `ABORT`, the `CPCNT` readback, a starvation counter (not needed: the arbiter test shows both masters progress), memory to FIFO (CMD24 writes) |

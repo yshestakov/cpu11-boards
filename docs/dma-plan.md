@@ -1,7 +1,7 @@
 # DMA for the SD card: plan and options
 
-Status: **plan only, nothing of the DMA is written.** Written 2026-12-28 after the timing of the SD read path on the Tang Nano 9K (f11, 22.5 MHz). Numbers marked *measured* come from the
-tapes in `lib/soc/tst/` (`sdtiming.s`, `sdrawspeed.s`) on the board; numbers marked *estimate* are derived from them and must be checked.
+The plan of 2026-12-28 for taking the SD data off the CPU: where the time of a sector goes, four options (A the controller's own DMA, B a small copy engine, C a buffer window in block RAM, D no hardware) and a recommendation. It was carried out as D (multi-block CMD18 and `FIFOAS` in `SD.SYS`) and B ([wb-sdcopy.md](wb-sdcopy.md)); A and C were not built.
+Numbers marked *measured* come from the tapes `sdtiming.s` and `sdrawspeed.s` on the Tang Nano 9K (f11, 22.5 MHz), those marked *estimate* are derived from them.
 
 ## 1. Why: where the time of a sector goes
 
@@ -43,7 +43,7 @@ So **DMA does not raise the speed much beyond step 1; it frees the CPU** (about 
 (the foreground job of RT-11 FB, the console). If the goal is only speed, steps 1 and the unrolled loops are enough. If the goal is the CPU time, or the transfer of a long file
 without any interrupt per sector, DMA is the answer.
 
-## 2. What exists today
+## 2. What existed on 2026-12-28 (before the engine)
 
 ```mermaid
 flowchart LR
@@ -58,7 +58,7 @@ flowchart LR
 
 - **One bus master.** `wb_intercon` has one master port and N slaves (address decoder, data OR); the address and data are shared. The adapters have a grant input `wbm_gnt_i` (the
   CPU cores of cpu11 take a cycle only when it is high); `wb_soc` uses it to hold the CPU while the PSRAM misses (`MEM_GNT`). So **the hook for a second master exists on the CPU
-  side**: withdraw the grant, run the DMA cycles, give it back. Nothing of that is built (`wb_arb` does not exist).
+  side**: withdraw the grant, run the DMA cycles, give it back. Nothing of that was built then (`wb_arb` was written two days later for option B, [wb-sdcopy.md](wb-sdcopy.md)).
 - **The PSRAM** behind `wb_psram`: 16-byte lines, direct mapped, write-back, write-allocate, 128 lines (2 KB, BSRAM). A 16-bit access that hits is a few clocks; a miss behind a dirty
   line takes up to 65 clocks (`docs/psram.md`). A write of 512 bytes by a master is 32 lines; *estimate*: 32 x 65 clocks = 2100 clocks = 93 us per sector at 22.5 MHz, a quarter of the
   card time.
@@ -150,6 +150,8 @@ nothing `FIFOAS` did not.
 
 ## 6. Recommendation
 
+(Followed: D first, then B; A was not needed. The measured gain of D and B is in [sdcard.md](sdcard.md) and [wb-sdcopy.md](wb-sdcopy.md): the CPU time left during a stream, 7.6 % with the CPU copy and 69.9 % with the engine, on the f11 board.)
+
 1. Do **D** first (multi-block in the handler). It is the largest gain per effort and needs no logic. Measure.
 2. If the CPU time during a transfer matters, build **B** (small engine). Decide the register map with the owner first (`AGENTS.md`: no invented register maps), and check the LUT
    budget with a build of `vm2` and `f11` (the f11 is at 95 % CLS now).
@@ -157,9 +159,20 @@ nothing `FIFOAS` did not.
    first and read the report; it can be done in an afternoon without any other change.
 4. The cpu11 models need no change for any of these; a hardware DMA request as in the original bus (`DMR` / `DMG`) would be a separate change in the cpu11 repo and is not needed here.
 
-## 7. Open questions (for the owner)
+## 7. Open questions (for the owner), with the answers
+
+Answered 2026-12-28: both the speed and the CPU time matter; the engine is built for all the CPUs (the f11 and vm3 fit, at 98 % of the CLS on the Nano 9K); the register map is the engine's own (section 3B, accepted, [wb-sdcopy.md](wb-sdcopy.md) section 2); `SD.SYS` stays FB / SJ only (no XM). The questions as they were asked:
 
 - Is the goal speed, or the CPU time during a transfer? (Section 1 says: speed is mostly won without DMA.)
 - Which CPUs must get the DMA? (If the f11 and vm3 are required, the LUT budget decides.)
 - A register map for the engine (section 3B) or the controller's own registers (3A)?
 - RT-11 XM: should `SD.SYS` support it (physical buffer addresses)? Today `SD.SYS` is FB / SJ only, XM is not supported.
+
+## 8. Summary
+
+| Option | What | State |
+|--------|------|-------|
+| D | multi-block reads as one CMD18, `FIFOAS` drain | built in `SD.SYS`: 373 to 519 KB/s raw, 966 KB/s with 16-sector streams |
+| B | the copy engine of `wb_sdio` + `wb_arb` | built ([wb-sdcopy.md](wb-sdcopy.md)): the CPU has 69.9 % of its time left in a stream instead of 7.6 % |
+| A | the controller's own DMA (`OPT_DMA = 1`) | not built (width converter, 64-bit port, LUT budget) |
+| C | a buffer window in block RAM | not built |

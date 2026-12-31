@@ -1,5 +1,8 @@
 # Architecture
 
+The repository is layered: the CPU library `cpu11` (read only), a vendor independent Wishbone peripheral library, one adapter per CPU, the generic SoC `wb_soc` and, on top, one board layer each for the QA7, the DE0, the Tang Nano 20K and 9K.
+This page is the layers, the SoC with its address map, interrupts, clocks and resets, and the CPU adapters.
+
 ## Layers
 
 `cpu11` stays a pure CPU library. This repository adds a vendor-independent Wishbone peripheral
@@ -17,7 +20,7 @@ flowchart TB
         MUXC["wb_uart_mux<br/>link multiplexer"]
         SOC["wb_soc<br/>generic SoC"]
     end
-    BOARDS["boards/ (planned)<br/>pins, PLL, clocks, vendor RAM"]
+    BOARDS["boards/<br/>pins, PLL, clocks, vendor RAM"]
     TOOLS["tools/cpu11_mux.py<br/>host side of the link"]
 
     CPUS --> ADAPT
@@ -77,7 +80,7 @@ Parameter `MUX` selects the console:
 With `MUX = 1` the byte streams of channel 1 (reader) and channel 2 (supervisor console) appear as the
 ports `ch1_*` and `ch2_*`, and the drop counters of the multiplexer as `mux_rx_drops_o` / `mux_tx_drops_o`.
 With `READER = 1` channel 1 is not a port but the paper tape reader `wb_pc11r` inside the SoC ([bootloader.md](bootloader.md)).
-Nothing is attached to channel 2 inside the SoC yet.
+Channel 2 is an echo on most boards and the host SD server `wb_sdsrv` on the QA7 target `vm2_ddr3_sd4_srv` ([sdsrv.md](sdsrv.md)); channel 3 is the panel (`PANEL = 1`, [panel.md](panel.md)) and channel 4 the debug module (`DEBUG = 1`, [wb-dbg.md](wb-dbg.md)).
 
 ### Address map
 
@@ -92,9 +95,12 @@ bits, i.e. 17760000..17777777 (octal), everything else is `0` + the 16-bit addre
 | `wb_gpio` | 17777700 .. 17777717 | two 16-bit output registers (see below); with `CPU_REGS = 1` (vm1) only 17777714..17777715, snooping the writes |
 | CPU register block | 17777700 .. 17777717 | `CPU_REGS = 1` (vm1): the CPU's own registers (CSR, error, VE timer, 177714, 177716) through the slave port `wbs_*` of the adapter |
 | `wb_pc11r` | 17777550 .. 17777553 | `READER = 1` with `MUX = 1`: PC11 paper tape reader on channel 1, see [bootloader.md](bootloader.md) |
+| `wb_bootrom` | 17773000 .. | `BOOT_ROM = 1` (needs `READER = 1`): the absolute loader, the CPU starts from it, [bootrom.md](bootrom.md) |
+| `wb_sdio` and the board's `x_*` slave | 17777400 .. 17777477 (`XSLV`, `XSLV_BASE`) | the SD card controller: registers, the copy engine at 17777460 .. 472, the CSR at 17777474; the interrupt `XIRQ` at vector 0200 BR5, [sdcard.md](sdcard.md) |
+| `wb_timer` | 17777500 .. 17777517 (`TIMER = 1`) | counters of clocks and bus cycles for the measurements |
 | debug | 000172 (any access) | `tty_end`, stops the simulation test; write to 17777566 gives `tty_stb`/`tty_dat` |
 
-Unmapped addresses are not acknowledged, the CPU takes its own bus timeout (vm2: trap to 4).
+Unmapped addresses are not acknowledged, the CPU takes its own bus timeout (vm2: trap to 4); `ACK_UNMAPPED = 1` (t11, which has no bus timeout) acknowledges them. The RAM can be outside (`MEM_EXT = 1`: the DDR3, the SDRAM, the PSRAM behind a bridge with its own cache, with `MEM_GNT` stopping the bus timer while it answers); `DMA = 1` adds a second bus master behind the arbiter `wb_arb` (the copy engine of `wb_sdio`).
 `wb_gpio` keeps the behaviour of the old SoC: a write with address bit 0 = 0 loads register 0 (`seg_hex0/1`),
 with bit 0 = 1 register 1 (`seg_hex2/3`), both take the whole data bus, reads return 0.
 
@@ -161,3 +167,13 @@ The T-11 is a standalone chip, so its adapter does more: it turns the vector lev
 `wb_soc` parameters that depend on the CPU: `MEM_AW` (14 for the 32 KB of vm3 and f11), `GPIO_ADDR` / `GPIO_AMASK` / `GPIO_SEL` (the display registers: 17777700 by default, 177714 for vm3 with select bit 1 and for f11 with select bit 0), `CPU_REGS` (1 for vm1: the CPU answers at 17777700, the display
 registers snoop 177714; 2 for t11: IREQ/IVEC at 17777700..707, display registers at 17777710..717), `ACK_UNMAPPED` (1 for t11), `END_ADDR0/1` (the addresses of the stop flag `tty_end`: 000172 for vm2, 17777674 and
 17777676 for vm1). The macro `WB_SOC_CPU` selects the adapter.
+
+## Summary
+
+| Layer | What | Where |
+|-------|------|-------|
+| CPUs | the seven cpu11 cores with a Wishbone master (`vm1`, `vm2`, `vm3`, `lsi`, `f11`, `am4`, `t11`), read only | `deps/cpu11` |
+| Adapters | one `cpu_adapt_<cpu>` per CPU with a common port list (start options, vector interface, the t11's extra work) | `lib/cpu_adapt` |
+| Peripherals | `wb_rst`, `wb_uart`, `wb_uart_vc`, `wb_uart_mux`, `wb_vic`, `wb_mem`, `wb_gpio`, `wb_pc11r`, `wb_bootrom`, `wb_timer`, `wb_panel`, `wb_dbg`, `wb_sdio`, `wb_sdsrv`, the RAM bridges | `lib/` |
+| SoC | `wb_soc`: a 22-bit byte address, 16-bit data, the address map and interrupts above, selected by parameters | `lib/soc` |
+| Boards | pins, PLLs, clocks, vendor RAM; the QA7, the DE0, the Tang Nano 20K and 9K | `boards/` |

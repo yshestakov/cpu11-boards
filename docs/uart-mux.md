@@ -8,8 +8,9 @@ carries several **byte-stream channels** over one serial link; the PC side is
 |---------|-----|-------------|
 | 0 | console of the emulated PDP-11 | `wb_uart_vc` (DL11-compatible registers) |
 | 1 | paper tape reader (PC11 at 177550) | `wb_pc11r` with `READER = 1`, otherwise the stream ports `ch1_*` of `wb_soc`; protocol: [bootloader.md](bootloader.md) |
-| 2 | supervisor console | stream ports `ch2_*` of `wb_soc`, no device yet (the QA7 top uses it as an echo for the link test) |
+| 2 | supervisor console | stream ports `ch2_*` of `wb_soc`: an echo for the link test on most boards, the host SD server `wb_sdsrv` on the QA7 target `vm2_ddr3_sd4_srv` ([sdsrv.md](sdsrv.md)) |
 | 3 | virtual GPIO panel (LEDs and keys) | `wb_panel`, only with `PANEL = 1` in `wb_soc` (`N_CH` is then 4); protocol: [panel.md](panel.md) |
+| 4 | debug module | `wb_dbg`, only with `DEBUG = 1` (`N_CH` is then 5); transport: [wb-dbg.md](wb-dbg.md) |
 
 ```mermaid
 flowchart LR
@@ -171,3 +172,12 @@ At 921600 baud a byte takes 10.85 µs on the wire, about 92 KB/s per direction. 
 115200 baud needs 11.5 KB/s, so there is room for the other channels. With heavy traffic on several
 channels the switching overhead can double the byte count; the FIFOs absorb bursts, and bytes that do not
 fit are dropped and counted instead of blocking.
+
+## Summary
+
+| Question | Answer |
+|----------|--------|
+| What | `wb_uart_mux`: up to five byte-stream channels over one serial link, an escape byte (`DLE` 0x10) framing, per-channel FIFOs that drop and count on overflow, the commands `ESC 0xFE` / `0xFD` (warm / power reset request), `0xFF` (resync), `0xFC` (resync the direction) |
+| Channels | 0 console (`wb_uart_vc`), 1 reader (`wb_pc11r`), 2 supervisor (echo or `wb_sdsrv`), 3 panel, 4 debug |
+| Limits | the module does not pace a channel (a FIFO of 64 bytes, the rest is dropped and counted): devices that receive data must ask for each byte; the DE0 link runs at 460800 baud, the QA7 at 921600 |
+| Tests | `--target=sim`: 51 checks, 420 random bytes both ways without a drop; the Python decoder recovers the Verilog wire dumps |

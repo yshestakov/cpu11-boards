@@ -172,3 +172,11 @@ start of the HALT test); everything else of the program, including all the inter
 - The other QA7 CPUs as `*_rom` targets (only the f11 was run on the board), and a DDR3 target with a 2 KB cache and the loader for the 16-bit CPUs (see [ddr3.md](ddr3.md)).
 - Other tape sources behind the reader: a tape ROM in the bitstream (no host at all), the SPI flash; a strap or key to select the source. A key to select "run the ROM" or "start at 0 and keep the memory" for warm resets.
 - The disk emulation co-processor behind `wb_bootrom`.
+
+## Summary
+
+| Question | Answer |
+|----------|--------|
+| What | `wb_bootrom` at 0173000: a read-only slave with `absldr.s`, an absolute loader for `.lda` tapes that does not modify itself; the CPU starts from it after a reset (`rom_start_o`, `rom_boot_o` of the adapters) |
+| Result | the QA7 (all seven CPUs, four loads in a row each), the DE0 and the Tang Nano 9K start from it; a tape of 10 KB loads in 0.65 s with the read-ahead FIFO of the reader instead of 9.4 s |
+| Not done | a ROM image in the SPI flash ([spiflash.md](spiflash.md)); a boot ROM that also boots RT-11 from the card (the tape `sdboot` does it) |

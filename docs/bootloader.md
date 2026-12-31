@@ -173,3 +173,11 @@ reset. A fix would apply DCLO only while the CPU's bus is idle (the wrapper `t11
 On the board: the target `vm2_boot` of [board-qa7.md](board-qa7.md) was loaded and `tools/board_boot_test.py` passes (see the table above).
 
 Not tested: the f11 and t11 on hardware, programs near the 214 byte limit on hardware or in simulation, a DEC absolute loader, `.lda` files.
+
+## Summary
+
+| Question | Answer |
+|----------|--------|
+| What | the classic PDP-11 bootstrap loader at the top of the RAM reads a tape from the PC11 reader at 177550 (`wb_pc11r`, channel 1 of the link; the host script serves the tape) and starts the program on it; start conventions and the tape format are above |
+| Superseded for new targets | by the boot ROM [bootrom.md](bootrom.md): an absolute (`.lda`) loader that does not modify itself, so it also loads a RAM that is empty at the start (DDR3, SDRAM, PSRAM) |
+| Known problem | the T-11 can deadlock after a reset that catches it in a bus cycle: fixed by a supervised cold restart in `t11_wb` (52 of 52 resets of `t11_boot`) |

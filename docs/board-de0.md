@@ -20,7 +20,7 @@ This page is the board layer, the clocks found for each CPU, the SD card, the fa
 | `boards/de0/rtl/de0_vm1_vcram.v` | the register file RAM of the vm1 (module `vm1_vcram`) for Quartus, with the initial content of the generic one; used with the flag `ram_vendor` of the vm1 core (see below) |
 | `boards/de0/syn/de0_pins.tcl` | pin locations, I/O standards and fitter options: the lines of `xen/de0/syn/de0.qsf` for these ports (60 pins), plus `RESERVE_ALL_UNUSED_PINS "AS INPUT TRI-STATED"` so the unused SDRAM, flash, VGA, SD and GPIO pins are not driven |
 | `boards/de0/syn/de0_quartus.tcl` | Quartus settings that are not pins: `VERILOG_CONSTANT_LOOP_LIMIT 65536` |
-| `boards/de0/syn/de0_speed.tcl` | the speed options of the Quartus compile (fileset `speed`, used by `vm2_mux_120` and `vm2_mux_dbg_110`). **The file is missing from `main`** (it was added by commit `ba36a2e` of the branch `feat/improve-de0-board` and did not reach `main`, while `de0.core` still lists it): those two targets cannot be set up until it is restored |
+| `boards/de0/syn/de0_speed.tcl` | the speed options of the Quartus compile (fileset `speed`, used by `vm2_mux_120` and `vm2_mux_dbg_110`). It was missing from `main` for a while (added by `ba36a2e` of the branch `feat/improve-de0-board`, which did not reach `main`, while `de0.core` listed it) and was restored byte for byte on 2026-12-31 (#86); the setup of both targets works, the Quartus builds of `vm2_mux_120` and `vm2_mux_dbg_110` were not repeated since |
 | `boards/de0/syn/de0_macros_<cpu>.tcl` | the string macros with the ROM file names of the lsi, f11 and am4 (FuseSoC cannot pass a value with quotes to Quartus, so they are set here) |
 | `boards/de0/syn/de0.sdc` | clocks (`derive_pll_clocks`, `derive_clock_uncertainty`), false paths for the switches, buttons and the UART |
 | `boards/de0/syn/de0_sdram_pins.tcl`, `de0_sd_pins.tcl`, `de0_sdram.sdc`, `de0_sdram_phase.v` | the pins of the SDRAM chip and of the SD socket; the SDRAM pins are not timed and the multicycle paths of the address registers of the controller; the phase of the chip clock (0 ps) |
@@ -348,7 +348,7 @@ Not checked: the physical switches and buttons and the 7-segment digits (only wh
 - **Quartus version.** Only 13.0sp1 was used (the original project was a 12.1 one). `$readmemh` initialises the inferred RAM through generated `.mif` files, checked against `test.mem`; a newer Quartus Prime Lite was not tried.
 - **The SD card at 25 MHz.** Writes fail at the divider 2 of the controller (cause unknown, see "The SD card socket"); the card runs at 12.5 MHz, and the speed of the faster CPUs is not limited by it (`COPY` is I/O bound).
 - **The t11** runs on the SDRAM from a tape, but has no RT-11 target (see [rt11_sd.md](rt11_sd.md)); a finer clock ladder for the other CPUs was not done (the am4 gained 2.9 MHz over the 5 MHz step).
-- **`syn/de0_speed.tcl`** is missing from `main` (see the file table).
+- **The Quartus builds of `vm2_mux_120` and `vm2_mux_dbg_110`** were not repeated after `syn/de0_speed.tcl` was restored (the results above are of 2026-12-18).
 - **The 7-segment display on the panel** (see [panel.md](panel.md)).
 
 ## Summary
@@ -359,4 +359,4 @@ Not checked: the physical switches and buttons and the 7-segment digits (only wh
 | Block RAM targets | all seven CPUs without and with `wb_dbg`, 65 to 120 MHz (vm1 95, vm2 120, vm3 95, lsi 85, t11 95, f11 115, am4 65), link test and debug soak on the board |
 | SDRAM | `<cpu>_sdram_rom` at 50 MHz; with one clock for the SoC and the cache (`_f80_as`) up to 80 MHz; with the cache in the SoC clock against the 100 MHz controller (`_cc<MHz>_as`) vm1 110, vm2 100, vm3 85, lsi 85, f11 105, am4 65 (67.86 with a finer ladder) MHz |
 | SD card | 1-bit socket, 64 GB SDXC, RT-11 from the card on vm1, vm2, vm3, lsi, f11, am4, 6 of 6 resets at every clock; the card runs at 12.5 MHz (writes fail at 25 MHz, cause unknown) |
-| Open | `de0_speed.tcl` missing from `main`, the 25 MHz card clock, a seed or exploration sweep of the Quartus builds, the t11 under RT-11 |
+| Open | the 25 MHz card clock, a seed or exploration sweep of the Quartus builds, the t11 under RT-11 |

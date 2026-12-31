@@ -372,6 +372,9 @@ wire [21:0] x_adr;
 wire [15:0] x_dat_w, x_dat_r;
 wire        x_cyc, x_stb, x_we, x_ack;
 wire  [1:0] x_sel;
+`ifndef DE0_SD_MAX_HZ
+`define DE0_SD_MAX_HZ 12500000   // the highest SD clock of wb_sdio (SD_MAX_HZ): 25 MHz reads but every write fails on the DE0 (64 GB SDXC, checked 2026-12-31)
+`endif
 `ifdef DE0_SDCOPY
 wire        x_irq;                // the interrupt of wb_sdio (vector 0200, BR5), latched by wb_soc (XIRQ)
 wire        x_lvl;                // the level of the request (debug output of wb_sdio, not used here)
@@ -382,8 +385,8 @@ wire        cp_cyc, cp_stb, cp_we, cp_ack, cp_gnt;
 wire  [1:0] cp_sel;
 
 // The SD.SYS configuration (as qa7_top.v and nano9k_top.v): 1-bit SD mode, BSWAP (FIFOAS / FIFOBS with the byte order of the PDP-11), the CSR with IE / INT / ERR at 17777474,
-// the interrupt and the copy engine (COPY = 1, docs/wb-sdcopy.md). The controller runs in the clock of the SoC (50 MHz): the SD clock is 25 MHz at most (SD_MAX_HZ).
-wb_sdio #(.ADDR_W(22), .LGFIFO(10), .BSWAP(1), .CSR(1), .COPY(1), .CLK_HZ(SYSCLK), .SD_MAX_HZ(25000000)) sdcard
+// the interrupt and the copy engine (COPY = 1, docs/wb-sdcopy.md). The controller runs in the clock of the SoC (50 MHz): the SD clock is DE0_SD_MAX_HZ at most, 12.5 MHz.
+wb_sdio #(.ADDR_W(22), .LGFIFO(10), .BSWAP(1), .CSR(1), .COPY(1), .CLK_HZ(SYSCLK), .SD_MAX_HZ(`DE0_SD_MAX_HZ)) sdcard
 (
    .wb_clk_i(sys_clk_p), .wb_rst_i(sys_rst), .sdclk_i(sys_clk_p),
    .wb_adr_i(x_adr), .wb_dat_i(x_dat_w), .wb_dat_o(x_dat_r),

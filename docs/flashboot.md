@@ -28,6 +28,27 @@ So the flash holds a `.lda` image, and the loader reads it like a paper tape.
   (the next free space has to be checked: the entry words at 0173400 are the PC/PSW pair of the vm2).
 - **No new format**, no BRAM rewrite, no checksum scheme of our own.
 
+## Step 2 done: the loader `absldr_sf` (simulated, not on a board)
+
+`lib/wb_bootrom/sw/absldr_sf.s` (`build_sf.sh` makes `absldr_sf.mem`, 310 of the 512 bytes; `absldr.s` is untouched, the other targets keep it byte for byte).
+- **One loop for both readers.** The flash reader's sequential registers SQCTL (012) and SQD (014) are the register pair of the PC11 (PRS, PRB), and an `INC` of the status is
+  harmless (SQCTL: bit 0 starts, bit 6 stops, anything else does nothing), so the byte loop of the tape (`INC (R5)`, `TSTB (R5)`, `MOVB 2(R5)`) runs on the flash with only R5 different.
+- **Flow.** ADRL = ADRH = 0, the first `INC` starts the stream; the first two bytes must be `S` `F`; then the `.lda` tape follows. Blank chip (FF), another magic or a bad block
+  checksum: the stream is stopped (write 0100 to SQCTL) and the loader restarts from the paper tape reader (PRS 177550). A bad checksum on the tape halts, as before. The
+  stream is stopped before the program starts. Flash image = `"SF"` + `.lda` (`mksf.py`).
+- **Address.** The reader is assumed at 17777300 (SQCTL 17777312, constant `SFR`, `build_sf.sh` takes `SFR=` to change it): a 64 byte window on the `x_*` port in the simulation; the final
+  place (`y_*` slot) is still to be fixed.
+- **The address is provisional.** `SFR = 0177312` is baked into `absldr_sf.mem`; when the slot (`y_*`) gets its final address from the decode table of `wb_soc`, rebuild with `SFR=<octal> build_sf.sh`, the same value in the target, and rerun the five simulations.
+- **Only the vm2 was simulated.** The vm2 starts through the PC/PSW pair, the other CPUs execute at 0173000: run `ok` and `blank` on the CPU of the first board target (vm1 and am4 have `sim_bootrom_*` to copy) before building it.
+- **No timeout and no skip yet:** a valid magic with a tape that never ends (no `001 000` block) keeps the loader reading the flash for ever (the stream wraps). The skip button (S2) is the recovery planned and not built.
+- **The vm2 start pair** (0173400: PC 0173000, PSW 0340) is unchanged; the code that did not fit before 0400 (the error exit and the end block) is after the pair.
+- **Simulation** (`sim_sfboot_vm2_<case>` of `wb_soc`, the boot testbench with a flash model that fails on any opcode but 9F, 05, 03; every case runs two passes, the second after a warm reset over the link):
+  `ok` (the program comes from the flash, the tape reader gets no request), `blank`, `badmagic`, `badsum` (first block) and `badsumlate` (end block, after the program was loaded) (all four go to the
+  tape and the tape reader delivers the whole tape). All five pass. In every case the stream is closed when the program runs.
+- **Mutations of the loader** (three tried): without the stream stop before the program starts, `ok` fails (the stream stays open); with the fall-back on a bad checksum replaced by a halt,
+  `badsum` fails (the watchdog: the program never runs); with the magic check removed, `blank` is expected to fail (the loader reads the blank chip for ever): that run did not finish
+  in 30 minutes of wall time and was stopped, so this mutation is **not confirmed by a result**, only by the loader reading FF for ever. Each scenario takes 5 to 10 minutes.
+
 ## The window at 0170000 (owner's suggestion 2)
 
 A larger ROM at 0170000 that is switched out of the address space before RT-11 starts. With B the boot code is transient and lives in RAM anyway, so ask what the window gives that the

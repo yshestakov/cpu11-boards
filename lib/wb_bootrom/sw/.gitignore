@@ -1,2 +1,4 @@
 absldr.bin
 __pycache__/
+absldr_sf.bin
+*.mem

@@ -11,7 +11,8 @@
 //   04 CTL   w    bits 1:0 = operation: 1 = JEDEC ID (opcode 9F), 2 = status (05), 3 = READ (03 + ADR); 0 = nothing. A write while BUSY is ignored.   r: the last operation
 //   06 CNT   r/w  bits 3:0 = number of data bytes minus one (0 .. 15: 1 .. 16 bytes); ignored while BUSY
 //   10 STA   r    bit 0 BUSY, bit 1 DONE (set at the end of an operation, cleared by the next start)
-//   12 SQCTL w: bit 0 = 1 starts the sequential read at ADR (READ 03, CS# stays low), 0 stops it (CS# high); ignored while another operation is BUSY (a 0 always stops).
+//   12 SQCTL w: bit 0 = 1 starts the sequential read at ADR (READ 03, CS# stays low); bit 6 = 1 stops it (CS# high). Other values do nothing, so INC of the status
+//            (a write of the status + 1: 0x02 or 0x82 while it runs) is harmless: the loader of the paper tape reader PC11, which starts a read with INC @PRS, runs on this register pair (SQCTL, SQD) unchanged.
 //            r: bit 0 = active, bit 7 = a byte is ready (like PRS of the paper tape reader PC11)
 //   14 SQD   r    the byte (bits 7:0); the read takes it and the next byte is clocked in (SCK stops between the bytes while the last one is not taken)
 //   40 .. 56 RX  the 16 received bytes as 8 words: byte 2n in the low half, byte 2n+1 in the high half (the order of the PDP-11)
@@ -73,8 +74,8 @@ wire        sel = wb_cyc_i & wb_stb_i;
 wire        wr  = sel & wb_we_i & ~ack;
 wire  [4:0] ra  = wb_adr_i[5:1];
 wire        start = wr & (ra == 5'd2) & (wb_dat_i[1:0] != 2'b00) & ~busy & wb_sel_i[0];
-wire        sqstart = wr & (ra == 5'd5) & wb_dat_i[0] & ~busy & wb_sel_i[0];
-wire        sqstop  = wr & (ra == 5'd5) & ~wb_dat_i[0] & wb_sel_i[0];
+wire        sqstart = wr & (ra == 5'd5) & wb_dat_i[0] & ~wb_dat_i[6] & ~busy & wb_sel_i[0];
+wire        sqstop  = wr & (ra == 5'd5) & wb_dat_i[6] & wb_sel_i[0];
 wire        sqtake  = sel & ~wb_we_i & ~ack & (ra == 5'd6);   // the first clock of a read of SQD
 
 wire [15:0] rxw = {rx[{ra[2:0], 1'b1}], rx[{ra[2:0], 1'b0}]};

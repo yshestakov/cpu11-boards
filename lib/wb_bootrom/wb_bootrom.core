@@ -13,6 +13,11 @@ filesets:
     files:
       - sw/absldr.mem: {file_type: mem, copyto: absldr.mem}
 
+  # the loader with the SPI flash as the first tape (sw/build_sf.sh from sw/absldr_sf.s): for the targets that have wb_spiflash
+  image_sf:
+    files:
+      - sw/absldr_sf.mem: {file_type: mem, copyto: absldr_sf.mem}
+
   tb:
     files:
       - tb/wb_bootrom_tb.v
@@ -21,7 +26,7 @@ filesets:
 
 targets:
   default: &default
-    filesets: [rtl, image]
+    filesets: [rtl, image, image_sf]
     toplevel: wb_bootrom
 
   lint:

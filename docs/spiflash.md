@@ -40,7 +40,7 @@ Registers (word access, `wb_soc` `x_*` slave at 17777400, the window of the SD c
 | 04 | CTL  | write: 1 = JEDEC ID, 2 = status, 3 = READ, 0 = nothing; a write while BUSY is ignored; read: the last operation |
 | 06 | CNT  | number of data bytes minus 1 (0 .. 15) |
 | 10 | STA  | bit 0 BUSY, bit 1 DONE (set at the end, cleared by the next start) |
-| 12 | SQCTL | sequential read (the "tape" mode): write 1 starts READ 03 at ADR with CS# kept low, 0 stops (CS# high); read: bit 0 active, bit 7 a byte is ready (like PRS of the PC11) |
+| 12 | SQCTL | sequential read (the "tape" mode): write with bit 0 set (and bit 6 clear) starts READ 03 at ADR with CS# kept low; write with bit 6 (0100) set stops it (CS# high); other values do nothing, so `INC` of the status, which the PC11 loader does, is harmless; read: bit 0 active, bit 7 a byte is ready (like PRS of the PC11) |
 | 14 | SQD | read: the byte; the read takes it and the next one is clocked in (SCK stops between bytes while one is unread, so nothing is lost); BUSY is set during the stream |
 | 40 .. 56 | RX | the 16 received bytes as 8 words (byte 2n in the low half) |
 
@@ -50,7 +50,9 @@ second clock of the high phase through two flip-flops.
 ## Test
 
 The sequential mode (flashboot.md, path B) was added after the first probe run: 344 stream bytes in the testbench with slow and fast readers, stop with a byte waiting, early stop, restart,
-ordinary READ after a stream; 8 stream mutations tried, 6 caught, the 2 missed are equivalent (the stop already clears the byte flag; a start outside IDLE is ignored by the state machine). The probe tape and the
+ordinary READ after a stream, a write with bit 6, a write of 0 or of the status + 1 does not stop; 23 mutations of the module in all (13 of the first probe, 10 of the stream mode): 19 caught, 4 not: a start outside IDLE (the state machine ignores it: equivalent),
+the start byte flag cleared twice (equivalent), and the sampling point one clock early (the model holds MISO steady through the high phase). Stop = bit 6 changed in step 2 of flashboot.md (it was a write of 0).
+The probe tape and the
 bitstream on the board were built before it and do not contain it.
 
 

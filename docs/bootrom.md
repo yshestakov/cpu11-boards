@@ -63,6 +63,7 @@ Build, tape and tests (the PDP-11 binutils `pdp11-aout-*` of the docker image; S
 
 ```sh
 lib/wb_bootrom/sw/build.sh            # absldr.bin and absldr.mem (the ROM image, 256 words)
+lib/wb_bootrom/sw/build_sf.sh         # absldr_sf.mem: the loader with the SPI flash as the first tape (docs/flashboot.md), for targets with wb_spiflash only; the core copies it too (fileset image_sf)
 lib/wb_bootrom/sw/mkhello.py          # hello.lda, hello.lda.hex: the test tape (a program that prints LOADED CR LF @), no trailer
 python3 lib/wb_bootrom/sw/lda.py x.lda  # lists the blocks and the start address of a tape
 .venv/bin/python -m unittest lib.wb_bootrom.sw.test_absldr      # the loader in SIMH

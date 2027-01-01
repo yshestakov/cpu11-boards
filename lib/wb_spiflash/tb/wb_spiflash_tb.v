@@ -184,13 +184,16 @@ begin
    // while the stream is active nothing else starts and the address does not change
    k = nops; wr16(6'h00, 16'h1111); wr16(6'h04, 16'h0001); wr16(6'h0A, 16'h0001);
    if (nops !== k) begin $display("FAIL: an operation started in the stream"); errors = errors + 1; end
+   // the writes of INC of the status (the PC11 loader): 0x02 and 0x82 do not stop the stream, and a 0 does not either
+   wr16(6'h0A, 16'h0002); wr16(6'h0A, 16'h0082); wr16(6'h0A, 16'h0000); wr16(6'h0A, 16'h0080);
+   rd16(6'h0A); if (!rd[0]) begin $display("FAIL: the stream stopped by a write without bit 6 (%h)", rd); errors = errors + 1; end
    sqget(24'h12F0F0, 300, 0); sqget(24'h12F0F0, 301, 0);
    if (sf_cs_n !== 1'b0) begin $display("FAIL: CS_N high in the stream"); errors = errors + 1; end
    #6000;                                           // the next byte is waiting now
    rd16(6'h0A); if (!rd[7]) begin $display("FAIL: no byte waiting before the stop"); errors = errors + 1; end
    wr16(6'h0C, 16'h0055);                            // a write to SQD must not take the byte
    rd16(6'h0A); if (!rd[7]) begin $display("FAIL: a write to SQD took the byte"); errors = errors + 1; end
-   wr16(6'h0A, 16'h0000);                            // stop with a byte waiting
+   wr16(6'h0A, 16'h0040);                            // stop with a byte waiting
    #3000;
    if (sf_cs_n !== 1'b1 || sf_clk !== 1'b0) begin $display("FAIL: stop: cs_n %b sck %b", sf_cs_n, sf_clk); errors = errors + 1; end
    rd16(6'h08); if (rd[0]) begin $display("FAIL: BUSY after the stop"); errors = errors + 1; end
@@ -200,17 +203,20 @@ begin
    wr16(6'h0A, 16'h0001);
    rd16(6'h0A); if (rd[7]) begin $display("FAIL: a stale byte after the restart"); errors = errors + 1; end
    for (k = 0; k < 40; k = k + 1) sqget(24'h010000, k, 0);
-   wr16(6'h0A, 16'h0000); #3000;
+   wr16(6'h0A, 16'h0040); #3000;
    // an ordinary READ after the stream still works
    doop(2'd3, 24'h000040, 4'd3);
    for (k = 0; k < 4; k = k + 1) chkbyte(k, fmem(24'h000040 + k));
    // a stop with no stream does nothing
-   k = ncs; wr16(6'h0A, 16'h0000); #2000;
+   k = ncs; wr16(6'h0A, 16'h0040); #2000;
    if (ncs !== k) begin $display("FAIL: a stop without a stream selected the chip"); errors = errors + 1; end
+   // bit 0 together with bit 6 is a stop, not a start
+   k = ncs; wr16(6'h0A, 16'h0041); #2000; rd16(6'h08);
+   if (ncs !== k || rd[0]) begin $display("FAIL: a write of 41 started a stream"); errors = errors + 1; end
    // a stop in the middle of the first byte (right after the start)
-   wr16(6'h00, 16'h0100); wr16(6'h02, 16'h0000); wr16(6'h0A, 16'h0001); #2500; wr16(6'h0A, 16'h0000); #3000;
+   wr16(6'h00, 16'h0100); wr16(6'h02, 16'h0000); wr16(6'h0A, 16'h0001); #2500; wr16(6'h0A, 16'h0040); #3000;
    if (sf_cs_n !== 1'b1 || sf_clk !== 1'b0) begin $display("FAIL: early stop: cs_n %b sck %b", sf_cs_n, sf_clk); errors = errors + 1; end
-   wr16(6'h0A, 16'h0001); sqget(24'h000100, 0, 0); sqget(24'h000100, 1, 0); wr16(6'h0A, 16'h0000); #3000;
+   wr16(6'h0A, 16'h0001); sqget(24'h000100, 0, 0); sqget(24'h000100, 1, 0); wr16(6'h0A, 16'h0040); #3000;
    // 8 random READs
    for (r = 0; r < 60; r = r + 1)
    begin

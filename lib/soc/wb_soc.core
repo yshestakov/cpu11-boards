@@ -33,6 +33,25 @@ filesets:
     files:
       - tst/bootrom_hello.lda.hex: {file_type: user, copyto: boot_test.tape.hex}
 
+  # the flash images of the simulations of absldr_sf (lib/wb_bootrom/sw/mksf.py): the magic 'S' 'F' and the hello tape, or a blank chip, a wrong magic, a bad checksum
+  sf_ok:
+    files:
+      - tst/sf_ok.hex: {file_type: user, copyto: flash.hex}
+  sf_blank:
+    files:
+      - tst/sf_blank.hex: {file_type: user, copyto: flash.hex}
+  sf_badmagic:
+    files:
+      - tst/sf_badmagic.hex: {file_type: user, copyto: flash.hex}
+  sf_badsum:
+    files:
+      - tst/sf_badsum.hex: {file_type: user, copyto: flash.hex}
+  sf_badsumlate:
+    files:
+      - tst/sf_badsumlate.hex: {file_type: user, copyto: flash.hex}
+  tb_sflash:
+    depend: [yshestakov:wb:wb_spiflash]
+
   tb_boot:
     files: [tb/wb_soc_boot_tb.v]
     file_type: verilogSource
@@ -368,6 +387,66 @@ targets:
     flags: {cpu_vm2: true}
     toplevel: wb_soc_boot_tb
     parameters: [WB_SOC_CPU=cpu_adapt_vm2, WB_SOC_BOOTROM=true, TAPE_N=64]
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  # absldr_sf: the loader with the SPI flash as the first tape, the program comes from the flash, the tape reader is not asked
+  sim_sfboot_vm2_ok:
+    description: "Simulate the vm2 SoC starting from the boot ROM with the flash first, the program comes from the flash, the tape reader is not asked"
+    default_tool: icarus
+    filesets: [rtl, tb_boot, tb_sflash, bootrom_tape, sf_ok]
+    flags: {cpu_vm2: true}
+    toplevel: wb_soc_boot_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, WB_SOC_BOOTROM=true, WB_SOC_SFLASH=true, WB_SOC_SFOK=true, TAPE_N=64]
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  # absldr_sf: the loader with the SPI flash as the first tape, a blank chip (FF): the loader goes to the paper tape
+  sim_sfboot_vm2_blank:
+    description: "Simulate the vm2 SoC starting from the boot ROM with the flash first, a blank chip (FF): the loader goes to the paper tape"
+    default_tool: icarus
+    filesets: [rtl, tb_boot, tb_sflash, bootrom_tape, sf_blank]
+    flags: {cpu_vm2: true}
+    toplevel: wb_soc_boot_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, WB_SOC_BOOTROM=true, WB_SOC_SFLASH=true, TAPE_N=64]
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  # absldr_sf: the loader with the SPI flash as the first tape, a wrong magic: the paper tape
+  sim_sfboot_vm2_badmagic:
+    description: "Simulate the vm2 SoC starting from the boot ROM with the flash first, a wrong magic: the paper tape"
+    default_tool: icarus
+    filesets: [rtl, tb_boot, tb_sflash, bootrom_tape, sf_badmagic]
+    flags: {cpu_vm2: true}
+    toplevel: wb_soc_boot_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, WB_SOC_BOOTROM=true, WB_SOC_SFLASH=true, TAPE_N=64]
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  # absldr_sf: the loader with the SPI flash as the first tape, a bad checksum in the first block: the paper tape
+  sim_sfboot_vm2_badsum:
+    description: "Simulate the vm2 SoC starting from the boot ROM with the flash first, a bad checksum in the first block: the paper tape"
+    default_tool: icarus
+    filesets: [rtl, tb_boot, tb_sflash, bootrom_tape, sf_badsum]
+    flags: {cpu_vm2: true}
+    toplevel: wb_soc_boot_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, WB_SOC_BOOTROM=true, WB_SOC_SFLASH=true, TAPE_N=64]
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  # absldr_sf: the loader with the SPI flash as the first tape, a bad checksum of the end block, after the program was loaded: the paper tape
+  sim_sfboot_vm2_badsumlate:
+    description: "Simulate the vm2 SoC starting from the boot ROM with the flash first, a bad checksum of the end block, after the program was loaded: the paper tape"
+    default_tool: icarus
+    filesets: [rtl, tb_boot, tb_sflash, bootrom_tape, sf_badsumlate]
+    flags: {cpu_vm2: true}
+    toplevel: wb_soc_boot_tb
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, WB_SOC_BOOTROM=true, WB_SOC_SFLASH=true, TAPE_N=64]
     tools:
       icarus:
         iverilog_options: [-g2005]
@@ -893,6 +972,14 @@ parameters:
   WB_SOC_READER_FIFO:
     datatype: bool
     description: Test bench only - the reader has a read-ahead FIFO (READER_FIFO_AW = 5), batches of tokens, a rewind token, every token answered
+    paramtype: vlogdefine
+  WB_SOC_SFLASH:
+    datatype: bool
+    description: "Test bench only - the boot ROM absldr_sf (the SPI flash first), wb_spiflash on the x_* port at 17777300 and a model of the flash (flash.hex)"
+    paramtype: vlogdefine
+  WB_SOC_SFOK:
+    datatype: bool
+    description: "Test bench only (with WB_SOC_SFLASH) - the flash holds a valid image, the tape reader must not be asked"
     paramtype: vlogdefine
   WB_SOC_BOOTROM:
     datatype: bool

@@ -31,6 +31,12 @@
 `define BOOTROM_P 0
 `endif
 
+`ifdef WB_SOC_SFLASH
+`define BOOTROMF_P "absldr_sf.mem"   // the loader with the SPI flash as the first tape (lib/wb_bootrom/sw/absldr_sf.s), the flash reader wb_spiflash on the x_* port at 17777300, a model of the flash with the image flash.hex
+`else
+`define BOOTROMF_P "absldr.mem"
+`endif
+
 `ifndef WB_TB_END_US
 `define WB_TB_END_US 9000
 `endif
@@ -172,6 +178,48 @@ end
 endtask
 
 integer ok;
+`ifdef WB_SOC_SFLASH
+// the flash model (the opcodes are checked: only 9F, 05 and 03 may arrive), its stream must be closed when the program runs
+wire sf_clk, sf_cs_n, sf_mosi, sf_miso;
+integer sf_cmds = 0, sf_bad = 0, sf_bytes = 0;
+reg [7:0]  sf_mem [0:4095];
+reg [7:0]  sf_opc = 0, sf_cur;
+reg [31:0] sf_sh = 0;
+reg [23:0] sf_a = 0;
+integer    sf_nb = 0, sf_dout = 0;
+reg        sf_so = 0;
+assign sf_miso = sf_so;
+initial begin for (i = 0; i < 4096; i = i + 1) sf_mem[i] = 8'hFF; $readmemh("flash.hex", sf_mem); end
+always @(negedge sf_cs_n) begin sf_nb = 0; sf_sh = 0; sf_dout = 0; sf_cmds = sf_cmds + 1; end
+always @(posedge sf_cs_n) sf_so <= 1'b0;
+always @(posedge sf_clk) if (!sf_cs_n)
+begin
+   if (sf_nb < 8)
+   begin
+      sf_opc = {sf_opc[6:0], sf_mosi}; sf_nb = sf_nb + 1;
+      if (sf_nb == 8 && sf_opc !== 8'h03 && sf_opc !== 8'h9F && sf_opc !== 8'h05) begin sf_bad = sf_bad + 1; $display("FAIL: opcode %h reached the flash", sf_opc); end
+   end
+   else if (sf_opc == 8'h03 && sf_nb < 32)
+   begin
+      sf_sh = {sf_sh[30:0], sf_mosi}; sf_nb = sf_nb + 1;
+      if (sf_nb == 32) sf_a = sf_sh[23:0];
+   end
+end
+always @(negedge sf_clk) if (!sf_cs_n && sf_opc == 8'h03 && sf_nb >= 32)
+begin
+   sf_cur = ((sf_a + sf_dout / 8) < 4096) ? sf_mem[sf_a + sf_dout / 8] : 8'hFF;
+   #2 sf_so <= sf_cur[7 - (sf_dout % 8)];
+   sf_dout = sf_dout + 1;
+   if (sf_dout % 8 == 0) sf_bytes = sf_bytes + 1;
+end
+wire [21:0] x_adr;
+wire [15:0] x_dat_w, x_dat_r;
+wire        x_cyc, x_stb, x_we, x_ack;
+wire  [1:0] x_sel;
+wb_spiflash #(.ADDR_W(22), .CLKDIV(4)) sflash
+   (.wb_clk_i(clk), .wb_rst_i(sys_rst), .wb_adr_i(x_adr), .wb_dat_i(x_dat_w), .wb_dat_o(x_dat_r), .wb_cyc_i(x_cyc), .wb_stb_i(x_stb), .wb_we_i(x_we),
+    .wb_sel_i(x_sel), .wb_ack_o(x_ack), .sf_clk_o(sf_clk), .sf_cs_n_o(sf_cs_n), .sf_mosi_o(sf_mosi), .sf_miso_i(sf_miso));
+`endif
 
 task check_pass(input integer pass);
 begin
@@ -182,7 +230,17 @@ begin
    ok = (con_n == 9) && con[0] == "L" && con[1] == "O" && con[2] == "A" && con[3] == "D" && con[4] == "E" && con[5] == "D"
         && con[6] == 8'o15 && con[7] == 8'o12 && con[8] == "@";
    expect(ok, "the loaded program printed LOADED CR LF @ on the console");
-`ifdef WB_SOC_READER_FIFO
+`ifdef WB_SOC_SFLASH
+   expect(sf_bad == 0, "only 9F, 05, 03 reached the flash");
+   expect(sf_cmds >= pass, "the loader read the flash");
+   expect(sf_cs_n === 1'b1, "the flash stream is closed");
+`ifdef WB_SOC_SFOK
+   expect(sf_bytes >= 66, "the stream gave magic + tape");
+   expect(tokens == 0, "the tape reader was not asked");
+`else
+   expect(tokens == TAPE_N, "the whole tape was read");
+`endif
+`elsif WB_SOC_READER_FIFO
    expect(tokens >= TAPE_N, "the reader asked for at least the tape (read-ahead: more)");
    expect(rewinds >= pass, "the reader sent a rewind token after the configuration and after every reset");
 `else
@@ -253,6 +311,12 @@ wb_soc #(
    .READER_FIFO_AW(`READER_FIFO_P),
    .READER_QUIET_US(100),                // the host of this test bench answers a token in 11 us: 100 us of silence mean that the old answers are over
    .BOOT_ROM(`BOOTROM_P),
+   .BOOT_ROMF(`BOOTROMF_P),
+`ifdef WB_SOC_SFLASH
+   .XSLV(1),
+   .XSLV_BASE(22'o17777300),
+   .XSLV_MASK(22'o17777700),
+`endif
    .LINK_BAUD(LINK_BAUD)
 ) dut
 (
@@ -280,6 +344,9 @@ wb_soc #(
    .uart_txd(uart_txd),
    .uart_cts(1'b0),
    .uart_rts(uart_rts),
+`ifdef WB_SOC_SFLASH
+   .x_adr_o(x_adr), .x_dat_o(x_dat_w), .x_dat_i(x_dat_r), .x_cyc_o(x_cyc), .x_stb_o(x_stb), .x_we_o(x_we), .x_sel_o(x_sel), .x_ack_i(x_ack), .x_irq_i(1'b0), .x_init_o(),
+`endif
    .ch1_rx_ready_i(1'b1), .ch1_tx_data_i(8'h00), .ch1_tx_valid_i(1'b0),
    .ch2_rx_ready_i(1'b1), .ch2_tx_data_i(8'h00), .ch2_tx_valid_i(1'b0),
    .mux_rx_drops_o(rx_drops),

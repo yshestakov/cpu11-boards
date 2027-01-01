@@ -301,6 +301,8 @@ not the link); the drop counters of the multiplexer are not visible outside the 
 
 ## Run it
 
+`tools/program_qa7.sh FILE.bit` does the programming step of this section for any bitstream: it loads the SRAM with Vivado in batch mode and **refuses while a process has the serial port open** (a bridge that keeps sending into a new bitstream has hung the card server before; stop the bridge by its pid file first). Environment: `VIVADO_SETTINGS`, `VIVADO_EXTRA_LIBS` (the library workaround of a newer host), `HW_SERVER` (a remote `hw_server`), `QA7_PORT`, `PROGRAM_QA7_FORCE=1`. Tested 2027-01-01: the guard with a bridge running, the usage message, a load of the card server and of the f11, each checked by what answers on channel 2.
+
 ```sh
 # program the FPGA over JTAG with the script that edalize generated (this is what was done):
 . /opt/xilinx/Vivado/2023.2/settings64.sh

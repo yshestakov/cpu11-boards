@@ -69,7 +69,87 @@ def make(drop=0):
     return ctl, dev
 
 
+class StreamCtl:
+    """The controller as far as Card.stream needs it: a card image, CMD18 / next-block / CMD12 commands, FIFO A and FIFO B, a log of the events."""
+
+    def __init__(self, blocks):
+        self.blocks = blocks
+        self.log = []
+        self.fifo = {sdsrv.R_FIFOA: b"", sdsrv.R_FIFOB: b""}
+        self.next = 0
+        self.max_words = 15
+        self.arg = 0
+        self.phy = []
+
+    def wr(self, a, v):
+        if a == sdsrv.R_ARG:
+            self.arg = v
+        elif a == sdsrv.R_PHY:
+            self.phy.append(v)
+        elif a == sdsrv.R_CMD:
+            if v == 0x80 or v == sdsrv.ERR:
+                return
+            if (v & 0x3F) == 18 and v & sdsrv.CMDB:
+                self.next = self.arg
+                self.log.append(("CMD18", self.arg))
+                self._arrive(sdsrv.R_FIFOA)
+            elif (v & 0x3F) == 12 and v & sdsrv.CMDB:
+                self.log.append(("CMD12",))
+            elif v & sdsrv.MEM:
+                self.log.append(("NEXT", "B" if v & sdsrv.FIFOB else "A"))
+                self._arrive(sdsrv.R_FIFOB if v & sdsrv.FIFOB else sdsrv.R_FIFOA)
+
+    def _arrive(self, reg):
+        self.fifo[reg] = self.blocks[self.next]
+        self.next += 1
+
+    def rd(self, a):
+        return 0x00010112
+
+    def wait_idle(self, limit=2.0):
+        return 0x00010112
+
+    def fifo_read(self, a, nwords):
+        self.log.append(("READ", "A" if a == sdsrv.R_FIFOA else "B"))
+        d = self.fifo[a]
+        assert len(d) == 4 * nwords
+        return d
+
+
 class T(unittest.TestCase):
+    def test_stream_order(self):
+        blocks = [bytes([i]) * 512 for i in range(40)]
+        ctl = StreamCtl(blocks)
+        card = sdsrv.Card(ctl, 3, True)
+        card.hc = True
+        card.width4 = True
+        got = card.read_blocks(10, 5)
+        self.assertEqual(got, blocks[10:15])
+        self.assertEqual(ctl.log, [("CMD18", 10), ("NEXT", "B"), ("READ", "A"), ("NEXT", "A"), ("READ", "B"), ("NEXT", "B"), ("READ", "A"),
+                                   ("NEXT", "A"), ("READ", "B"), ("CMD12",), ("READ", "A")])          # CMD12 goes out before the last block is read
+        self.assertTrue(ctl.phy[0] & sdsrv.SHDN and not ctl.phy[-1] & sdsrv.SHDN)                      # the clock stops between the blocks, and runs again after
+
+    def test_agree_votes_only_where_the_two_streams_differ(self):
+        blocks = [bytes([i]) * 512 for i in range(40)]
+        ctl = StreamCtl(blocks)
+        card = sdsrv.Card(ctl, 3, True)
+        card.hc = True
+        card.width4 = True
+        calls = []
+        real = card.stream
+        state = {"n": 0}
+        def noisy(lba, count):
+            state["n"] += 1
+            out = real(lba, count)
+            if state["n"] == 1:                                  # the first stream has a flipped bit in block 3
+                out[3] = bytes([out[3][0] ^ 1]) + out[3][1:]
+            return out
+        card.stream = noisy
+        card.read_block = lambda lba, tries=3, agree=True: (calls.append(lba), blocks[lba])[1]
+        got = card.read_blocks(0, 8, agree=True)
+        self.assertEqual(got, blocks[:8])
+        self.assertEqual(calls, [3])                              # only the block that differs is voted
+
     def test_id_and_regs(self):
         ctl, dev = make()
         self.assertEqual(ctl.id(), ("SDS1", 1))

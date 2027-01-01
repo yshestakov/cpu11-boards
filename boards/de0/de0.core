@@ -393,7 +393,7 @@ targets:
     description: VM2 SoC at 50 MHz with the RAM in the SDRAM chip, the SD card socket and channel 2 of the link as the SD card of the host (wb_sdsrv), to read and write the card of the board without the CPU
     filesets: [sdram_phase, rtl, pll, sdram, sdio, constraints]
     flags: {cpu_vm2: true, image_none: true}
-    parameters: [WB_SOC_CPU=cpu_adapt_vm2, DE0_CPU_ID=2, DE0_SDRAM=true, DE0_SDIO=true, DE0_SDCOPY=true, DE0_SDSRV=true, DE0_TIMER=true, DE0_SYS_CLOCK=50000000, DE0_LINK_BAUD=458000, DE0_MEM_AW=15, DE0_CACHE_AW=9, DE0_BL=8, DE0_BOOT_ROM=1, DE0_READER=1, DE0_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, DE0_CPU_ID=2, DE0_SDRAM=true, DE0_SDIO=true, DE0_SDCOPY=true, DE0_SDSRV=true, DE0_MUX_FIFO_AW=9, DE0_TIMER=true, DE0_SYS_CLOCK=50000000, DE0_LINK_BAUD=458000, DE0_MEM_AW=15, DE0_CACHE_AW=9, DE0_BL=8, DE0_BOOT_ROM=1, DE0_READER=1, DE0_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
 
   vm2_sdram_sd_rom_cp:
     <<: *default
@@ -630,6 +630,10 @@ parameters:
   DE0_READER_FIFO_AW:
     datatype: int
     description: wb_soc READER_FIFO_AW, the reader has a read-ahead FIFO of 2**n bytes (0 - none)
+    paramtype: vlogdefine
+  DE0_MUX_FIFO_AW:
+    datatype: int
+    description: wb_soc MUX_FIFO_AW, the FIFO of every channel of the link has 2**n bytes per direction (default 6; 9 for the wb_sdsrv target, 63 words per frame)
     paramtype: vlogdefine
   DE0_READER:
     datatype: int

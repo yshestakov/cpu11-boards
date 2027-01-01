@@ -26,8 +26,9 @@ import time
 
 STX = 0x02
 C_RD_REG, C_WR_REG, C_RD_FIFO, C_WR_FIFO, C_ID = 0x01, 0x02, 0x03, 0x04, 0x7F
-# wb_uart_mux does not pace a channel: tx_ready is always 1 and the per-channel FIFO holds 64 bytes (FIFO_AW = 6), the rest is dropped.
-# A response frame (4n + 4 bytes) must therefore fit into it: n <= 15 words. The same limit is used for WR_FIFO.
+# wb_uart_mux does not pace a channel: tx_ready is always 1 and the per-channel FIFO holds 2**FIFO_AW bytes (default 6: 64 bytes), the rest is dropped.
+# A response frame (4n + 4 bytes) must therefore fit into it: n <= 15 words with the default FIFO. The same limit is used for WR_FIFO. A target built with
+# MUX_FIFO_AW = 9 (512 bytes; QA7_MUX_FIFO_AW / DE0_MUX_FIFO_AW, the *_sd_srv targets) takes 63 words, the most a frame can carry (len is one byte): --words 63.
 MAX_WORDS = 15
 
 # registers of the controller
@@ -158,6 +159,7 @@ class Controller:
 
     def __init__(self, link):
         self.link = link
+        self.max_words = MAX_WORDS
 
     def _ok(self, cmd, payload, **kw):
         st, data = self.link.request(cmd, payload, **kw)
@@ -178,15 +180,15 @@ class Controller:
     def fifo_read(self, a, nwords):
         out = bytearray()
         while nwords:
-            n = min(nwords, MAX_WORDS)
+            n = min(nwords, self.max_words)
             out += self._ok(C_RD_FIFO, bytes([a, n]), repeat=False)     # the FIFO advances: never repeated here
             nwords -= n
         return bytes(out)
 
     def fifo_write(self, a, data):
         assert len(data) % 4 == 0
-        for i in range(0, len(data), 4 * MAX_WORDS):
-            chunk = data[i:i + 4 * MAX_WORDS]
+        for i in range(0, len(data), 4 * self.max_words):
+            chunk = data[i:i + 4 * self.max_words]
             self._ok(C_WR_FIFO, bytes([a]) + chunk, repeat=False)
 
     def wait_idle(self, limit=2.0):
@@ -214,8 +216,8 @@ class Card:
         self.rca = 0
         self.cid = self.csd = b""
 
-    def phy(self, divider, width4=False):
-        self.c.wr(R_PHY, SECTOR_512B | PUSHPULL | (WIDTH4 if width4 else 0) | divider)
+    def phy(self, divider, width4=False, shdn=False):
+        self.c.wr(R_PHY, SECTOR_512B | PUSHPULL | (WIDTH4 if width4 else 0) | (SHDN if shdn else 0) | divider)
 
     def init(self):
         c = self.c
@@ -288,6 +290,59 @@ class Card:
         print("\nsdsrv: LBA %d: no clear majority of the reads %s, the most frequent one is used" % (lba, sorted(votes.values(), reverse=True)), file=sys.stderr)
         return max(votes, key=votes.get)
 
+    def stream(self, lba, count):
+        """count blocks from lba with ONE CMD18, single reads (no voting), as the handler SD.SYS does it (rt11/SD.MAC, SDMGO / SDMEV): the blocks arrive in FIFO A and
+        FIFO B in turn, the clock stops between them (SHDN), the command for the next block goes out before the arrived one is read (it also resets the FIFO pointer),
+        CMD12 goes out before the last block is read. The host is slower than the card, so one status poll per block is all the waiting there is."""
+        c = self.c
+        out = []
+        c.wr(R_CMD, 0x80)                                       # the FIFO pointer
+        self.phy(self.divider, self.width4, shdn=True)
+        try:
+            c.wr(R_ARG, self.addr(lba))
+            c.wr(R_CMD, ERR | CMDB | R1 | MEM | 18)
+            for i in range(count):
+                st = c.wait_idle()
+                if st & FAIL:
+                    raise SdError("CMD18 LBA %d + %d: CMD = %08x" % (lba, i, st))
+                if i == count - 1:
+                    c.wr(R_ARG, 0)
+                    c.wr(R_CMD, ERR | CMDB | R1B | 12)          # CMD12 before the last block is read
+                else:
+                    c.wr(R_CMD, MEM | (0 if i & 1 else FIFOB))  # the next block into the other FIFO
+                out.append(c.fifo_read(R_FIFOB if i & 1 else R_FIFOA, 128))
+            st = c.wait_idle()
+            if st & FAIL:
+                raise SdError("CMD12 after LBA %d + %d: CMD = %08x" % (lba, count, st))
+        except SdError:
+            try:
+                c.wr(R_CMD, ERR)                               # clear the error, stop the transfer
+                c.wr(R_ARG, 0)
+                c.wr(R_CMD, ERR | CMDB | R1B | 12)
+                c.wait_idle()
+            except SdError:
+                pass
+            raise
+        finally:
+            self.phy(self.divider, self.width4)
+        return out
+
+    def read_blocks(self, lba, count, agree=False, chunk=64):
+        """count blocks by CMD18 streams of at most `chunk`. Without agree: single reads. With agree: two streams and a voted read (read_block) only for the
+        blocks on which they differ: about 38 KB/s on the QA7 instead of 19 for three reads of every block."""
+        out = []
+        for i in range(0, count, chunk):
+            n = min(chunk, count - i)
+            try:
+                a = self.stream(lba + i, n)
+                b = self.stream(lba + i, n) if agree else a
+            except SdError:                                      # a stream that fails: the blocks one by one
+                a = [self._read_block1(lba + i + j) for j in range(n)]
+                b = [self._read_block1(lba + i + j) for j in range(n)] if agree else a
+            for j in range(n):
+                out.append(a[j] if a[j] == b[j] else self.read_block(lba + i + j))
+        return out
+
     def matches(self, lba, expected):
         """True when the block holds `expected`: one read, and only when it differs the voted read decides (a noisy read of a good block is the usual
         cause of a difference, so the common case costs one read instead of three)."""
@@ -331,6 +386,7 @@ def describe(card):
 def open_card(args):
     link = Link.open(args.dev)
     ctl = Controller(link)
+    ctl.max_words = args.words
     return Card(ctl, args.divider, not args.one_bit).init()
 
 
@@ -348,11 +404,13 @@ def cmd_info(args):
 
 def read_range(card, start, count, f, progress=True):
     t0 = time.time()
-    for i in range(count):
-        f.write(card.read_block(start + i))
-        if progress and (i % 64 == 63 or i == count - 1):
+    for i in range(0, count, 64):
+        n = min(64, count - i)
+        for blk in card.read_blocks(start + i, n, agree=True):          # two streams, a voted read only where they differ
+            f.write(blk)
+        if progress:
             el = time.time() - t0
-            print("\r%d / %d blocks  %.1f KB/s  " % (i + 1, count, (i + 1) * 0.5 / el), end="", file=sys.stderr, flush=True)
+            print("\r%d / %d blocks  %.1f KB/s  " % (i + n, count, (i + n) * 0.5 / el), end="", file=sys.stderr, flush=True)
     if progress:
         print(file=sys.stderr)
 
@@ -388,12 +446,16 @@ def cmd_write(args):
     data += bytes(-len(data) % 512)
     card = open_card(args)
     n = len(data) // 512
-    for i in range(n):
-        card.write_block(args.lba + i, data[i * 512:(i + 1) * 512])
-        if not card.matches(args.lba + i, data[i * 512:(i + 1) * 512]):
-            raise SdError("verify failed at block %d" % (args.lba + i))
-        if i % 64 == 63 or i == n - 1:
-            print("\r%d / %d blocks written and verified" % (i + 1, n), end="", file=sys.stderr, flush=True)
+    for i0 in range(0, n, 64):
+        m = min(64, n - i0)
+        for i in range(i0, i0 + m):
+            card.write_block(args.lba + i, data[i * 512:(i + 1) * 512])
+        got = card.read_blocks(args.lba + i0, m)                # one CMD18 stream for the verify of the batch
+        for j in range(m):
+            want = data[(i0 + j) * 512:(i0 + j + 1) * 512]
+            if got[j] != want and not card.matches(args.lba + i0 + j, want):
+                raise SdError("verify failed at block %d" % (args.lba + i0 + j))
+        print("\r%d / %d blocks written and verified" % (i0 + m, n), end="", file=sys.stderr, flush=True)
     print(file=sys.stderr)
     return 0
 
@@ -401,6 +463,7 @@ def cmd_write(args):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dev", required=True, help="the PTY of channel 2 of cpu11_mux.py (DIR/ch2)")
+    ap.add_argument("--words", type=int, default=MAX_WORDS, help="words per FIFO frame: 15 (the 64 byte FIFO of the channel), 63 with MUX_FIFO_AW = 9")
     ap.add_argument("--divider", type=int, default=2, help="the SD clock divider of the transfers (2 = fastest; 100 MHz clock)")
     ap.add_argument("--one-bit", action="store_true", help="stay in the 1-bit mode")
     sub = ap.add_subparsers(dest="cmd", required=True)

@@ -3,10 +3,12 @@
 import os
 import socket
 import struct
+import sys
 import threading
 import unittest
 
-import sdsrv
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sdsrv   # noqa: E402
 
 
 class FakeDevice(threading.Thread):

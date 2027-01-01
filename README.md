@@ -28,6 +28,7 @@ modules `wbc_mem` / `wbc_mem_32k`.
     lib/wb_spiflash/            read-only reader of the SPI flash of the Tang Nano 9K (only the opcodes 9F, 05, 03; docs/spiflash.md), target f11_psram_flash_rom_22_5, tape lib/soc/tst/sfprobe.s
     lib/wb_uart_mux/            serial link multiplexer (escape framing, byte-stream channels)
     tools/cpu11_mux.py          host side of wb_uart_mux (PTY per channel), see its --help
+    tools/program_qa7.sh        load a bitstream into the QA7 (Vivado batch; refuses while a bridge holds the serial port; docs/board-qa7.md)
     tools/rt11sd_map.py         exFAT volumes of the RT-11 SD handler: mapping of RT11SDIO.INI, boot record of sector 1 (docs/rt11_sd.md)
     tools/sdsrv.py, sdsrv_volume.py   the SD card on the board through the CPU-less bridge: blocks, volume files, boot record (docs/sdsrv.md)
     tools/simh/                 SIMH model of wb_sdio (fork branch feat/pdp11-sdio-model), test cards, sd_test.sh (tools/simh/README.md)

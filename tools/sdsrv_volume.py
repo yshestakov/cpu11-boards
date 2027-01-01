@@ -54,6 +54,9 @@ class RemoteCard:
         self.progress = progress
 
     def read(self, lba, count=1):
+        if count > 1 and not any(i in self.cache for i in range(lba, lba + count)):
+            for j, blk in enumerate(self.c.read_blocks(lba, count, agree=True)):       # two CMD18 streams, a voted read where they differ
+                self.cache[lba + j] = blk
         out = b''
         for i in range(lba, lba + count):
             if i not in self.cache:
@@ -71,6 +74,18 @@ class RemoteCard:
         if not self.matches(lba, data):
             raise rm.MapError('verify failed at sector %d' % lba)
         self.cache[lba] = data
+
+    def write_blocks(self, lba, data):
+        """The blocks of `data` from lba, verified by one CMD18 stream (single reads; a block that differs is decided by the voted read)."""
+        n = len(data) // SECTOR
+        for j in range(n):
+            self.c.write_block(lba + j, data[j * SECTOR:(j + 1) * SECTOR])
+        got = self.c.read_blocks(lba, n, agree=False)
+        for j in range(n):
+            want = data[j * SECTOR:(j + 1) * SECTOR]
+            if got[j] != want and not self.matches(lba + j, want):
+                raise rm.MapError('verify failed at sector %d' % (lba + j))
+            self.cache[lba + j] = want
 
     def close(self):
         pass
@@ -221,15 +236,16 @@ def cmd_put(card, a):
     if os.path.exists(a.backup):
         raise rm.MapError('%s exists: the backup would be overwritten' % a.backup)
     with open(a.backup, 'wb') as b:
-        for i in range(n):
-            b.write(card.c.read_block(start + i, agree=a.vote_backup))
-            if i % 64 == 63 or i == n - 1:
-                print('\rbackup %d / %d blocks' % (i + 1, n), end='', file=sys.stderr, flush=True)
+        for i in range(0, n, 64):
+            m = min(64, n - i)
+            for blk in card.c.read_blocks(start + i, m, agree=a.vote_backup):
+                b.write(blk)
+            print('\rbackup %d / %d blocks' % (i + m, n), end='', file=sys.stderr, flush=True)
     print(file=sys.stderr)
-    for i in range(n):
-        card.write_block(start + i, data[i * SECTOR:(i + 1) * SECTOR])
-        if i % 64 == 63 or i == n - 1:
-            print('\r%d / %d blocks written and verified' % (i + 1, n), end='', file=sys.stderr, flush=True)
+    for i in range(0, n, 64):
+        m = min(64, n - i)
+        card.write_blocks(start + i, data[i * SECTOR:(i + m) * SECTOR])
+        print('\r%d / %d blocks written and verified' % (i + m, n), end='', file=sys.stderr, flush=True)
     print(file=sys.stderr)
     return 0
 
@@ -315,6 +331,7 @@ def main(argv=None):
     p.add_argument('--dev', required=True, help='the PTY of channel 2 of cpu11_mux.py (DIR/ch2)')
     p.add_argument('--divider', type=int, default=3, help='the SD clock divider (3: 25 MHz at the 100 MHz clock of the QA7)')
     p.add_argument('--one-bit', action='store_true')
+    p.add_argument('--words', type=int, default=sdsrv.MAX_WORDS, help='words per FIFO frame: 15 (the 64 byte FIFO of the channel), 63 with MUX_FIFO_AW = 9')
     sub = p.add_subparsers(dest='cmd', required=True)
     sub.add_parser('scan')
     sub.add_parser('show')
@@ -340,7 +357,9 @@ def main(argv=None):
     q.add_argument('--yes-write', action='store_true')
     a = p.parse_args(argv)
     link = sdsrv.Link.open(a.dev)
-    card = RemoteCard(sdsrv.Card(sdsrv.Controller(link), a.divider, not a.one_bit).init())
+    ctl = sdsrv.Controller(link)
+    ctl.max_words = a.words
+    card = RemoteCard(sdsrv.Card(ctl, a.divider, not a.one_bit).init())
     try:
         return {'scan': cmd_scan, 'show': cmd_show, 'alloc': cmd_alloc, 'put': cmd_put, 'restore': cmd_restore, 'boot': cmd_boot}[a.cmd](card, a)
     except (rm.MapError, sdsrv.SdError) as e:

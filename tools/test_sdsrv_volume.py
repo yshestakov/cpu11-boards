@@ -42,6 +42,14 @@ class FakeSd:
             d = bytes([d[0] ^ 0x10]) + d[1:]
         return d
 
+    def read_blocks(self, lba, count, agree=False, chunk=64):
+        if agree:
+            self.voted += count
+            self.f.seek(lba * 512)
+            d = self.f.read(count * 512)
+            return [d[i * 512:(i + 1) * 512] for i in range(count)]
+        return [self.read_block(lba + i, agree=False) for i in range(count)]
+
     def write_block(self, lba, data):
         self.writes[lba] = self.writes.get(lba, 0) + 1
         self.f.seek(lba * 512)

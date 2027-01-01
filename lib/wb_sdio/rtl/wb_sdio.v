@@ -68,6 +68,9 @@ module wb_sdio #(
                                          // (25 MHz is the limit of the default speed mode of an SD card, CMD6 high speed is not used here)
    parameter ASYNC  = 0,                 // 1: the controller (sdio_top, the SD pins) runs in sdclk_i, an unrelated clock; wb_sdio_cdc crosses the accesses (see there); CLK_HZ is then
                                          // the frequency of sdclk_i (the divider limit is about the SD clock). 0: sdclk_i is not used
+   parameter SAMPLE_SHIFT = 0,           // not 0: the field 20:16 of every write of the PHY register (register 4) is forced to this value, the sample point of what the card sends back.
+                                         // The software writes 0 there, which is too early for the CRC status of a write at 25 MHz on the DE0 (34 of 64 blocks, those whose CRC ends with 0,
+                                         // fail with shift 0, 1, 2 and pass with 3 = 24, the default of the controller); without SERDES only bits 4:3 count (clocks of the controller clock)
    parameter COPY   = 0                  // 1: FIT PROBE of the copy engine of docs/dma-plan.md, option B (registers 12 / 13, master port cp_*); needs BSWAP = 1 and CSR = 1; NOT a verified design
 )(
    input                wb_clk_i,
@@ -369,7 +372,8 @@ wire        hwreset_unused, v1p8_unused;
 
 wire  [3:0] sd_a = own ? m_adr_i : sd_reg;
 wire [31:0] sd_d0 = own ? m_dat_i : sd_wdata;
-wire [31:0] sd_d  = (DIV_MIN != 0 && sd_a == 4'd4 && sd_d0[7:0] < DIV_MIN) ? {sd_d0[31:8], DIV_MIN} : sd_d0;   // the PHY register: not a faster SD clock than SD_MAX_HZ
+wire [31:0] sd_dm = (DIV_MIN != 0 && sd_a == 4'd4 && sd_d0[7:0] < DIV_MIN) ? {sd_d0[31:8], DIV_MIN} : sd_d0;   // the PHY register: not a faster SD clock than SD_MAX_HZ
+wire [31:0] sd_d  = (SAMPLE_SHIFT != 0 && sd_a == 4'd4) ? {sd_dm[31:21], SAMPLE_SHIFT[4:0], sd_dm[15:0]} : sd_dm;   // ... and the sample shift of the parameter
 
 wire        t_cyc, t_stb, t_we, t_stall, t_ack, t_rst, t_clk;
 wire  [3:0] t_adr, t_sel;

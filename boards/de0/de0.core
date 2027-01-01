@@ -430,6 +430,13 @@ targets:
     flags: {cpu_f11: true, image_none: true}
     parameters: [WB_SOC_CPU=cpu_adapt_f11, DE0_CPU_ID=6, DE0_GPIO_ADDR=4194252, DE0_GPIO_AMASK=4194300, DE0_GPIO_SEL=0, DE0_SDRAM=true, DE0_SDIO=true, DE0_SDCOPY=true, DE0_TIMER=true, DE0_SYS_CLOCK=50000000, DE0_LINK_BAUD=458000, DE0_MEM_AW=20, DE0_CACHE_AW=9, DE0_BL=8, DE0_BOOT_ROM=1, DE0_READER=1, DE0_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
 
+  f11_sdram_sd_rom_cp_25:
+    <<: *default
+    description: F11 SoC at 50 MHz with the RAM in the SDRAM chip, boot ROM, the SD card socket (wb_sdio, BSWAP, the interrupt, the copy engine) for SD.SYS of RT-11, the SD clock at 25 MHz (the SoC clock / 2) with the sample shift 3
+    filesets: [sdram_phase, rtl, pll, sdram, sdio, constraints, macros_f11]
+    flags: {cpu_f11: true, image_none: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_f11, DE0_CPU_ID=6, DE0_GPIO_ADDR=4194252, DE0_GPIO_AMASK=4194300, DE0_GPIO_SEL=0, DE0_SDRAM=true, DE0_SDIO=true, DE0_SDCOPY=true, DE0_SD_MAX_HZ=25000000, DE0_SD_SHIFT=24, DE0_TIMER=true, DE0_SYS_CLOCK=50000000, DE0_LINK_BAUD=458000, DE0_MEM_AW=20, DE0_CACHE_AW=9, DE0_BL=8, DE0_BOOT_ROM=1, DE0_READER=1, DE0_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
+
   am4_sdram_sd_rom_cp:
     <<: *default
     description: AM4 SoC at 50 MHz with the RAM in the SDRAM chip, started from the boot ROM that loads an .lda tape, with the SD card socket (wb_sdio at 17777400, BSWAP, the interrupt and the copy engine) for SD.SYS of RT-11
@@ -607,6 +614,10 @@ parameters:
   DE0_PANEL:
     datatype: int
     description: 1 - virtual GPIO panel on channel 3 of the link, 0 - none
+    paramtype: vlogdefine
+  DE0_SD_SHIFT:
+    datatype: int
+    description: with DE0_SDCOPY, the sample shift (bits 20:16 of the PHY register) that wb_sdio forces on every write of it, 0 - the software's value; 24 for the SD clock of 25 MHz
     paramtype: vlogdefine
   DE0_SD_MAX_HZ:
     datatype: int

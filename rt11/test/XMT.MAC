@@ -2,8 +2,9 @@
 ;
 ; XMT - test of SD.SYS under the XM monitor (assembled with a prefix file: BF = 1, MMG$T = 1, TIM$IT = 1): the I/O buffer is
 ; a window into a region of extended memory (a virtual job, the window at APR 5 = 120000), so the buffer address of the queue
-; element is not an address of the handler. SD0: has to be mapped before (RUN SDSET or SDSCAN) and LOADed.
-; 1. fill 3 blocks of the window with a pattern, write them to SD0: block 100 .. 102 with one .WRITW (a CMD24 per block)
+; element is not an address of the handler. SD2: has to be mapped before (SDSCAN) and the handler
+; resident. **It writes the blocks 100 .. 102 of SD2:**, a scratch volume (never a system volume).
+; 1. fill 3 blocks of the window with a pattern, write them to SD2: block 100 .. 102 with one .WRITW (a CMD24 per block)
 ; 2. clear the window, read the 3 blocks back with one .READW (one CMD18 stream), compare with the pattern
 ; 3. one block at a time at the window offset 1000 (words 256 .. 511), and the special function 373 (the size) into the window
 ; The result lines are hex-free octal: a tag and a status, 000000 is ok.
@@ -35,7 +36,7 @@ START:	.PRINT	#MBAN
 	BCC	12$
 	JMP	FAIL2
 12$:
-	.LOOKUP	#AREA,#0,#DSD0
+	.LOOKUP	#AREA,#0,#DSD2
 	BCC	13$
 	JMP	FAIL3
 13$:
@@ -84,17 +85,17 @@ START:	.PRINT	#MBAN
 	MOV	R5,R0
 	MOV	#TRS,R1
 	JSR	PC,LINE
-; the size of SD0: into the window
+; the size of SD2: into the window
 	CLR	@BUF
 	.SPFUN	#AREA,#0,#373,BUF,#1,#0
 	BCC	9$
 	MOVB	@#ERRBYT,R0
 	ADD	#100,R0
 	BR	10$
-9$:	MOV	@BUF,R0
-	BIC	#^C1,R0
-	BEQ	10$
-	MOV	#1,R0
+9$:	CLR	R0
+	TST	@BUF
+	BNE	10$
+	INC	R0			; the size stayed 0: the answer did not reach the window
 10$:	MOV	#TSZ,R1
 	JSR	PC,LINE
 	.PRINT	#MEND
@@ -153,9 +154,9 @@ TRS:	.ASCIZ	/RD1x3/
 TSZ:	.ASCIZ	/SIZE/
 TF1:	.ASCIZ	/XMT: .CRRG failed/
 TF2:	.ASCIZ	/XMT: .CRAW failed/
-TF3:	.ASCIZ	/XMT: .LOOKUP SD0: failed/
+TF3:	.ASCIZ	/XMT: .LOOKUP SD2: failed/
 	.EVEN
 NERR:	.WORD	0
-DSD0:	.RAD50	/SD0/
+DSD2:	.RAD50	/SD2/
 	.WORD	0,0,0
 	.END	START

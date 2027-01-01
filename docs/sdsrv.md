@@ -113,19 +113,39 @@ Board run on the QA7 (2026-12-29, bitstream `vm2_ddr3_sd4_srv`, the CP2102 at 92
 - **Limit found on the board: `wb_uart_mux` does not pace a channel** (`tx_ready_o` is always 1 and the FIFO of a channel is 64 bytes, the rest is dropped and counted). A `RD_FIFO` response of 63 words (256 bytes) lost bytes; the host now asks for at most **15 words** per frame (60 data bytes + 4 = 64). The simulation did not show it, the testbench has no such FIFO. A faster link needs the module to send at the pace of the serial line, or a larger `FIFO_AW` for the channel.
 - Speed: 32 .. 33 KB/s (a frame round trip per 60 bytes), 2 GB would take about 17 hours; so the RT-11 volumes are copied one by one.
 
-**Speed, measured 2027-01-01** (QA7, 925000 baud, 4-bit bus; a frame round trip is 0.35 ms; the wire carries 92 KB/s at most):
+**Speed, measured 2027-01-01** with the same script on both boards (256 blocks of the card; the card servers are built with `MUX_FIFO_AW = 9`; the wire carries 10 bits per byte):
 
-| Way of reading | Frame | KB/s |
-|----------------|-------|------|
-| one `CMD17` per block, each block read three times (the first tool) | 15 words | 14.7 |
-| one `CMD17` per block, one read | 15 words | 43.8 |
-| one `CMD17` per block, one read | 63 words (`MUX_FIFO_AW = 9`) | 57.0 |
-| **one `CMD18` stream, one read** | 63 words | **63.7** (69 % of the wire) |
-| **two streams, a voted read only where they differ (`dump`, `read`)** | 63 words | **31.8** |
+| | QA7 | DE0 |
+|--|-----|-----|
+| link | 925000 baud, 92.5 KB/s at most | 458000 baud, 45.8 KB/s at most |
+| SD bus | 4-bit, 25 MHz | 1-bit, 12.5 MHz; the same figures at 25 MHz (`f11_sdram_sd_rom_cp_25`'s clock and sample shift) |
+| round trip of a frame | 0.37 ms | 0.39 .. 0.40 ms |
 
-The stream returns the same data as the voted reads (64 blocks compared). The DE0 (1-bit bus, 458000 baud, 46 KB/s at most) read 10.4 KB/s with three reads of every block. What is left per block is the frame
-round trips (the status poll, the next-block command, three `RD_FIFO`) and the wire time of 512 bytes; sending the three `RD_FIFO` requests back to back would need a 1 KB FIFO and a pipelined host.
-1 to 4 MB/s is not possible on this link: the CP2102 stops at 921600 baud.
+Read, KB/s:
+
+| Way of reading | Frame | QA7 | DE0 |
+|----------------|-------|-----|-----|
+| one `CMD17` per block, each block read three times (the first tool) | 15 words | 14.0 | 10.0 |
+| the same | 63 words | 17.8 | 11.4 |
+| one `CMD17` per block, one read | 15 words | 41.6 | 30.2 |
+| one `CMD17` per block, one read | 63 words | 54.0 | 34.2 |
+| one `CMD18` stream, one read | 15 words | 45.7 | 33.4 |
+| **one `CMD18` stream, one read** | 63 words | **59.8** (65 % of the wire) | **38.4** (84 % of the wire) |
+| **two streams, a voted read only where they differ (`dump`, `read`)** | 63 words | **29.8** | **19.2** |
+
+The stream and the two-stream read returned the same data as the voted reads on both boards (0 of 256 blocks differ). Write and verify (a scratch area of each card, CMD24 per block, 63 words):
+
+| | QA7 | DE0 |
+|--|-----|-----|
+| write only | 43.9 | 29.7 (29.9 at 25 MHz) |
+| verify by one `CMD18` stream | 60.5 | 38.2 |
+| verify by one `CMD17` read per block | 53.4 | 34.1 |
+| the 256 blocks read back equal | yes | yes (also at 25 MHz) |
+| a 10 MB volume (20481 blocks): backup by one stream, then write and verify | 2.9 + 6.7 = **9.6 min** | 4.4 + 10.2 = **14.6 min** (about an hour with the first tool) |
+
+The gain over the first tool is 4.3 times (QA7) and 3.8 times (DE0) for an unchecked read, 2.1 and 1.9 times for a checked one. The DE0 is limited by its link (the stream reaches 84 % of 45.8 KB/s), which is why 12.5 and 25 MHz give
+the same figures there; the QA7 spends the rest on the frame round trips of a block (the status poll, the next-block command, three `RD_FIFO`, about 7 of 0.37 ms) and the wire time of 512 bytes. Sending the three `RD_FIFO` requests
+back to back would need a 1 KB FIFO and a pipelined host. 1 to 4 MB/s is not possible on these links: the CP2102 stops at 921600 baud.
 
 ## 7. Summary
 

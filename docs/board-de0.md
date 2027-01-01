@@ -156,6 +156,10 @@ The panel (`tools/cpu11_panel.py info`) reports each board, CPU and system clock
 
 ## Build with Quartus 13.0sp1
 
+`tools/program_de0.sh FILE.sof` loads a bitstream (the SRAM only): it finds the USB-Blaster by listing the cables (`quartus_pgm -l`; the number in `[1-2]` is the USB port), changes into the directory of the file
+(the container sees only the current directory) and **refuses while a process has the serial port of the DE0 open** (stop a bridge by its pid file first). Environment: `Q13`, `DE0_CABLE`, `DE0_PORT`, `PROGRAM_DE0_FORCE=1`.
+Tested 2027-01-01 on the board: the guard with a bridge running, the usage message, a load of the card server, of the f11 (channel 2 is then an echo, `sdsrv.py id` fails) and of the card server again.
+
 On the host `samar` Quartus II 13.0sp1 (Web Edition, supports Cyclone III) runs in a 32-bit podman container through the wrapper `q13.sh`
 (`/tank/download/altera/docker`); the generated project is the current directory of the container. The generated Makefile takes a launcher prefix:
 

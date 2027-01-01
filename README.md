@@ -29,6 +29,7 @@ modules `wbc_mem` / `wbc_mem_32k`.
     lib/wb_uart_mux/            serial link multiplexer (escape framing, byte-stream channels)
     tools/cpu11_mux.py          host side of wb_uart_mux (PTY per channel), see its --help
     tools/program_qa7.sh        load a bitstream into the QA7 (Vivado batch; refuses while a bridge holds the serial port; docs/board-qa7.md)
+    tools/program_de0.sh        load a bitstream into the DE0 (quartus_pgm in the container of q13.sh, the cable found by listing; the same guard; docs/board-de0.md)
     tools/rt11sd_map.py         exFAT volumes of the RT-11 SD handler: mapping of RT11SDIO.INI, boot record of sector 1 (docs/rt11_sd.md)
     tools/sdsrv.py, sdsrv_volume.py   the SD card on the board through the CPU-less bridge: blocks, volume files, boot record (docs/sdsrv.md)
     tools/simh/                 SIMH model of wb_sdio (fork branch feat/pdp11-sdio-model), test cards, sd_test.sh (tools/simh/README.md)

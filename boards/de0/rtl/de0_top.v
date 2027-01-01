@@ -424,6 +424,9 @@ wire [21:0] x_adr;
 wire [15:0] x_dat_w, x_dat_r;
 wire        x_cyc, x_stb, x_we, x_ack;
 wire  [1:0] x_sel;
+`ifndef DE0_SD_SHIFT
+`define DE0_SD_SHIFT 0            // not 0: the sample shift (bits 20:16 of the PHY register) of wb_sdio SAMPLE_SHIFT; 24 (= 3 clocks) is needed for the writes at the SD clock of 25 MHz
+`endif
 `ifndef DE0_SD_MAX_HZ
 `define DE0_SD_MAX_HZ 12500000   // the highest SD clock of wb_sdio (SD_MAX_HZ): 25 MHz reads but every write fails on the DE0 (64 GB SDXC, checked 2026-12-31)
 `endif
@@ -456,11 +459,11 @@ assign sv_cyc = 1'b0, sv_stb = 1'b0, sv_we = 1'b0, sv_adr = 4'h0, sv_dato = 32'h
 // the interrupt and the copy engine (COPY = 1, docs/wb-sdcopy.md). The controller runs in the clock of the SoC (50 MHz): the SD clock is DE0_SD_MAX_HZ at most, 12.5 MHz.
 `ifdef DE0_SDASYNC
 // the controller in its own 50 MHz clock (QA7_SDASYNC): wb_sdio_cdc crosses the accesses, CLK_HZ is the frequency of sdclk_i
-wb_sdio #(.ADDR_W(22), .LGFIFO(10), .BSWAP(1), .CSR(1), .COPY(1), .ASYNC(1), .CLK_HZ(50000000), .SD_MAX_HZ(`DE0_SD_MAX_HZ)) sdcard
+wb_sdio #(.ADDR_W(22), .LGFIFO(10), .BSWAP(1), .CSR(1), .COPY(1), .ASYNC(1), .CLK_HZ(50000000), .SD_MAX_HZ(`DE0_SD_MAX_HZ), .SAMPLE_SHIFT(`DE0_SD_SHIFT)) sdcard
 (
    .wb_clk_i(sys_clk_p), .wb_rst_i(sys_rst), .sdclk_i(clk_sd),
 `else
-wb_sdio #(.ADDR_W(22), .LGFIFO(10), .BSWAP(1), .CSR(1), .COPY(1), .CLK_HZ(SYSCLK), .SD_MAX_HZ(`DE0_SD_MAX_HZ)) sdcard
+wb_sdio #(.ADDR_W(22), .LGFIFO(10), .BSWAP(1), .CSR(1), .COPY(1), .CLK_HZ(SYSCLK), .SD_MAX_HZ(`DE0_SD_MAX_HZ), .SAMPLE_SHIFT(`DE0_SD_SHIFT)) sdcard
 (
    .wb_clk_i(sys_clk_p), .wb_rst_i(sys_rst), .sdclk_i(sys_clk_p),
 `endif

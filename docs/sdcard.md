@@ -70,6 +70,8 @@ Write the CSR with `MOV` / `MOVB`, never `BIS` / `BIC` (the read-modify-write wr
 | `n >= 3` | `f / (4 (n - 2))` | | |
 | 0xFC (power-up value) | `f / 1000` | 50 kHz | 100 kHz |
 
+**The sample shift** (PHY register bits 20:16; without SERDES bits 4:3 count, 0 .. 3 clocks of the controller clock) is the sample point of what the card sends back, including the CRC status of a write. The controller resets it to 3, but a program that writes the PHY register with 0 there (`SD.SYS`, `sdsrv.py`) sets it to 0, which is enough on the QA7 and the Nano 9K and is **too early on the DE0 at 25 MHz** (every block whose CRC ends with a 0 bit fails). `wb_sdio` `SAMPLE_SHIFT` forces the field on every PHY write ([board-de0.md](board-de0.md), "The card at 25 MHz").
+
 **Limits.** A card in the default speed mode (the host never sends CMD6) may be clocked at 25 MHz at most. `wb_sdio` has `CLK_HZ` (frequency of the controller clock; 0 = unknown, no limit) and `SD_MAX_HZ`: a write to the low byte of the PHY register below `DIV_MIN = 2 + ceil(CLK_HZ / (4 SD_MAX_HZ))` (when `CLK_HZ / 2 > SD_MAX_HZ`) is raised to it, for the bridge, the copy engine and `wb_sdsrv`.
 `SD.SYS` and the tapes use the divider 2. At a 100 MHz system clock the divider 2 would give 50 MHz (reads still worked on the 64 GB card, **writes failed**: `?PIP-F-Output error`), so the limit gives 25 MHz there.
 **On the DE0 (50 MHz clock, divider 2 = 25 MHz = `f / 2`) the writes of the 64 GB card fail too**; `DE0_SD_MAX_HZ` (default 12.5 MHz, divider 3) is what runs; the cause is not known ([board-de0.md](board-de0.md)).

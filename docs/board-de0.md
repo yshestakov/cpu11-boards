@@ -243,9 +243,30 @@ The socket (1-bit SD mode, 3.3 V, `de0_sd_pins.tcl`) is on the `x_*` port of `wb
 
 The worst hold slack of the six builds is +0.119 ns (vm1). `SDSCAN` lists `SD0: SYS.DSK LBA 00010300 20481 blocks` (`DISK1.DSK` and `DISK2.DSK` are empty files for the other units). The `.TMP` files were deleted: the card is back to 15349 free blocks.
 
-**The card clock.** With `SD_MAX_HZ` 25 MHz (the QA7 value, card divider 2) the card is identified and read, but **every write fails**: `?PIP-F-Output error SY:X.TMP`, `?PIP-F-Directory I/O error` (vm2, the same card). With the clock limited to 6.25 MHz and to 12.5 MHz the suite passes. The macro `DE0_SD_MAX_HZ` (default 12.5 MHz) sets the limit; the cause of the 25 MHz failure was not looked into (the pad timing of the write data to the socket is the suspect; the DE0 has no `set_output_delay` for the SD pins). The reads are slower than at 25 MHz: `COPY *.* NL:` (about 4100 blocks, read only) took 2.6 s at 25 MHz (vm2), 3.4 s at 12.5 MHz (am4, 3 runs) and 4.6 s at 6.25 MHz (vm2) by the clock of the test script, which includes about 1.5 s of prompt overhead; the time of the last output byte, closer to the copy itself, is 1.1 s, 1.9 s and 3.1 s. The start-up identification clock of `SD.SYS` is 198 kHz at 50 MHz ([sdcard.md](sdcard.md)), the same as the QA7 ASYNC targets.
+**The card clock.** With `SD_MAX_HZ` 25 MHz (the QA7 value, card divider 2) the card is identified and read, but **every write fails**: `?PIP-F-Output error SY:X.TMP`, `?PIP-F-Directory I/O error` (vm2, the same card). With the clock limited to 6.25 MHz and to 12.5 MHz the suite passes. The macro `DE0_SD_MAX_HZ` (default 12.5 MHz) sets the limit. **The cause of the 25 MHz failure was found on 2027-01-01: the sample shift** (see "The card at 25 MHz" below); the default stays 12.5 MHz, the 25 MHz target is `f11_sdram_sd_rom_cp_25`. The reads are slower than at 25 MHz: `COPY *.* NL:` (about 4100 blocks, read only) took 2.6 s at 25 MHz (vm2), 3.4 s at 12.5 MHz (am4, 3 runs) and 4.6 s at 6.25 MHz (vm2) by the clock of the test script, which includes about 1.5 s of prompt overhead; the time of the last output byte, closer to the copy itself, is 1.1 s, 1.9 s and 3.1 s. The start-up identification clock of `SD.SYS` is 198 kHz at 50 MHz ([sdcard.md](sdcard.md)), the same as the QA7 ASYNC targets.
 
 Not done at 50 MHz: there is no ASYNC variant of those six targets (the SD controller is in the clock of the SoC, 50 MHz, and the SDRAM controller is synchronous with it); the QA7 `_cc` / ASYNC builds were made for CPU clocks of 85 to 115 MHz and DDR3. One boot and suite per CPU, not the 6 resets of the QA7 runs; no `COPY` timing per CPU. The faster clock with the SD controller in its own clock is the next section.
+
+### The card at 25 MHz: the sample shift (2027-01-01)
+
+The writes that failed at 25 MHz were all the blocks whose CRC ends with a 0 bit: **34 of 64 test blocks, the same ones on every run**, answered with an error in the CMD24 status (`04418118`). Reads were perfect (0 of 256 blocks differed
+from the reads at 12.5 MHz). The suspects on the list were not the cause: a clock pin delayed by half a period of the SoC clock (`wb_sdio` `CLK_NEG`, 34 errors as before), the FPGA's weak pull-ups and the maximum drive current on CMD and
+DAT0 (34), and the controller in the 100 MHz clock of the cache with the divider 3 (`f/4`, the QA7 way; meets timing with +3.3 ns, but 34 errors at 25 MHz **and at 12.5 MHz** there; the writes pass from 6.25 MHz down).
+
+**The cause is the sample point.** The PHY register (register 4) has the field 20:16, the sample shift: when the controller samples what the card sends back; without SERDES only bits 4:3 count, 0 .. 3 clocks of the controller clock.
+The controller resets it to 3 (`DEF_SAMPLE_SHIFT = 5'h18`), but `SD.SYS` and `tools/sdsrv.py` write the whole register with 0 there. The card's CRC status of a write is sampled too early at a fast clock. Tested on the card server
+(64 writes to a scratch area, reads compared with a slow read):
+
+| SD clock | Controller clock | Sample shift 0 | 1 | 2 | 3 |
+|----------|------------------|----------------|---|---|---|
+| 25 MHz (`f/2`, divider 2) | 50 MHz | 34 errors | 34 | 34 | **0** |
+| 25 MHz (`f/4`, divider 3) | 100 MHz (cache clock) | 34 | 34 | **0** | **0** |
+| 12.5 MHz (`f/4`, divider 3) | 50 MHz | 0 | | | |
+
+**The fix** is in the bridge, not in the software: `wb_sdio` has the parameter `SAMPLE_SHIFT` (default 0: the value the software writes, so no other board changes); when it is not 0, the field 20:16 is forced on every write of the PHY register, from
+the CPU and from `wb_sdsrv`. `de0_top.v` takes it from `DE0_SD_SHIFT`. Target **`f11_sdram_sd_rom_cp_25`** (`DE0_SD_MAX_HZ = 25000000`, `DE0_SD_SHIFT = 24` = shift 3, SD clock = SoC clock / 2): Quartus setup +2.25 ns, hold +0.278 ns, 9956 logic elements
+(65 %). Board, RT-11FB from the card: four files copied to `SD2:` and compared with `DIFFERENCES/BINARY`, all clean; 6 of 6 resets; **`COPY *.* NL:` of 144 files 1.31 s against 2.34 s at 12.5 MHz**. Not tried: the vm3 and the other CPUs at 25 MHz, RT-11XM
+at 25 MHz; the default of the other DE0 SD targets is still 12.5 MHz.
 
 ### The SoC at 80 MHz (66.7 MHz for the am4) with the SD controller in its own clock
 
@@ -373,5 +394,5 @@ Not checked: the physical switches and buttons and the 7-segment digits (only wh
 | Board | Terasic DE0, EP3C16F484C6 (speed grade 6), Quartus II 13.0sp1 in a container (`q13.sh`), RS-232 link at 460800 baud (a USB-RS232 adapter) |
 | Block RAM targets | all seven CPUs without and with `wb_dbg`, 65 to 120 MHz (vm1 95, vm2 120, vm3 95, lsi 85, t11 95, f11 115, am4 65), link test and debug soak on the board |
 | SDRAM | `<cpu>_sdram_rom` at 50 MHz; with one clock for the SoC and the cache (`_f80_as`) up to 80 MHz; with the cache in the SoC clock against the 100 MHz controller (`_cc<MHz>_as`) vm1 110, vm2 100, vm3 85, lsi 85, f11 105, am4 65 (67.86 with a finer ladder) MHz |
-| SD card | 1-bit socket, 64 GB SDXC, RT-11 from the card on vm1, vm2, vm3, lsi, f11, am4, 6 of 6 resets at every clock; the card runs at 12.5 MHz (writes fail at 25 MHz, cause unknown); RT-11XM with 2 MB and the copy engine on the f11 and the vm3 (`DE0_SDSRV` puts the volume on the card) |
-| Open | the 25 MHz card clock, a seed or exploration sweep of the Quartus builds, the t11 under RT-11 |
+| SD card | 1-bit socket, 64 GB SDXC, RT-11 from the card on vm1, vm2, vm3, lsi, f11, am4, 6 of 6 resets at every clock; the card runs at 12.5 MHz by default, at 25 MHz with the sample shift 3 (`f11_sdram_sd_rom_cp_25`: writes work, `COPY *.* NL:` 1.31 s); RT-11XM with 2 MB and the copy engine on the f11 and the vm3 (`DE0_SDSRV` puts the volume on the card) |
+| Open | the 25 MHz card clock for the other CPUs and as the default, a seed or exploration sweep of the Quartus builds, the t11 under RT-11 |

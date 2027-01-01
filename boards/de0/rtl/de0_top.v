@@ -156,9 +156,14 @@ wire        tty_end, tty_stb;    // debug (unused on the board)
 wire  [7:0] tty_dat;             //
 wire        uart_rts;            //
 
-// channel 2 (supervisor console): echo, a link test that needs no PDP-11
+// channel 2 (supervisor console): echo, a link test that needs no PDP-11; with DE0_SDSRV (and DE0_SDCOPY) the SD card for the host (wb_sdsrv, docs/sdsrv.md)
 wire  [7:0] ch2_data;
 wire        ch2_valid, ch2_ready;
+wire  [7:0] ch2_tx_data;
+wire        ch2_tx_valid, ch2_tx_ready;
+`ifndef DE0_SDSRV
+assign ch2_tx_data = ch2_data, ch2_tx_valid = ch2_valid, ch2_ready = ch2_tx_ready;   // the echo of the link test
+`endif
 // channel 1 (reader): bytes from the host are discarded, nothing is sent
 wire  [7:0] ch1_data;
 wire        ch1_valid;
@@ -362,9 +367,9 @@ wb_soc #(
    .ch2_rx_data_o(ch2_data),
    .ch2_rx_valid_o(ch2_valid),
    .ch2_rx_ready_i(ch2_ready),
-   .ch2_tx_data_i(ch2_data),
-   .ch2_tx_valid_i(ch2_valid),
-   .ch2_tx_ready_o(ch2_ready),
+   .ch2_tx_data_i(ch2_tx_data),
+   .ch2_tx_valid_i(ch2_tx_valid),
+   .ch2_tx_ready_o(ch2_tx_ready),
 
    .mux_rx_drops_o(),
    .mux_tx_drops_o(),
@@ -430,6 +435,22 @@ wire [21:0] cp_adr;               // the copy engine of wb_sdio: the second mast
 wire [15:0] cp_dat;
 wire        cp_cyc, cp_stb, cp_we, cp_ack, cp_gnt;
 wire  [1:0] cp_sel;
+// the second master of wb_sdio: with DE0_SDSRV the host drives the card through channel 2 of the link, without the CPU (wb_sdsrv)
+wire        sv_cyc, sv_stb, sv_we, sv_stall, sv_ack;
+wire  [3:0] sv_adr, sv_sel;
+wire [31:0] sv_dato, sv_dati;
+`ifdef DE0_SDSRV
+wb_sdsrv #(.CLK_HZ(SYSCLK)) sdsrv
+(
+   .clk_i(sys_clk_p), .rst_i(sys_rst),
+   .rx_data_i(ch2_data), .rx_valid_i(ch2_valid), .rx_ready_o(ch2_ready),
+   .tx_data_o(ch2_tx_data), .tx_valid_o(ch2_tx_valid), .tx_ready_i(ch2_tx_ready),
+   .m_cyc_o(sv_cyc), .m_stb_o(sv_stb), .m_we_o(sv_we), .m_adr_o(sv_adr), .m_dat_o(sv_dato), .m_sel_o(sv_sel),
+   .m_stall_i(sv_stall), .m_ack_i(sv_ack), .m_dat_i(sv_dati)
+);
+`else
+assign sv_cyc = 1'b0, sv_stb = 1'b0, sv_we = 1'b0, sv_adr = 4'h0, sv_dato = 32'h0, sv_sel = 4'h0;
+`endif
 
 // The SD.SYS configuration (as qa7_top.v and nano9k_top.v): 1-bit SD mode, BSWAP (FIFOAS / FIFOBS with the byte order of the PDP-11), the CSR with IE / INT / ERR at 17777474,
 // the interrupt and the copy engine (COPY = 1, docs/wb-sdcopy.md). The controller runs in the clock of the SoC (50 MHz): the SD clock is DE0_SD_MAX_HZ at most, 12.5 MHz.
@@ -447,7 +468,7 @@ wb_sdio #(.ADDR_W(22), .LGFIFO(10), .BSWAP(1), .CSR(1), .COPY(1), .CLK_HZ(SYSCLK
    .wb_cyc_i(x_cyc), .wb_stb_i(x_stb), .wb_we_i(x_we), .wb_sel_i(x_sel), .wb_ack_o(x_ack),
    .sd_clk_o(de0_sd_clk), .sd_cmd_io(de0_sd_cmd), .sd_dat_io(de0_sd_dat0), .irq_o(x_irq), .lvl_o(x_lvl), .init_i(x_init),
    .cp_adr_o(cp_adr), .cp_dat_o(cp_dat), .cp_cyc_o(cp_cyc), .cp_stb_o(cp_stb), .cp_we_o(cp_we), .cp_sel_o(cp_sel), .cp_ack_i(cp_ack), .cp_gnt_i(cp_gnt),
-   .m_cyc_i(1'b0), .m_stb_i(1'b0), .m_we_i(1'b0), .m_adr_i(4'h0), .m_dat_i(32'h0), .m_sel_i(4'h0), .m_stall_o(), .m_ack_o(), .m_dat_o()
+   .m_cyc_i(sv_cyc), .m_stb_i(sv_stb), .m_we_i(sv_we), .m_adr_i(sv_adr), .m_dat_i(sv_dato), .m_sel_i(sv_sel), .m_stall_o(sv_stall), .m_ack_o(sv_ack), .m_dat_o(sv_dati)
 );
 `else
 wb_sdio #(.ADDR_W(22), .LGFIFO(10)) sdcard

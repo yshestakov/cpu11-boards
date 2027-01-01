@@ -164,6 +164,7 @@ Tests (`tools/simh/xm_test.sh`, an 11/73 with 2 MB, the model of the branch `fea
 
 The registers of the engine cannot be read from a user job under XM (the I/O page is not mapped: `?MON-F-MMU fault`), so the test cannot print `CPSTA`; that the engine runs is shown by the handler trace above (each block of the boot reads gives a `GO`) and by the fault of the first build.
 **The vm3 on the same card** (target `vm3_ddr3_sd_rom_cp_cc85x_2m`, 85 MHz, 2 MB window, the handler with `SDCPY = 1`): `SHOW MEMORY` `MEMTOP 10000000` (917504 words of extended memory), `SHOW CONFIG` "PDP 11/34 Processor, 2048KB, MMU, EIS"; `SDSCAN` maps the volumes; `XMT` `000000` four times; `COPY` of four files to `SD2:` and `DIFFERENCES/BINARY` clean; `COPY *.* NL:` 146 files in 1.15 s; 6 of 6 resets clean. The build misses setup by 0.054 ns (see [board-qa7.md](board-qa7.md)).
+**The DE0** (`f11_sdram_sd_rom_cp` and `vm3_sdram_sd_rom_cp`, 50 MHz, the card at 12.5 MHz, the handler with `SDCPY = 1`): the same card layout (`SD0` = `SYS.DSK`, `SD1` = `DISK1.DSK` the XM system, `SD2` scratch), written through `wb_sdsrv` on channel 2 (`vm2_sdram_sd_srv`); `MEMTOP` 2 MB, `XMT` `000000` four times, copies and `DIFFERENCES/BINARY` clean, `COPY *.* NL:` 2.34 s (f11) and 2.12 s (vm3), 6 of 6 resets each ([board-de0.md](board-de0.md)).
 **Not done:** the speed (a word costs two monitor calls for a write and one for a read: slower than the FB handler), SJ under XM does not exist, XM on the other CPUs (not tried).
 
 ## 6. The CSR bit ERR (change in `wb_sdio`, decision 1)

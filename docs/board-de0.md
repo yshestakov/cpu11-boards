@@ -319,6 +319,21 @@ Every run: RT-11FB boots from the card, the four `COPY` + `DIFFERENCES/BINARY` a
   The highest clock that meets the timing is **67.86 MHz**, 2.9 MHz above the 65 MHz target (and above the 66.7 MHz of the one-clock build); every build that meets the timing passes 6 of 6 resets with four clean `DIFFERENCES` and 15349 free blocks each time. Not every clock can be built: the two outputs of `de0_pll_soc` that matter, the SoC clock and the 50 MHz of the SD controller, come from one VCO, so the VCO must be a multiple of 50 MHz (300 to 1300 MHz) and the SoC clock that VCO divided by an integer (50 * k / C): 66.25 and 67.5 MHz are not of that form, 66.67, 67.65, 67.86, 68.18 and 69.23 MHz are (the rule is concluded from the fitter's error, the list of the clocks was not checked against the datasheet). The setup slack is not monotonic in the clock (+0.446 ns at 66.67 MHz, +0.518 ns at 67.65 MHz, +0.263 ns at 67.86 MHz): every clock is a separate fit, and the placement differs from build to build, so the limit found is that of these fits, not a sharp one. The committed target stays at 65 MHz (`am4_sdram_sd_rom_cp_cc65_as`); there is no target for 67.86 MHz.
 - **Not done:** a finer ladder for the other five CPUs (the am4 gained 2.9 MHz over the 5 MHz step); a series longer than 6 resets per CPU; the phase of the chip clock (0 ps) was not swept again; a longer test with the CPU busy (the suite is I/O bound); the t11.
 
+### RT-11XM and the copy engine with 2 MB of RAM (2027-01-01)
+
+The `<cpu>_sdram_sd_rom_cp` targets of the f11 and the vm3 already have the 2 MB window (`DE0_MEM_AW = 20`) and the copy engine, so RT-11XM needs no new build: the XM system is a volume on the card, and the handler on it is built with `SDCPY = 1` ([rt11_sd.md](rt11_sd.md) 5.4).
+What was missing was a way to put that volume on the card of the board. **`DE0_SDSRV`** (target `vm2_sdram_sd_srv`: the vm2 `_sd_rom_cp` with channel 2 of the link as `wb_sdsrv`, [sdsrv.md](sdsrv.md)) gives the host the card without a CPU: 8857 logic elements, setup slack +2.8 ns at 50 MHz; the bridge runs at 458000 baud, the tool with `--one-bit --divider 3` (the card clock stays 12.5 MHz).
+
+| Step | Result |
+|------|--------|
+| the card (64 GB SanDisk SN64G) | `SYS.DSK` at LBA `0x10300`, `DISK1.DSK` and `DISK2.DSK` of size 0 (made by `dd if=/dev/null`): `sdsrv_volume.py alloc` gave them 20481 and 4096 blocks (clusters 88 .. 168 and 169 .. 184; `fsck.exfat -n` of the metadata is clean before and after) |
+| the XM image in `DISK1.DSK` | 20481 blocks written and verified (about an hour with three reads of every block at 10 KB/s, before the streaming read of [sdsrv.md](sdsrv.md)), the boot record names `DISK1.DSK` |
+| `f11_sdram_sd_rom_cp` (9961 logic elements, 65 %, setup +2.555 ns) | RT-11XM boots ("Booted from SD0:RT11XM"), `SHOW CONFIG` 2048 KB; `XMT` `000000` four times; four files copied to `SD2:` and `DIFFERENCES/BINARY` clean; `COPY *.* NL:` 145 files in 2.34 s; 6 of 6 resets |
+| `vm3_sdram_sd_rom_cp` (9979 logic elements, 65 %, setup +2.495 ns) | the same: "PDP 11/34 Processor", 2048 KB, `XMT`, copies clean, `COPY *.* NL:` 2.12 s, 6 of 6 resets |
+| the way back | the boot record of `SYS.DSK` written back from the saved sector 1; RT-11FB boots again on the f11 |
+
+The SD clock is 12.5 MHz on the DE0 (25 MHz on the QA7), so `COPY *.* NL:` takes twice as long as on the QA7 (1.15 to 1.18 s).
+
 ## What was checked
 
 | Check | Result |
@@ -358,5 +373,5 @@ Not checked: the physical switches and buttons and the 7-segment digits (only wh
 | Board | Terasic DE0, EP3C16F484C6 (speed grade 6), Quartus II 13.0sp1 in a container (`q13.sh`), RS-232 link at 460800 baud (a USB-RS232 adapter) |
 | Block RAM targets | all seven CPUs without and with `wb_dbg`, 65 to 120 MHz (vm1 95, vm2 120, vm3 95, lsi 85, t11 95, f11 115, am4 65), link test and debug soak on the board |
 | SDRAM | `<cpu>_sdram_rom` at 50 MHz; with one clock for the SoC and the cache (`_f80_as`) up to 80 MHz; with the cache in the SoC clock against the 100 MHz controller (`_cc<MHz>_as`) vm1 110, vm2 100, vm3 85, lsi 85, f11 105, am4 65 (67.86 with a finer ladder) MHz |
-| SD card | 1-bit socket, 64 GB SDXC, RT-11 from the card on vm1, vm2, vm3, lsi, f11, am4, 6 of 6 resets at every clock; the card runs at 12.5 MHz (writes fail at 25 MHz, cause unknown) |
+| SD card | 1-bit socket, 64 GB SDXC, RT-11 from the card on vm1, vm2, vm3, lsi, f11, am4, 6 of 6 resets at every clock; the card runs at 12.5 MHz (writes fail at 25 MHz, cause unknown); RT-11XM with 2 MB and the copy engine on the f11 and the vm3 (`DE0_SDSRV` puts the volume on the card) |
 | Open | the 25 MHz card clock, a seed or exploration sweep of the Quartus builds, the t11 under RT-11 |

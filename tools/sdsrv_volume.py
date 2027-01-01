@@ -61,11 +61,14 @@ class RemoteCard:
             out += self.cache[i]
         return out
 
+    def matches(self, lba, expected):
+        """One read; only when it differs the voted read decides (the card flips a bit in some reads of some blocks)."""
+        return self.c.read_block(lba, agree=False) == expected or self.c.read_block(lba) == expected
+
     def write_block(self, lba, data):
         assert len(data) == SECTOR
         self.c.write_block(lba, data)
-        back = self.c.read_block(lba)
-        if back != data:
+        if not self.matches(lba, data):
             raise rm.MapError('verify failed at sector %d' % lba)
         self.cache[lba] = data
 
@@ -219,7 +222,7 @@ def cmd_put(card, a):
         raise rm.MapError('%s exists: the backup would be overwritten' % a.backup)
     with open(a.backup, 'wb') as b:
         for i in range(n):
-            b.write(card.c.read_block(start + i))
+            b.write(card.c.read_block(start + i, agree=a.vote_backup))
             if i % 64 == 63 or i == n - 1:
                 print('\rbackup %d / %d blocks' % (i + 1, n), end='', file=sys.stderr, flush=True)
     print(file=sys.stderr)
@@ -247,8 +250,8 @@ def put_changed(card, a, start, data, n):
         raise rm.MapError('%s exists: the backup would be overwritten' % a.backup)
     cur = {}
     for i in diff:                                                # the card must hold OLD there: nothing is written otherwise
-        cur[i] = card.c.read_block(start + i)
-        if cur[i] != old[i * SECTOR:(i + 1) * SECTOR]:
+        cur[i] = old[i * SECTOR:(i + 1) * SECTOR]
+        if not card.matches(start + i, cur[i]):
             raise rm.MapError('block %d of %s is not what %s has: the card was changed, nothing written' % (i, a.name, a.changed_from))
     with open(a.backup, 'wb') as b:
         for i in diff:
@@ -325,6 +328,7 @@ def main(argv=None):
     q.add_argument('file')
     q.add_argument('--backup')
     q.add_argument('--changed-from')
+    q.add_argument('--vote-backup', action='store_true', help='read every block of the backup three times (default: once, the extent is free space)')
     q.add_argument('--yes-write', action='store_true')
     q = sub.add_parser('restore')
     q.add_argument('file')

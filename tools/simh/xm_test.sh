@@ -10,6 +10,7 @@
 #   fs:   INITIALIZE, COPY and DIFFERENCES on SD0:
 #   boot: the layout of the owner's card: SD0 = SYS.DSK (FB, not touched), the XM system in SD1 = DISK1.DSK, a scratch SD2 = DISK2.DSK; the boot record
 #         names DISK1.DSK, RT-11XM boots from it (the board-like machine 11/73, 2 MB, the tape lib/soc/tst/sdboot_nano.lda), SDSCAN, XMT, COPY, DIFFERENCES
+# SDCPY=1: SD.SYS with the option SDCPY = 1 (the model of wb_sdio has no copy engine, so only the assembly and the link are checked: the board runs it).
 # Environment as sd_test.sh: SIMH (a pdp11 of the fork, branch feat/pdp11-sdio-multi or later), RT11_BASE (RT-11 V5.3 on an RL02 image after
 # the first boot dialogue), RT11_SCRIPTS, WORK, MKFS_EXFAT. The XM monitor is booted from a copy of RT11_BASE (COPY/BOOT of RT11XM.SYS).
 set -e
@@ -60,7 +61,12 @@ INI xm.ini xm.dsk
 [ -f card0.img ] || python3 "$HERE/make_card.py" card0.img --mb 64 --volume A.DSK:2048 --volume B.DSK:1024 --volume C.DSK:1024 --ini 'SD0=A.DSK\nSD1=B.DSK\nSD2=C.DSK' >/dev/null
 cp card0.img card.img
 DO xm.ini "COPY/BOOT DL0:RT11XM.SYS DL0:" "SQUEEZE/NOQUERY DL0:" > setup.txt || true
-for f in "$REPO/rt11/SD.MAC" "$REPO/rt11/SDSCAN.MAC" "$REPO/rt11/test/SDT.MAC" "$REPO/rt11/test/SDSET.MAC" "$REPO/rt11/test/XMT.MAC" XMTIM.MAC; do put xm.dsk "$f"; done
+SDSRC="$REPO/rt11/SD.MAC"
+if [ "${SDCPY:-0}" = 1 ]; then   # the option SDCPY = 1: the copy engine (the model of wb_sdio has none: only the assembly and the link are checked, and the board runs it)
+  mkdir -p cpy; sed 's/^SDCPY\t= 0/SDCPY\t= 1/' "$SDSRC" > cpy/SD.MAC; SDSRC="$PWD/cpy/SD.MAC"
+  grep -q '^SDCPY.= 1' "$SDSRC" || { echo "SDCPY option not set"; exit 1; }
+fi
+for f in "$SDSRC" "$REPO/rt11/SDSCAN.MAC" "$REPO/rt11/test/SDT.MAC" "$REPO/rt11/test/SDSET.MAC" "$REPO/rt11/test/XMT.MAC" XMTIM.MAC; do put xm.dsk "$f"; done
 BUILD=("MACRO/OBJECT:SDX XMTIM+SD" "LINK/EXECUTE:SDX.SYS SDX" "INSTALL SD" "LOAD SD" "MACRO SDSET" "LINK SDSET" "MACRO SDSCAN" "LINK SDSCAN")
 fail=0
 bad=0

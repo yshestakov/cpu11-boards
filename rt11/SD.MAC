@@ -24,12 +24,6 @@
 	.DRPTR
 	.DREST	CLASS=DVC.DK
 
-	.IF NE MMG$T
-	.IF NE SDCPY
-	.ERROR	SDCPY with MMG$T: the copy engine writes to the memory of the handler, not to the user buffer of XM
-	.ENDC
-	.ENDC
-
 ; wb_sdio registers (every one is 32 bits: the low half at +0, the high half at +2; the write of the high half does the write, the
 ; read of the low half does the read, so low first, always)
 SDCMD	= SD$CSR		; command word and its status
@@ -542,18 +536,29 @@ SDMEV:	CMP	R0,#2
 	MOV	#1,SDCPW		; the event of the next block (or of CMD12); +1 for the copy by the engine
 	CMP	R4,#256.
 	BNE	9$			; a part of a block: the CPU copies it
+	.IF EQ MMG$T
 	BIT	#1,SDBUF
 	BNE	9$			; an odd buffer address: the CPU copies it
 	MOV	SDBUF,@#SDCPAL		; the engine: the next command is out and the pointer is at 0;
 				; until CPINT nothing may be written to CMD or read from a FIFO
 	CLR	@#SDCPAH
+	.IFF
+	MOV	SDCQE,R0
+	BIT	#1,Q$BUFF(R0)
+	BNE	9$			; an odd buffer address: the CPU copies it
+	JSR	PC,SDXPH		; XM: CPADR = the physical address of the user buffer
+	.ENDC
 	MOV	#128.,@#SDCPCN
 	MOV	#1,R0
 	TST	SDFPAR
 	BEQ	10$
 	MOV	#3,R0			; FIFO B
 10$:	MOV	R0,@#SDCPCT		; GO
+	.IF EQ MMG$T
 	ADD	#1000,SDBUF		; the buffer after the block
+	.IFF
+	JSR	PC,SDXAD		; XM: the user pointer (Q$BUFF, Q$PAR) after the block
+	.ENDC
 	INC	SDCPW
 	BR	11$
 9$:
@@ -623,7 +628,11 @@ SDMGT:	TST	SDNA
 	JMP	SDMEV
 ; the copy of a block failed: the buffer, the count and the sector go back by one block
 ; (the last block has not advanced the sector)
-SDCPRB:	SUB	#1000,SDBUF
+SDCPRB:	.IF EQ MMG$T
+	SUB	#1000,SDBUF
+	.IFF
+	JSR	PC,SDXBK		; XM: the user pointer back by one block
+	.ENDC
 	ADD	#256.,SDREM
 	CMP	SDMUL,#2
 	BEQ	1$
@@ -896,6 +905,62 @@ UPUTW:	MOV	R1,-(SP)
 	MOV	(SP)+,R2
 	MOV	(SP)+,R1
 	RTS	PC
+	.IF NE MMG$T
+	.IF NE SDCPY
+; SDXPH: CPADR = the 22-bit physical address of the user buffer: Q$PAR * 100 (the page address register of the
+; window, in 64 byte units) plus the offset in the window (Q$BUFF is 20000 .. 37777, as $PTWRD uses it).
+; The result of $MPPTR is not used: on the board it gave 4 times the offset for a buffer that is not at the
+; start of the window. All registers are kept
+SDXPH:	MOV	R0,-(SP)
+	MOV	R1,-(SP)
+	MOV	R2,-(SP)
+	MOV	R3,-(SP)
+	MOV	SDCQE,R0
+	MOV	Q$PAR(R0),R1
+	MOV	Q$BUFF(R0),R2
+	BIC	#160000,R2		; the offset in the window
+	MOV	R1,R3
+	SWAB	R3
+	BIC	#177400,R3
+	ASR	R3
+	ASR	R3			; bits 21:16 = PAR >> 10
+	ASL	R1
+	ASL	R1
+	ASL	R1
+	ASL	R1
+	ASL	R1
+	ASL	R1			; bits 15:0 = PAR << 6
+	ADD	R2,R1
+	ADC	R3
+	MOV	R1,@#SDCPAL
+	MOV	R3,@#SDCPAH
+	MOV	(SP)+,R3
+	MOV	(SP)+,R2
+	MOV	(SP)+,R1
+	MOV	(SP)+,R0
+	RTS	PC
+; SDXAD: the user pointer one block (1000) on, as $PTWRD does: the window is 20000 .. 37777, a carry into bit 14 goes to Q$PAR
+SDXAD:	MOV	R0,-(SP)
+	MOV	SDCQE,R0
+	ADD	#1000,Q$BUFF(R0)
+	BIT	#40000,Q$BUFF(R0)
+	BEQ	1$
+	SUB	#20000,Q$BUFF(R0)
+	ADD	#200,Q$PAR(R0)
+1$:	MOV	(SP)+,R0
+	RTS	PC
+; SDXBK: the user pointer one block back (the copy of the block failed)
+SDXBK:	MOV	R0,-(SP)
+	MOV	SDCQE,R0
+	SUB	#1000,Q$BUFF(R0)
+	CMP	Q$BUFF(R0),#20000
+	BHIS	2$
+	ADD	#20000,Q$BUFF(R0)	; below 20000: the page before
+	SUB	#200,Q$PAR(R0)
+2$:	MOV	(SP)+,R0
+	RTS	PC
+	.ENDC
+	.ENDC
 ; XIN: SDXCN words of the user buffer into HBUF, once per sector (SDXIN)
 XIN:	TST	SDXIN
 	BNE	9$

@@ -381,12 +381,24 @@ The card: a 64 GB SDXC card with an exFAT partition, `RT11SDIO.INI`, `SYS.DSK` (
 
 The f11 is the largest design (11.4 k LUTs of 20800), the am4 the smallest in LUTs with the most block RAM. The f11 at 115 MHz and the vm1 at 125 MHz run with a 64-clock bus timer against a DDR3 worst case of 570 ns (66 clocks at 115 MHz) without a timeout (21486 and 24655 accesses over 62 clocks in 6 resets). The vm2 at 100 MHz with the bridge in `ui_clk` is at the edge of timing with every change (+0.142, -0.001, -0.203 ns in three builds; the path is in the CPU core).
 
+### RT-11XM on the f11 with a 2 MB window (2027-01-01)
+
+The XM monitor needs extended memory: its startup (`BSTRAP`) switches the MMU to 22 bits and steps the window at APR 6 through memory until a trap 4 (a bus timeout) or the I/O page, so the size it reports is the size of the window. The `_ddr3_sd_rom_cp` targets decode 64 KB (`QA7_MEM_AW = 15`): RT-11XM boots from the card and reads, but `SHOW CONFIG` says 64 KB and a program cannot create a region (`.CRRG failed`). Target **`f11_ddr3_sd_rom_cp_2m`** is the same design with `QA7_MEM_AW = 20` (2 MB of the DDR3 behind the cache bridge; nothing answers above it, so the scan ends with the trap 4; no aliasing).
+
+| | |
+|-|-|
+| Build (Vivado 2023.2) | setup slack +0.347 ns, hold +0.011 ns, 100 MHz, 11365 LUTs (54.6 %), 8125 registers, 4 block RAM tiles (as the 64 KB target) |
+| Boot | `SHOW MEMORY`: `MEMTOP 10000000`, 917504 words of extended memory (`VM`); `SDSCAN` maps the three volumes |
+| Tests | `XMT` (a virtual job, a window of extended memory): `WR3`, `RD3`, `RD1x3`, `SIZE` all `000000`; `COPY` of four files to a scratch volume and `DIFFERENCES/BINARY`: no differences; `COPY *.* NL:` 146 files in 1.18 s; 6 of 6 resets; with the handler built with `SDCPY = 1` (the copy engine gets the physical address of the user buffer, [rt11_sd.md](rt11_sd.md) 5.4) |
+
+The card is the one of the board (a 64 GB SDXC card): `DISK1.DSK` holds the XM system and the boot record names it, `SYS.DSK` (RT-11FB) is untouched; the volumes were written through the CPU-less bridge (`tools/sdsrv_volume.py`, [sdsrv.md](sdsrv.md)), so the card never left the board. To go back to FB: `sdsrv_volume.py boot --restore <the saved sector 1> --yes-write` with the `vm2_ddr3_sd4_srv` bitstream.
+
 ## Summary
 
 | Question | Answer |
 |----------|--------|
 | Board | QMTech QA7 (Artix-7 XC7A35T), CP2102 USB-UART at 925000 baud, microSD slot with 4 data lines, DDR3 |
 | Best clocks of the seven CPUs (plain, link test and board) | vm1 125, vm2 100 (95 recommended), vm3 85, lsi 85, am4 90, t11 75, f11 115 MHz; with `wb_dbg`: vm1 100, vm2 95, vm3 85, lsi 85, am4 90, t11 75, f11 110 MHz (the table at the top) |
-| RT-11 from the SD card | vm1, vm2, vm3, lsi, f11, am4 at 85 to 125 MHz with the DDR3 cache in the SoC clock and the SD controller in its own clock; 6 of 6 resets each; the t11 not built |
+| RT-11 from the SD card | vm1, vm2, vm3, lsi, f11, am4 at 85 to 125 MHz with the DDR3 cache in the SoC clock and the SD controller in its own clock; 6 of 6 resets each; the t11 not built; RT-11XM on the f11 (`f11_ddr3_sd_rom_cp_2m`, 2 MB window, 100 MHz) |
 | What limits the clock | the CPU core (the vm1 `mj_reg`, the f11 MMU RAM, the am4 microcode ROM, the vm3 MMU path), `wb_dbg` comparators; the strategy matters as much as the clock |
 | Lessons | the card must not run above 25 MHz in the default speed mode; a level interrupt as an edge strands an event; a clock that is not a ratio of `ui_clk` needs the cache in the SoC clock; check the slack after every RTL change |

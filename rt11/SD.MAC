@@ -1,7 +1,7 @@
 ; SPDX-License-Identifier: MIT
 ;
 ; SD.SYS - RT-11 V5.3 handler for volumes on the SD card behind wb_sdio of the cpu11-boards SoC
-; (the FB monitor was tested, SJ should work, XM is not supported)
+; (FB tested, SJ should work; XM: assemble with a prefix file that sets BF = 1, MMG$T = 1, TIM$IT = 1, see the XM section below)
 ; (docs/rt11_sd.md, section 5): up to 8 units, every unit a contiguous run of sectors of the card (the table UNTBL, loaded by
 ; the special function SETTBL, for instance by SD_SCAN), programmed I/O through the FIFO, one 512 byte sector per command,
 ; the interrupt (vector 200, BR5) means "command done".
@@ -115,7 +115,14 @@ SDI0:	MOVB	Q$UNIT(R5),R4		; the unit is in bits 0..2 of the byte
 	ADD	R2,R3
 	CMP	R3,R1
 	BHI	SDHERR			; the transfer runs past the end of the unit
+	.IF EQ MMG$T
 	MOV	Q$BUFF(R5),SDBUF
+	.IFF
+	MOV	PC,R0			; XM: the sectors go through the buffer HBUF of the handler (the user buffer: UGETW, UPUTW)
+	ADD	#HBUF-.,R0
+	MOV	R0,SDBUF
+	CLR	SDXIN
+	.ENDC
 	MOV	(R4),SDLBL		; LBA = START + block
 	MOV	2(R4),SDLBH
 	ADD	R2,SDLBL
@@ -142,7 +149,9 @@ SDEOF:	MOV	SDCQE,R5
 SDEXIT:	.DRFIN	SD
 
 ; ---- special functions (initiation context) ----
-SPECL:	MOV	Q$BUFF(R5),R1		; the user buffer
+SPECL:	.IF EQ MMG$T
+	MOV	Q$BUFF(R5),R1		; the user buffer
+	.ENDC
 	CMP	R0,#373
 	BEQ	SPSIZ
 	CMP	R0,#200
@@ -156,7 +165,12 @@ SPECL:	MOV	Q$BUFF(R5),R1		; the user buffer
 	CMP	R0,#204
 	BEQ	SPLST
 	BR	SDHERR
-SPSIZ:	MOV	4(R4),(R1)
+SPSIZ:	.IF EQ MMG$T
+	MOV	4(R4),(R1)
+	.IFF
+	MOV	4(R4),R0
+	JSR	PC,UPUTW
+	.ENDC
 	BR	SDEXIT
 SPSET:	MOV	PC,R2
 	ADD	#UNTBL-.,R2
@@ -164,30 +178,67 @@ SPSET:	MOV	PC,R2
 	TST	SDBTF
 	BEQ	1$
 	ADD	#10,R2			; entry 0 came from the boot record of the card: it is the system volume, keep it
+	.IF EQ MMG$T
 	ADD	#10,R1
+	.IFF
+	MOV	#4,R0
+8$:	MOV	R0,-(SP)
+	JSR	PC,UGETW		; XM: skip the 4 words of entry 0 in the user buffer
+	MOV	(SP)+,R0
+	DEC	R0
+	BNE	8$
+	.ENDC
 	SUB	#4,R3
-1$:	MOV	(R1)+,(R2)+
+1$:	.IF EQ MMG$T
+	MOV	(R1)+,(R2)+
+	.IFF
+	JSR	PC,UGETW
+	MOV	R0,(R2)+
+	.ENDC
 	DEC	R3
 	BNE	1$
 	BR	SDEXIT
 SPGET:	MOV	PC,R2
 	ADD	#UNTBL-.,R2
 	MOV	#32.,R3
-1$:	MOV	(R2)+,(R1)+
+1$:	.IF EQ MMG$T
+	MOV	(R2)+,(R1)+
+	.IFF
+	MOV	(R2)+,R0
+	JSR	PC,UPUTW
+	.ENDC
 	DEC	R3
 	BNE	1$
 	BR	SDEXIT
 SPHI:	MOV	@R5,SDRHI
 	BR	SDEXIT
-SPLST:	MOV	SDLSL,(R1)+
+SPLST:	.IF EQ MMG$T
+	MOV	SDLSL,(R1)+
 	MOV	SDLSH,(R1)
+	.IFF
+	MOV	SDLSL,R0
+	JSR	PC,UPUTW
+	MOV	SDLSH,R0
+	JSR	PC,UPUTW
+	.ENDC
 	BR	SDEXIT
 SPRAW:	CLR	SDWR
 	MOV	#256.,SDREM
+	.IF NE MMG$T
+	MOV	PC,R1
+	ADD	#HBUF-.,R1
+	.ENDC
 	MOV	R1,SDBUF
+	.IF NE MMG$T
+	CLR	SDXIN
+	.ENDC
 	MOV	@R5,SDLBL
 	MOV	SDRHI,SDLBH
+	.IF EQ MMG$T
 	BR	SDQGO
+	.IFF
+	JMP	SDQGO			; XM: out of the range of a branch
+	.ENDC
 
 ; ---- fork level: start the command for the current sector ----
 SDGO:	MOV	#SDCLR,@#SDCSR	; clear INT, IE = 1 (MOV: bit 7 is write-1-to-clear)
@@ -224,7 +275,11 @@ SDWRB:	MOV	R1,-(SP)		; write: the data go into the FIFO first, then CMD24
 	CMP	R4,#256.
 	BLOS	3$
 	MOV	#256.,R4		; the words of this sector
-3$:	MOV	#128.,R5
+3$:	.IF NE MMG$T
+	MOV	R4,SDXCN
+	JSR	PC,XIN			; XM: the user words into HBUF (once per sector: a retry uses HBUF again)
+	.ENDC
+	MOV	#128.,R5
 4$:	JSR	PC,GETW			; the first byte of the card is the low byte of a word
 	MOV	R0,R1
 	JSR	PC,GETW
@@ -323,6 +378,9 @@ SDONE1:
 	BLOS	1$
 	MOV	#256.,R4
 1$:	MOV	R4,R0
+	.IF NE MMG$T
+	MOV	R4,SDXCN
+	.ENDC
 	TST	SDWR
 	BNE	5$			; a write: nothing to copy
 	MOV	SDBUF,R3
@@ -339,7 +397,11 @@ SDONE1:
 	MOV	(R1),(R3)+
 	DEC	R2
 	BNE	12$
+	.IF EQ MMG$T
 	MOV	R3,SDBUF
+	.IFF
+	JSR	PC,XOUT
+	.ENDC
 	BR	6$
 	.ENDC
 	.IF NE SDSWP
@@ -361,10 +423,18 @@ SDONE1:
 	MOV	R1,(R3)+
 4$:	DEC	R2
 	BNE	2$
+	.IF EQ MMG$T
 	MOV	R3,SDBUF
+	.IFF
+	JSR	PC,XOUT
+	.ENDC
 	BR	6$
-5$:	ADD	R4,SDBUF		; R4 = words moved: the buffer advances by twice that
+5$:	.IF EQ MMG$T
+	ADD	R4,SDBUF		; R4 = words moved: the buffer advances by twice that
 	ADD	R4,SDBUF
+	.IFF
+	CLR	SDXIN			; XM: the sector is written, the next one is read from the user buffer
+	.ENDC
 6$:	MOV	SDREM,R0
 	CMP	R0,#256.
 	BLOS	7$
@@ -466,18 +536,29 @@ SDMEV:	CMP	R0,#2
 	MOV	#1,SDCPW		; the event of the next block (or of CMD12); +1 for the copy by the engine
 	CMP	R4,#256.
 	BNE	9$			; a part of a block: the CPU copies it
+	.IF EQ MMG$T
 	BIT	#1,SDBUF
 	BNE	9$			; an odd buffer address: the CPU copies it
 	MOV	SDBUF,@#SDCPAL		; the engine: the next command is out and the pointer is at 0;
 				; until CPINT nothing may be written to CMD or read from a FIFO
 	CLR	@#SDCPAH
+	.IFF
+	MOV	SDCQE,R0
+	BIT	#1,Q$BUFF(R0)
+	BNE	9$			; an odd buffer address: the CPU copies it
+	JSR	PC,SDXPH		; XM: CPADR = the physical address of the user buffer
+	.ENDC
 	MOV	#128.,@#SDCPCN
 	MOV	#1,R0
 	TST	SDFPAR
 	BEQ	10$
 	MOV	#3,R0			; FIFO B
 10$:	MOV	R0,@#SDCPCT		; GO
+	.IF EQ MMG$T
 	ADD	#1000,SDBUF		; the buffer after the block
+	.IFF
+	JSR	PC,SDXAD		; XM: the user pointer (Q$BUFF, Q$PAR) after the block
+	.ENDC
 	INC	SDCPW
 	BR	11$
 9$:
@@ -547,7 +628,11 @@ SDMGT:	TST	SDNA
 	JMP	SDMEV
 ; the copy of a block failed: the buffer, the count and the sector go back by one block
 ; (the last block has not advanced the sector)
-SDCPRB:	SUB	#1000,SDBUF
+SDCPRB:	.IF EQ MMG$T
+	SUB	#1000,SDBUF
+	.IFF
+	JSR	PC,SDXBK		; XM: the user pointer back by one block
+	.ENDC
 	ADD	#256.,SDREM
 	CMP	SDMUL,#2
 	BEQ	1$
@@ -571,7 +656,10 @@ SDMBZ:	MOV	#40,R3			; wait until CMD12 and the card are idle (an early interrupt
 	BNE	1$
 4$:	RTS	PC
 ; R4 = the words of this block (256 or less), the FIFO is the one of SDFSL / SDFSH; all 128 double words are read
-SDMCP:	MOV	SDBUF,R3
+SDMCP:	.IF NE MMG$T
+	MOV	R4,SDXCN
+	.ENDC
+	MOV	SDBUF,R3
 	MOV	SDFSL,R0
 	MOV	SDFSH,R1
 	CMP	R4,#256.
@@ -597,7 +685,11 @@ SDMCP:	MOV	SDBUF,R3
 	MOV	R5,(R3)+
 7$:	DEC	R2
 	BNE	4$
-5$:	MOV	R3,SDBUF
+5$:	.IF EQ MMG$T
+	MOV	R3,SDBUF
+	.IFF
+	JSR	PC,XOUT			; XM: the block goes to the user buffer
+	.ENDC
 	RTS	PC
 	.ENDC
 
@@ -774,6 +866,136 @@ SDBREC:	TST	SDCRD
 9$:	RTS	PC
 SDMAG:	.ASCII	/RT11SDBT/
 
+	.IF NE MMG$T
+; ---- XM: the user buffer is not addressable by the handler, the monitor routines reach it through the queue element ----
+; $GTBYT, $PTBYT, $PTWRD (pointers filled in when the handler is installed): R4 = the queue element, the byte or word is on the
+; stack (the routine pops it for $PTBYT and $PTWRD, pushes it for $GTBYT), Q$BUFF advances.
+; UGETW and UPUTW keep all registers except R0.
+; UGETW: R0 = the next word of the user buffer
+UGETW:	MOV	R1,-(SP)
+	MOV	R2,-(SP)
+	MOV	R3,-(SP)
+	MOV	R4,-(SP)
+	MOV	R5,-(SP)
+	MOV	SDCQE,R4
+	JSR	PC,@$GTBYT		; the low byte stays on the stack
+	JSR	PC,@$GTBYT		; the high byte on top
+	MOV	(SP)+,R0
+	SWAB	R0
+	BIC	#377,R0
+	BISB	(SP)+,R0
+	MOV	(SP)+,R5
+	MOV	(SP)+,R4
+	MOV	(SP)+,R3
+	MOV	(SP)+,R2
+	MOV	(SP)+,R1
+	RTS	PC
+; UPUTW: R0 = the word for the next place of the user buffer
+UPUTW:	MOV	R1,-(SP)
+	MOV	R2,-(SP)
+	MOV	R3,-(SP)
+	MOV	R4,-(SP)
+	MOV	R5,-(SP)
+	MOV	SDCQE,R4
+	MOV	R0,-(SP)
+	JSR	PC,@$PTWRD
+	MOV	(SP)+,R5
+	MOV	(SP)+,R4
+	MOV	(SP)+,R3
+	MOV	(SP)+,R2
+	MOV	(SP)+,R1
+	RTS	PC
+	.IF NE MMG$T
+	.IF NE SDCPY
+; SDXPH: CPADR = the 22-bit physical address of the user buffer: Q$PAR * 100 (the page address register of the
+; window, in 64 byte units) plus the offset in the window (Q$BUFF is 20000 .. 37777, as $PTWRD uses it).
+; The result of $MPPTR is not used: on the board it gave 4 times the offset for a buffer that is not at the
+; start of the window. All registers are kept
+SDXPH:	MOV	R0,-(SP)
+	MOV	R1,-(SP)
+	MOV	R2,-(SP)
+	MOV	R3,-(SP)
+	MOV	SDCQE,R0
+	MOV	Q$PAR(R0),R1
+	MOV	Q$BUFF(R0),R2
+	BIC	#160000,R2		; the offset in the window
+	MOV	R1,R3
+	SWAB	R3
+	BIC	#177400,R3
+	ASR	R3
+	ASR	R3			; bits 21:16 = PAR >> 10
+	ASL	R1
+	ASL	R1
+	ASL	R1
+	ASL	R1
+	ASL	R1
+	ASL	R1			; bits 15:0 = PAR << 6
+	ADD	R2,R1
+	ADC	R3
+	MOV	R1,@#SDCPAL
+	MOV	R3,@#SDCPAH
+	MOV	(SP)+,R3
+	MOV	(SP)+,R2
+	MOV	(SP)+,R1
+	MOV	(SP)+,R0
+	RTS	PC
+; SDXAD: the user pointer one block (1000) on, as $PTWRD does: the window is 20000 .. 37777, a carry into bit 14 goes to Q$PAR
+SDXAD:	MOV	R0,-(SP)
+	MOV	SDCQE,R0
+	ADD	#1000,Q$BUFF(R0)
+	BIT	#40000,Q$BUFF(R0)
+	BEQ	1$
+	SUB	#20000,Q$BUFF(R0)
+	ADD	#200,Q$PAR(R0)
+1$:	MOV	(SP)+,R0
+	RTS	PC
+; SDXBK: the user pointer one block back (the copy of the block failed)
+SDXBK:	MOV	R0,-(SP)
+	MOV	SDCQE,R0
+	SUB	#1000,Q$BUFF(R0)
+	CMP	Q$BUFF(R0),#20000
+	BHIS	2$
+	ADD	#20000,Q$BUFF(R0)	; below 20000: the page before
+	SUB	#200,Q$PAR(R0)
+2$:	MOV	(SP)+,R0
+	RTS	PC
+	.ENDC
+	.ENDC
+; XIN: SDXCN words of the user buffer into HBUF, once per sector (SDXIN)
+XIN:	TST	SDXIN
+	BNE	9$
+	INC	SDXIN
+	MOV	R0,-(SP)
+	MOV	R2,-(SP)
+	MOV	R3,-(SP)
+	MOV	PC,R3
+	ADD	#HBUF-.,R3
+	MOV	SDXCN,R2
+1$:	JSR	PC,UGETW
+	MOV	R0,(R3)+
+	DEC	R2
+	BNE	1$
+	MOV	(SP)+,R3
+	MOV	(SP)+,R2
+	MOV	(SP)+,R0
+9$:	RTS	PC
+; XOUT: SDXCN words of HBUF to the user buffer
+XOUT:	MOV	R0,-(SP)
+	MOV	R2,-(SP)
+	MOV	R3,-(SP)
+	MOV	PC,R3
+	ADD	#HBUF-.,R3
+	MOV	SDXCN,R2
+1$:	MOV	(R3)+,R0
+	JSR	PC,UPUTW
+	DEC	R2
+	BNE	1$
+	MOV	(SP)+,R3
+	MOV	(SP)+,R2
+	MOV	(SP)+,R0
+	RTS	PC
+	.ENDC
+
 ; ---- data of the loaded handler ----
 SDFBLK:	.WORD	0,0,0,0			; fork block
 SDACT:	.WORD	0			; a request is running
@@ -809,6 +1031,11 @@ SDFSH:	.WORD	0			; ... high half
 SDBTD:	.WORD	0			; the boot record was looked at
 SDBTF:	.WORD	0			; entry 0 of UNTBL came from the boot record
 SDBBUF:	.BLKW	12.			; the first 12 words of sector 1
+	.IF NE MMG$T
+SDXIN:	.WORD	0			; XM: HBUF holds the data of the sector that is being written
+SDXCN:	.WORD	0			; XM: the words of the sector or block that XIN and XOUT move
+HBUF:	.BLKW	256.			; XM: the sector between the FIFO and the user buffer
+	.ENDC
 UNTBL:	.BLKW	32.			; 8 units x START.LO START.HI SIZE FLAGS
 
 	.SBTTL	BOOTSTRAP DRIVER

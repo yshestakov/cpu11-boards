@@ -1,0 +1,162 @@
+; SPDX-License-Identifier: MIT
+;
+; XMT - test of SD.SYS under the XM monitor (assembled with a prefix file: BF = 1, MMG$T = 1, TIM$IT = 1): the I/O buffer is
+; a window into a region of extended memory (a virtual job, the window at APR 5 = 120000), so the buffer address of the queue
+; element is not an address of the handler. SD2: has to be mapped before (SDSCAN) and the handler
+; resident. **It writes the blocks 100 .. 102 of SD2:**, a scratch volume (never a system volume).
+; 1. fill 3 blocks of the window with a pattern, write them to SD2: block 100 .. 102 with one .WRITW (a CMD24 per block)
+; 2. clear the window, read the 3 blocks back with one .READW (one CMD18 stream), compare with the pattern
+; 3. one block at a time at the window offset 1000 (words 256 .. 511), and the special function 373 (the size) into the window
+; The result lines are hex-free octal: a tag and a status, 000000 is ok.
+	.MCALL	.LOOKUP,.READW,.WRITW,.SPFUN,.PRINT,.EXIT,.TTYOUT,.CRRG,.CRAW,.ELAW,.ELRG,.RDBBK,.WDBBK,.WDBDF,.RDBDF
+	.ENABL	LC
+JSW	= 44
+J.VIRT	= 2000
+ERRBYT	= 52
+WS.MAP	= 400
+	.ASECT
+	. = JSW
+	.WORD	J.VIRT
+	.PSECT
+	.WDBDF
+	.RDBDF
+AREA:	.BLKW	10.
+BUF	= WDB+W.NBAS		; the virtual address of the window
+RDB:	.RDBBK	128.,0			; 128 * 32 words = 4096 words
+WDB:	.WDBBK	5,128.,0,0,128.,WS.MAP	; APR 5, the region id is filled in below
+RID	= WDB+W.NRID
+START:	.PRINT	#MBAN
+	CLR	NERR
+	.CRRG	#AREA,#RDB
+	BCC	11$
+	JMP	FAIL1
+11$:
+	MOV	RDB,RID
+	.CRAW	#AREA,#WDB
+	BCC	12$
+	JMP	FAIL2
+12$:
+	.LOOKUP	#AREA,#0,#DSD2
+	BCC	13$
+	JMP	FAIL3
+13$:
+; 1. the pattern, 3 blocks, written with one request
+	MOV	BUF,R0
+	MOV	#768.,R1
+	MOV	#1,R2
+1$:	MOV	R2,(R0)+
+	ADD	#3,R2
+	DEC	R1
+	BNE	1$
+	.WRITW	#AREA,#0,BUF,#768.,#100.
+	BCC	2$
+	MOVB	@#ERRBYT,R0
+	ADD	#100,R0
+	BR	3$
+2$:	CLR	R0
+3$:	MOV	#TWR,R1
+	JSR	PC,LINE
+; 2. read back with one request (a CMD18 stream), compare
+	MOV	BUF,R0
+	MOV	#768.,R1
+4$:	CLR	(R0)+
+	DEC	R1
+	BNE	4$
+	.READW	#AREA,#0,BUF,#768.,#100.
+	BCC	5$
+	MOVB	@#ERRBYT,R0
+	ADD	#100,R0
+	BR	6$
+5$:	JSR	PC,CMP768
+6$:	MOV	#TRD,R1
+	JSR	PC,LINE
+; 3. one block at a time into the window offset 1000
+	CLR	R5			; errors
+	MOV	#3,R4
+	MOV	#100.,R3		; block
+	MOV	BUF,R2
+	ADD	#1000,R2		; window offset 1000: words 256 ..
+7$:	.READW	#AREA,#0,R2,#256.,R3
+	BCC	8$
+	INC	R5
+8$:	INC	R3
+	DEC	R4
+	BNE	7$
+	MOV	R5,R0
+	MOV	#TRS,R1
+	JSR	PC,LINE
+; the size of SD2: into the window
+	CLR	@BUF
+	.SPFUN	#AREA,#0,#373,BUF,#1,#0
+	BCC	9$
+	MOVB	@#ERRBYT,R0
+	ADD	#100,R0
+	BR	10$
+9$:	CLR	R0
+	TST	@BUF
+	BNE	10$
+	INC	R0			; the size stayed 0: the answer did not reach the window
+10$:	MOV	#TSZ,R1
+	JSR	PC,LINE
+	.PRINT	#MEND
+	.ELAW	#AREA,#WDB
+	.ELRG	#AREA,#RDB
+	.EXIT
+FAIL1:	MOV	#TF1,R1
+	BR	FAIL
+FAIL2:	MOV	#TF2,R1
+	BR	FAIL
+FAIL3:	MOV	#TF3,R1
+FAIL:	.PRINT	R1
+	.EXIT
+; R0 = 0 when the window holds the pattern
+CMP768:	MOV	BUF,R3
+	MOV	#768.,R4
+	MOV	#1,R2
+	CLR	R0
+1$:	CMP	(R3)+,R2
+	BEQ	2$
+	INC	R0
+2$:	ADD	#3,R2
+	DEC	R4
+	BNE	1$
+	RTS	PC
+; R1 = the tag (ASCIZ), R0 = the number: the line "TAG nnnnnn" (6 octal digits)
+LINE:	MOV	R0,-(SP)
+	MOV	R1,R5
+3$:	MOVB	(R5)+,R1
+	BEQ	4$
+	.TTYOUT	R1
+	BR	3$
+4$:	.TTYOUT	#40
+	MOV	(SP)+,R3
+	MOV	#6,R4
+	MOV	#1,R5			; the first digit is one bit, the others 3
+5$:	CLR	R1
+	MOV	R5,R2
+6$:	ASL	R3
+	ROL	R1
+	DEC	R2
+	BNE	6$
+	ADD	#60,R1
+	.TTYOUT	R1
+	MOV	#3,R5
+	DEC	R4
+	BNE	5$
+	.TTYOUT	#15
+	.TTYOUT	#12
+	RTS	PC
+MBAN:	.ASCIZ	/XMT: SD.SYS with the buffer in a window of extended memory/
+MEND:	.ASCIZ	/XMT END/
+TWR:	.ASCIZ	/WR3/
+TRD:	.ASCIZ	/RD3/
+TRS:	.ASCIZ	/RD1x3/
+TSZ:	.ASCIZ	/SIZE/
+TF1:	.ASCIZ	/XMT: .CRRG failed/
+TF2:	.ASCIZ	/XMT: .CRAW failed/
+TF3:	.ASCIZ	/XMT: .LOOKUP SD2: failed/
+	.EVEN
+NERR:	.WORD	0
+DSD2:	.RAD50	/SD2/
+	.WORD	0,0,0
+	.END	START

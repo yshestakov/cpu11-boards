@@ -23,6 +23,9 @@ class FakeSd:
     def __init__(self, path):
         self.f = open(path, 'r+b')
         self.writes = {}
+        self.single = 0                 # reads without voting
+        self.voted = 0                  # reads with voting (agree = True)
+        self.noise = set()              # LBAs whose single reads have a flipped bit (the voted read is right)
 
     def capacity(self):
         self.f.seek(0, 2)
@@ -30,7 +33,14 @@ class FakeSd:
 
     def read_block(self, lba, tries=3, agree=True):
         self.f.seek(lba * 512)
-        return self.f.read(512)
+        d = self.f.read(512)
+        if agree:
+            self.voted += 1
+            return d
+        self.single += 1
+        if lba in self.noise:
+            d = bytes([d[0] ^ 0x10]) + d[1:]
+        return d
 
     def write_block(self, lba, data):
         self.writes[lba] = self.writes.get(lba, 0) + 1
@@ -42,6 +52,7 @@ class FakeSd:
 class Args:
     def __init__(self, **kw):
         self.name = self.file = self.backup = self.restore = self.changed_from = None
+        self.vote_backup = False
         self.yes_write = False
         self.__dict__.update(kw)
 
@@ -117,6 +128,30 @@ class T(unittest.TestCase):
         self.assertEqual(self.sd.writes, {})
         self.assertEqual(sv.cmd_restore(self.card, Args(file=bak, yes_write=True)), 0)
         self.assertEqual(open(self.img, 'rb').read()[start * 512:start * 512 + len(old)], old)   # back to OLD
+
+    def test_put_reads_once_and_votes_only_on_a_mismatch(self):
+        start = self.lba('DISK1.DSK')
+        data = bytes((i * 3 + 1) & 255 for i in range(40 * 512))
+        f = os.path.join(self.d, 'v.dsk')
+        open(f, 'wb').write(data)
+        self.sd.single = self.sd.voted = 0
+        sv.cmd_put(self.card, Args(name='DISK1.DSK', file=f, backup=os.path.join(self.d, 'v1.bak'), yes_write=True))
+        self.assertEqual((self.sd.single, self.sd.voted), (80, 0))            # 40 blocks: one backup read and one verify read each, no vote
+        self.sd.single = self.sd.voted = 0
+        sv.cmd_put(self.card, Args(name='DISK1.DSK', file=f, backup=os.path.join(self.d, 'v2.bak'), yes_write=True, vote_backup=True))
+        self.assertEqual((self.sd.single, self.sd.voted), (40, 40))           # --vote-backup: the backup is voted
+        # a noisy single read of the verify: the voted read decides, the write is accepted
+        self.sd.noise = {start + 7}
+        self.sd.single = self.sd.voted = 0
+        sv.cmd_put(self.card, Args(name='DISK1.DSK', file=f, backup=os.path.join(self.d, 'v3.bak'), yes_write=True))
+        self.assertEqual(self.sd.voted, 1)
+        # the data really on the card differs: the vote does not hide it
+        class Bad(FakeSd):
+            def write_block(s, lba, d):
+                super().write_block(lba, d[:10] + b'\xAA' + d[11:])
+        bad = sv.RemoteCard(Bad(self.img))
+        with self.assertRaises(rm.MapError):
+            sv.cmd_put(bad, Args(name='DISK1.DSK', file=f, backup=os.path.join(self.d, 'v4.bak'), yes_write=True))
 
     def test_put_refuses(self):
         big = os.path.join(self.d, 'big.dsk')

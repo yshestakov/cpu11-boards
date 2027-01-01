@@ -288,6 +288,11 @@ class Card:
         print("\nsdsrv: LBA %d: no clear majority of the reads %s, the most frequent one is used" % (lba, sorted(votes.values(), reverse=True)), file=sys.stderr)
         return max(votes, key=votes.get)
 
+    def matches(self, lba, expected):
+        """True when the block holds `expected`: one read, and only when it differs the voted read decides (a noisy read of a good block is the usual
+        cause of a difference, so the common case costs one read instead of three)."""
+        return self._read_block1(lba) == expected or self.read_block(lba) == expected
+
     def _read_block1(self, lba, tries=3):
         c = self.c
         for t in range(tries):
@@ -385,8 +390,7 @@ def cmd_write(args):
     n = len(data) // 512
     for i in range(n):
         card.write_block(args.lba + i, data[i * 512:(i + 1) * 512])
-        back = card.read_block(args.lba + i)
-        if back != data[i * 512:(i + 1) * 512]:
+        if not card.matches(args.lba + i, data[i * 512:(i + 1) * 512]):
             raise SdError("verify failed at block %d" % (args.lba + i))
         if i % 64 == 63 or i == n - 1:
             print("\r%d / %d blocks written and verified" % (i + 1, n), end="", file=sys.stderr, flush=True)

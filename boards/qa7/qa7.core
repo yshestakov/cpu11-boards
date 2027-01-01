@@ -581,6 +581,13 @@ targets:
     flags: {cpu_vm3: true, image_none: true}
     parameters: [WB_SOC_CPU=cpu_adapt_vm3, QA7_CPU_ID=3, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=1, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=85000000, QA7_LINK_BAUD=923000, QA7_DDR3_DIV=10, QA7_DDR3_MULT10=85, QA7_SD_DIV=17, QA7_DDR3_CDC=1, QA7_MEM_AW=15, QA7_DDR3_CACHE_AW=9, QA7_DDR3_IMG_LINES=0, QA7_MEM_GNT=1, QA7_BOOT_ROM=1, QA7_READER=1, QA7_READER_FIFO_AW=5, QA7_SDIO=true, QA7_SDCOPY=true, QA7_SDASYNC=true, QA7_TIMER=1]
 
+  vm3_ddr3_sd_rom_cp_cc85x_2m:
+    <<: *default
+    description: (strategy Performance_ExtraTimingOpt) VM3 SoC at 85 MHz, the RAM in the DDR3 (2 MB window, so RT-11 XM finds extended memory), boot ROM, microSD slot (wb_sdio) with the copy engine, the SD controller in its own 50 MHz clock, the cache of the DDR3 bridge in the clock of the SoC
+    filesets: [rtl, ddr3, ddr3_ip, constraints_extra_sd, sdio, ddr3_cdc, sd_async]
+    flags: {cpu_vm3: true, image_none: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm3, QA7_CPU_ID=3, QA7_GPIO_ADDR=4194252, QA7_GPIO_AMASK=4194300, QA7_GPIO_SEL=1, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=85000000, QA7_LINK_BAUD=923000, QA7_DDR3_DIV=10, QA7_DDR3_MULT10=85, QA7_SD_DIV=17, QA7_DDR3_CDC=1, QA7_MEM_AW=20, QA7_DDR3_CACHE_AW=9, QA7_DDR3_IMG_LINES=0, QA7_MEM_GNT=1, QA7_BOOT_ROM=1, QA7_READER=1, QA7_READER_FIFO_AW=5, QA7_SDIO=true, QA7_SDCOPY=true, QA7_SDASYNC=true, QA7_TIMER=1]
+
   lsi_ddr3_sd_rom_cp:
     <<: *default
     description: LSI SoC at 50 MHz, the RAM in the DDR3 (64 KB window), boot ROM, microSD slot (wb_sdio) with the copy engine, for SD.SYS (RT-11)

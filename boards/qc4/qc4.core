@@ -147,6 +147,20 @@ targets:
     flags: {cpu_vm2: true, image_vm2: true}
     parameters: [WB_SOC_CPU=cpu_adapt_vm2, QC4_CPU_ID=2, QC4_PLL=qc4_pll100, QC4_SYS_CLOCK=100000000, QC4_LINK_BAUD=925926, WB_MEM_BYTE_LANES=true]
 
+
+  # -------------------------------------------------------------------------
+  # BSRAM + SD card: VM2 at 50 MHz, no external SDRAM, SD card on PMOD J10
+  # Use to test/validate the SD card PMOD before building SDRAM targets.
+  # cpu11_mux.py run ... --lda lib/soc/tst/sdtest_nano.lda
+  # -------------------------------------------------------------------------
+
+  vm2_sd_rom_50:
+    <<: *default
+    description: VM2 SoC at 50 MHz with block RAM, boot ROM and SD card on PMOD J10 (wb_sdio, BSWAP, interrupt); for SD card validation without SDRAM
+    filesets: [rtl, pll, sdio, constraints]
+    flags: {cpu_vm2: true, image_none: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, QC4_CPU_ID=2, QC4_PLL=qc4_pll50, QC4_SYS_CLOCK=50000000, QC4_LINK_BAUD=925926, QC4_SDIO=true, QC4_TIMER=true, QC4_MEM_AW=13, QC4_BOOT_ROM=1, QC4_READER=1, QC4_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
+
   # -------------------------------------------------------------------------
   # SDRAM targets: all 7 CPUs, SoC at 50 MHz, SDRAM controller at 100 MHz,
   # started from the boot ROM (absolute loader reads an .lda tape from channel 1 of the link)

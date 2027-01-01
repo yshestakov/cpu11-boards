@@ -393,6 +393,14 @@ The XM monitor needs extended memory: its startup (`BSTRAP`) switches the MMU to
 
 The card is the one of the board (a 64 GB SDXC card): `DISK1.DSK` holds the XM system and the boot record names it, `SYS.DSK` (RT-11FB) is untouched; the volumes were written through the CPU-less bridge (`tools/sdsrv_volume.py`, [sdsrv.md](sdsrv.md)), so the card never left the board. To go back to FB: `sdsrv_volume.py boot --restore <the saved sector 1> --yes-write` with the `vm2_ddr3_sd4_srv` bitstream.
 
+**The vm3** (target `vm3_ddr3_sd_rom_cp_cc85x_2m`: `vm3_ddr3_sd_rom_cp_cc85x` with `QA7_MEM_AW = 20`, 85 MHz, the cache in the SoC clock, the SD controller in its own clock; the bridge runs at 923000 baud) boots the same card without any change:
+
+| | |
+|-|-|
+| Build (Vivado 2023.2) | **setup slack -0.054 ns** (3 failing endpoints), hold +0.015 ns; 9909 LUTs (47.6 %), 8536 registers. Timing is not met: a retry with another strategy or a lower clock would close it; it ran clean in the tests below |
+| Boot | `SHOW MEMORY` `MEMTOP 10000000`, 917504 words of extended memory; `SHOW CONFIG` "PDP 11/34 Processor", 2048 KB, MMU, EIS |
+| Tests | `XMT` `000000` four times; `COPY` of four files and `DIFFERENCES/BINARY` clean; `COPY *.* NL:` 146 files in 1.15 s; 6 of 6 resets; the handler built with `SDCPY = 1` |
+
 ## Summary
 
 | Question | Answer |

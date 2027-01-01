@@ -163,7 +163,8 @@ Tests (`tools/simh/xm_test.sh`, an 11/73 with 2 MB, the model of the branch `fea
 | with `SDCPY = 1`, physical address computed in `SDXPH` | boots; `XMT` `000000` four times; `COPY` of four files to `SD2:` and `DIFFERENCES/BINARY`: no differences; `COPY *.* NL:` 146 files in 1.18 s; 6 of 6 resets clean |
 
 The registers of the engine cannot be read from a user job under XM (the I/O page is not mapped: `?MON-F-MMU fault`), so the test cannot print `CPSTA`; that the engine runs is shown by the handler trace above (each block of the boot reads gives a `GO`) and by the fault of the first build.
-**Not done:** the speed (a word costs two monitor calls for a write and one for a read: slower than the FB handler), SJ under XM does not exist, the other CPUs with an MMU (vm3) on a board.
+**The vm3 on the same card** (target `vm3_ddr3_sd_rom_cp_cc85x_2m`, 85 MHz, 2 MB window, the handler with `SDCPY = 1`): `SHOW MEMORY` `MEMTOP 10000000` (917504 words of extended memory), `SHOW CONFIG` "PDP 11/34 Processor, 2048KB, MMU, EIS"; `SDSCAN` maps the volumes; `XMT` `000000` four times; `COPY` of four files to `SD2:` and `DIFFERENCES/BINARY` clean; `COPY *.* NL:` 146 files in 1.15 s; 6 of 6 resets clean. The build misses setup by 0.054 ns (see [board-qa7.md](board-qa7.md)).
+**Not done:** the speed (a word costs two monitor calls for a write and one for a read: slower than the FB handler), SJ under XM does not exist, XM on the other CPUs (not tried).
 
 ## 6. The CSR bit ERR (change in `wb_sdio`, decision 1)
 
@@ -366,6 +367,6 @@ Review by the advisor model of the first draft, 2026-12-27. Status of each point
 | Question | Answer |
 |----------|--------|
 | What exists | the handler `SD.SYS` (`rt11/SD.MAC`; FB and SJ, and XM on the SIMH model; reads as CMD18, optional copy engine `SDCPY`, also under XM), the program `SDSCAN` (`rt11/SDSCAN.MAC`), the exFAT reader and the sector-1 boot record of `tools/rt11sd_map.py`, the boot tape `lib/soc/tst/sdboot.s`, the SIMH model of `wb_sdio` |
-| Where it runs | RT-11FB boots from the card on the vm1, vm2, vm3, lsi, f11 and am4 of the Tang Nano 9K (PSRAM), the QA7 (DDR3, up to 125 MHz) and the DE0 (SDRAM, up to 110 MHz); RT-11XM on the f11 of the QA7 (2 MB window); the t11 does not boot |
+| Where it runs | RT-11FB boots from the card on the vm1, vm2, vm3, lsi, f11 and am4 of the Tang Nano 9K (PSRAM), the QA7 (DDR3, up to 125 MHz) and the DE0 (SDRAM, up to 110 MHz); RT-11XM on the f11 and the vm3 of the QA7 (2 MB window); the t11 does not boot |
 | How a volume is found | `RT11SDIO.INI` maps `SDn` to files of the first exFAT partition; `SDSCAN` checks that each file is contiguous and keeps its start LBA and size; sector 1 holds the boot record |
-| Open | the t11, the `.TWAIT` test, the error logger and a removed-card check, XM on the vm3, the boot ROM entry |
+| Open | the t11, the `.TWAIT` test, the error logger and a removed-card check, XM on the other CPUs, the boot ROM entry |

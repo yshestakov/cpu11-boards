@@ -129,7 +129,7 @@ filesets:
   sdio:
     files:
       - syn/de0_sd_pins.tcl: {file_type: tclSource}
-    depend: ["yshestakov:wb:wb_sdio"]
+    depend: ["yshestakov:wb:wb_sdio", "yshestakov:wb:wb_sdsrv"]
 
   # the phase of the SDRAM clock (a string macro, it goes first: Quartus carries the macros to the following files only)
   sdram_phase:
@@ -386,6 +386,14 @@ targets:
     filesets: [sdram_phase, rtl, pll, sdram, sdio, constraints]
     flags: {cpu_vm2: true, image_none: true}
     parameters: [WB_SOC_CPU=cpu_adapt_vm2, DE0_CPU_ID=2, DE0_SDRAM=true, DE0_SDIO=true, DE0_TIMER=true, DE0_SYS_CLOCK=50000000, DE0_LINK_BAUD=458000, DE0_MEM_AW=15, DE0_CACHE_AW=9, DE0_BL=8, DE0_BOOT_ROM=1, DE0_READER=1, DE0_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
+
+  # vm2_sdram_sd_rom_cp with channel 2 of the link as the SD card of the HOST, without the CPU (wb_sdsrv, docs/sdsrv.md, tools/sdsrv.py; the bridge needs --channels 3 or more)
+  vm2_sdram_sd_srv:
+    <<: *default
+    description: VM2 SoC at 50 MHz with the RAM in the SDRAM chip, the SD card socket and channel 2 of the link as the SD card of the host (wb_sdsrv), to read and write the card of the board without the CPU
+    filesets: [sdram_phase, rtl, pll, sdram, sdio, constraints]
+    flags: {cpu_vm2: true, image_none: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, DE0_CPU_ID=2, DE0_SDRAM=true, DE0_SDIO=true, DE0_SDCOPY=true, DE0_SDSRV=true, DE0_TIMER=true, DE0_SYS_CLOCK=50000000, DE0_LINK_BAUD=458000, DE0_MEM_AW=15, DE0_CACHE_AW=9, DE0_BL=8, DE0_BOOT_ROM=1, DE0_READER=1, DE0_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
 
   vm2_sdram_sd_rom_cp:
     <<: *default
@@ -651,6 +659,10 @@ parameters:
   DE0_SDASYNC:
     datatype: bool
     description: with DE0_SDCOPY and DE0_SDRAM_FAST, wb_sdio ASYNC = 1 in the clock c4 of the PLL (50 MHz, CLK_HZ 50000000), the macro only has to be defined
+    paramtype: vlogdefine
+  DE0_SDSRV:
+    datatype: bool
+    description: with DE0_SDCOPY, channel 2 of the link is wb_sdsrv (the SD card for the host, no CPU, docs/sdsrv.md); without it channel 2 is the echo
     paramtype: vlogdefine
   DE0_SDCOPY:
     datatype: bool

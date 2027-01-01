@@ -80,6 +80,9 @@
 `ifndef DE0_BOOT_ROM
 `define DE0_BOOT_ROM 0              // 1 - the boot ROM (wb_bootrom, the absolute loader) at 0173000, the CPU starts from it; the program is loaded from the reader (docs/bootrom.md)
 `endif
+`ifndef DE0_MUX_FIFO_AW
+`define DE0_MUX_FIFO_AW 6           // FIFO of every channel of the link, 2**n bytes each direction (9 = 512 bytes for the wb_sdsrv target: 63 words per frame, tools/sdsrv.py --words 63)
+`endif
 `ifndef DE0_READER_FIFO_AW
 `define DE0_READER_FIFO_AW 0        // the reader (channel 1): 0 - one byte per round trip to the host, 5 - a read-ahead FIFO of 32 bytes (cpu11_mux.py --lda-blank)
 `endif
@@ -294,6 +297,7 @@ wb_soc #(
    .PANEL_BOARD_ID(2),
    .READER(`DE0_READER),
    .READER_FIFO_AW(`DE0_READER_FIFO_AW),
+   .MUX_FIFO_AW(`DE0_MUX_FIFO_AW),
    .BOOT_ROM(`DE0_BOOT_ROM),
    .MEM_AW(`DE0_MEM_AW),
 `ifdef DE0_SDRAM

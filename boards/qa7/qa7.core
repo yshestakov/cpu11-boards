@@ -507,7 +507,7 @@ targets:
     description: vm2_ddr3_sd4 and the SD card on channel 2 of the link for the host (wb_sdsrv), dump and write the card without the CPU
     filesets: [rtl, ddr3, ddr3_ip, constraints_100_sd, sdio]
     flags: {cpu_vm2: true, image_none: true}
-    parameters: [WB_SOC_CPU=cpu_adapt_vm2, QA7_CPU_ID=2, QA7_CPU_REGS=0, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=100000000, QA7_DDR3_DIV=8, QA7_DDR3_ACK_HOLD=1, QA7_LINK_BAUD=925000, QA7_MEM_AW=15, QA7_DDR3_CACHE_AW=9, QA7_DDR3_IMG_LINES=0, QA7_MEM_GNT=1, QA7_BOOT_ROM=1, QA7_READER=1, QA7_READER_FIFO_AW=5, QA7_SDIO=true, QA7_SDIO4=true, QA7_SDSRV=true, QA7_TIMER=1]
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, QA7_CPU_ID=2, QA7_CPU_REGS=0, QA7_DDR3=true, CONFIG_PLL_200=true, QA7_SYS_CLOCK=100000000, QA7_DDR3_DIV=8, QA7_DDR3_ACK_HOLD=1, QA7_LINK_BAUD=925000, QA7_MEM_AW=15, QA7_DDR3_CACHE_AW=9, QA7_DDR3_IMG_LINES=0, QA7_MEM_GNT=1, QA7_BOOT_ROM=1, QA7_READER=1, QA7_READER_FIFO_AW=5, QA7_SDIO=true, QA7_SDIO4=true, QA7_SDSRV=true, QA7_MUX_FIFO_AW=9, QA7_TIMER=1]
 
   # RT-11 on the microSD card (docs/rt11_sd.md, docs/wb-sdcopy.md): the targets of the nano9k <cpu>_psram_sd_rom_cp_22_5 on the DDR3: 64 KB window, boot ROM and reader,
   # wb_sdio with BSWAP, CSR, the interrupt and the copy engine; the boot tape lib/soc/tst/sdboot_nano.lda is served by cpu11_mux.py --lda
@@ -855,6 +855,10 @@ parameters:
   QA7_READER_FIFO_AW:
     datatype: int
     description: wb_soc READER_FIFO_AW, the reader has a read-ahead FIFO of 2**n bytes (0 - none)
+    paramtype: vlogdefine
+  QA7_MUX_FIFO_AW:
+    datatype: int
+    description: wb_soc MUX_FIFO_AW, the FIFO of every channel of the link has 2**n bytes per direction (default 6; 9 for the wb_sdsrv target, 63 words per frame)
     paramtype: vlogdefine
   QA7_SDIO:
     datatype: bool

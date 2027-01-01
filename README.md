@@ -29,11 +29,12 @@ modules `wbc_mem` / `wbc_mem_32k`.
     lib/wb_uart_mux/            serial link multiplexer (escape framing, byte-stream channels)
     tools/cpu11_mux.py          host side of wb_uart_mux (PTY per channel), see its --help
     tools/rt11sd_map.py         exFAT volumes of the RT-11 SD handler: mapping of RT11SDIO.INI, boot record of sector 1 (docs/rt11_sd.md)
+    tools/sdsrv.py, sdsrv_volume.py   the SD card on the board through the CPU-less bridge: blocks, volume files, boot record (docs/sdsrv.md)
     tools/simh/                 SIMH model of wb_sdio (fork branch feat/pdp11-sdio-model), test cards, sd_test.sh (tools/simh/README.md)
     rt11/SD.MAC                 RT-11 handler SD.SYS of the SD card volumes, rt11/test: its tests (rt11/README.md)
     lib/cpu_adapt/              per-CPU adapters (flag cpu_<name>)
     lib/soc/                    generic SoC (wb_soc)
-    boards/qa7/                 QA7 board (Artix-7, Vivado): all seven CPUs from block RAM and from the DDR3 (`wb_ddr3`, `wb_ddr3_cc`), the microSD slot, RT-11 from the card (tested on the board)
+    boards/qa7/                 QA7 board (Artix-7, Vivado): all seven CPUs from block RAM and from the DDR3 (`wb_ddr3`, `wb_ddr3_cc`), the microSD slot, RT-11 from the card (tested on the board; RT-11XM on the f11 with a 2 MB window)
     boards/de0/                 Terasic DE0 (Cyclone III, Quartus 13.0sp1): all seven CPUs, plain and with wb_dbg; the SDRAM as RAM (`wb_sdram_sdc`, `wb_sdram_sdc_cc`), the microSD socket and RT-11 on six CPUs (tested on the board)
     boards/nano20k/             Sipeed Tang Nano 20K (Gowin GW2AR-18C): all seven CPUs, plain and with wb_dbg (tested on the board)
     boards/nano9k/              Sipeed Tang Nano 9K (Gowin GW1NR-9C): the vm2 from the BSRAM; all seven CPUs from the embedded PSRAM (`lib/wb_psram`) at 22.5 and 31.5 MHz, lsi, am4 and f11 up to 49.5 MHz; the microSD slot (`wb_sdio`, 1-bit SD mode) with all seven CPUs, RT-11 from the card on six (tested on the board)

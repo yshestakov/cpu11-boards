@@ -77,6 +77,24 @@ tools/sdsrv.py --dev <dir>/ch2 dump card.img
 `write LBA FILE --yes-write` (verifies every block it writes). Only `write` changes the card. The speed is bounded by the serial link: at 925000 baud about 90 KB/s
 at best, so a dump of a 2 GB card takes hours; read the ranges you need (`--start`, `--count`) and use `--resume` for a long dump.
 
+### 5.1 Volume files: `tools/sdsrv_volume.py`
+
+Reads the exFAT volume of the card through the link (`tools/rt11sd_map.py` on a `RemoteCard`, the same algorithm as `SDSCAN`) and changes only what it is told to, so that an
+RT-11 volume and the boot record can be put on a card that stays in the board. Every write needs `--yes-write` and a backup file that does not exist yet, and is read back and compared.
+
+| Command | What it does |
+|---------|--------------|
+| `scan` | the mapping `SDn` -> start sector and size, the root directory (read only) |
+| `show` | the boot record of sector 1 (read only) |
+| `alloc NAME.DSK BLOCKS` | gives a file of size 0 (made by `dd if=/dev/null`) a contiguous extent after the highest allocated cluster: the bits of the allocation bitmap, then the entry set of the file (first cluster, size, `NoFatChain`, checksum); the sectors that change go to the backup first; the bitmap is written first, so an interrupted run leaves unreferenced clusters, never a file over free ones; `fsck.exfat -n` on the result is clean |
+| `put NAME.DSK FILE` | writes an image into the first blocks of the volume file (the backup is the old extent, 512 bytes per block) |
+| `put NAME.DSK FILE --changed-from OLD` | only the blocks of `FILE` that differ from `OLD`, the image the card holds: each is read first and must equal the block of `OLD`, else nothing is written; the backup holds `(LBA, sector)` records. 23 blocks take seconds, the whole 10 MB image takes about 25 minutes |
+| `restore BACKUP` | writes the `(LBA, sector)` records of an `alloc` or `put --changed-from` backup back |
+| `boot NAME.DSK` / `boot --restore FILE` | the boot record of sector 1 for a volume file, the old sector 1 saved first; `--restore` writes a saved sector 1 back (switches the boot volume) |
+
+Used on the QA7 (2027-01-01): `DISK1.DSK` and `DISK2.DSK` (size 0) got 20481 and 4096 blocks, the image of an RT-11XM system (`DISK1.DSK`) was written (about 25 minutes, verified block by block, the old extent saved first),
+and the boot record was switched to it, leaving `SYS.DSK` (RT-11FB) untouched; see [rt11_sd.md](rt11_sd.md) section 5.4. Tests: `tools/test_sdsrv_volume.py` (a card image of `tools/simh/make_card.py`, needs `mkfs.exfat`).
+
 ## 6. Results
 
 Board run on the QA7 (2026-12-29, bitstream `vm2_ddr3_sd4_srv`, the CP2102 at 925000 baud, bridge with `--channels 3`):
@@ -90,6 +108,6 @@ Board run on the QA7 (2026-12-29, bitstream `vm2_ddr3_sd4_srv`, the CP2102 at 92
 
 | Question | Answer |
 |----------|--------|
-| What | `wb_sdsrv`: frames on channel 2 of `wb_uart_mux`, a second master port of `wb_sdio`, the host tool `tools/sdsrv.py` (`id`, `info`, `read`, `dump`, `write --yes-write`) |
+| What | `wb_sdsrv`: frames on channel 2 of `wb_uart_mux`, a second master port of `wb_sdio`, the host tool `tools/sdsrv.py` (`id`, `info`, `read`, `dump`, `write --yes-write`), `tools/sdsrv_volume.py` for the volume files and the boot record |
 | Result | board run on the QA7 (2026-12-29): the card read through the link equals the dump through the CPU; 32 .. 33 KB/s (a frame round trip per 60 bytes: `wb_uart_mux` does not pace a channel, the FIFO of a channel is 64 bytes) |
 | Limits | a 2 GB card takes about 17 hours: volumes are copied one by one; only `write` changes the card; not wired on the DE0 |

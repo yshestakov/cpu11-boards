@@ -1,0 +1,430 @@
+CAPI=2:
+name: yshestakov:boards:qc4:0.1.0
+description: QMTECH Cyclone IV Starter Kit (EP4CE15F23C8) with the wb_soc PDP-11 SoC, the console and the panel over wb_uart_mux on the CP2102 USB-UART
+
+# Top: rtl/qc4_top.v, PLLs: rtl/qc4_alib.v (altpll for Cyclone IV E, 50 MHz input, 2-output: c0 = F, c1 = F + 180 deg).
+# SDRAM PLL: rtl/qc4_pll_sdram.v (4-output: c0 = 100 MHz controller, c1 = 100 MHz + phase chip, c2 = 50 MHz SoC pos, c3 = 50 MHz SoC neg).
+# Pins and fitter options: syn/qc4_pins.tcl (CP2102 UART, 2 buttons, 1 LED). Quartus Prime Lite 25.1 required.
+#
+#   fusesoc --config fusesoc.conf run --build-root <dir> --target=vm2_mux yshestakov:boards:qc4
+#
+# The link to the host is the CP2102 USB-UART on the micro-USB connector at 921600 baud (the real rate is 925926 = 50 MHz / 54).
+# An SD card slot is installed on PMOD connector J10 (sd_* ports of qc4_top.v).
+# See docs/board-de0.md for the workflow; the board ID is 5 (PANEL_BOARD_ID), the CP2102 appears as USB-Serial.
+#
+# All targets need WB_MEM_BYTE_LANES for Quartus to infer M9K from the split byte-lane arrays of wb_mem.
+
+filesets:
+  rtl:
+    files:
+      - rtl/qc4_top.v
+    file_type: verilogSource
+    depend: ["yshestakov:wb:wb_soc"]
+
+  macros_lsi:
+    files:
+      - syn/qc4_macros_lsi.tcl: {file_type: tclSource}
+
+  macros_f11:
+    files:
+      - syn/qc4_macros_f11.tcl: {file_type: tclSource}
+
+  macros_am4:
+    files:
+      - syn/qc4_macros_am4.tcl: {file_type: tclSource}
+
+  # the register file RAM of the vm1 (pure RTL; flag ram_vendor of the vm1 core removes the generic one)
+  ram_vm1:
+    files:
+      - rtl/qc4_vm1_vcram.v
+    file_type: verilogSource
+
+  pll:
+    files:
+      - rtl/qc4_alib.v
+    file_type: verilogSource
+
+  constraints:
+    files:
+      - syn/qc4_pins.tcl: {file_type: tclSource}
+      - syn/qc4_quartus.tcl: {file_type: tclSource}
+      - syn/qc4.sdc: {file_type: SDC}
+
+  # the SDRAM as the RAM (macro QC4_SDRAM): the 4-output PLL, the pins, the cache and the controller (wb_sdram_sdc)
+  sdram:
+    files:
+      - rtl/qc4_pll_sdram.v
+      - syn/qc4_sdram_pins.tcl: {file_type: tclSource}
+      - syn/qc4_sdram.sdc: {file_type: SDC}
+    file_type: verilogSource
+    depend: ["yshestakov:wb:wb_sdram_sdc"]
+
+  # the SD card slot on PMOD J10 (macro QC4_SDIO)
+  sdio:
+    files:
+      - syn/qc4_sd_pins.tcl: {file_type: tclSource}
+    depend: ["yshestakov:wb:wb_sdio", "yshestakov:wb:wb_sdsrv"]
+
+  tb_sdspi_bridge:
+    files:
+      - tb/sdspi_bridge_tb.v
+    file_type: verilogSource
+
+  # the phase of the SDRAM clock (a Verilog include with a string macro; goes first so Quartus carries it to the following files)
+  sdram_phase:
+    files:
+      - syn/qc4_sdram_phase.v: {file_type: verilogSource}
+
+targets:
+  default: &default
+    filesets: [rtl, pll, constraints]
+    default_tool: quartus
+    toplevel: qc4
+    tools:
+      quartus:
+        family: "Cyclone IV E"
+        device: EP4CE15F23C8
+
+  # -------------------------------------------------------------------------
+  # Block RAM targets (internal M9K RAM, no SDRAM chip) at 50 MHz
+  # QC4_LINK_BAUD 925926 = 50 MHz / 54; the CP2102 is set to 921600 (0.47% error)
+  # -------------------------------------------------------------------------
+
+  vm1_mux:
+    <<: *default
+    description: VM1 SoC at 50 MHz, console and panel over the USB-UART link
+    filesets: [rtl, pll, constraints, ram_vm1]
+    flags: {cpu_vm1: true, image_vm1: true, ram_vendor: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm1, QC4_CPU_ID=1, QC4_PLL=qc4_pll50, QC4_SYS_CLOCK=50000000, QC4_LINK_BAUD=925926, QC4_CPU_REGS=1, WB_MEM_BYTE_LANES=true]
+
+  vm2_mux:
+    <<: *default
+    description: VM2 SoC at 50 MHz, console and panel over the USB-UART link
+    flags: {cpu_vm2: true, image_vm2: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, QC4_CPU_ID=2, QC4_PLL=qc4_pll50, QC4_SYS_CLOCK=50000000, QC4_LINK_BAUD=925926, WB_MEM_BYTE_LANES=true]
+
+  vm3_mux:
+    <<: *default
+    description: VM3 SoC at 50 MHz, console and panel over the USB-UART link
+    flags: {cpu_vm3: true, image_vm3: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm3, QC4_CPU_ID=3, QC4_PLL=qc4_pll50, QC4_SYS_CLOCK=50000000, QC4_LINK_BAUD=925926, QC4_MEM_AW=14, QC4_GPIO_ADDR=4194252, QC4_GPIO_AMASK=4194300, QC4_GPIO_SEL=1, WB_MEM_BYTE_LANES=true]
+
+  lsi_mux:
+    <<: *default
+    description: LSI SoC at 50 MHz, console and panel over the USB-UART link
+    filesets: [rtl, pll, constraints, macros_lsi]
+    flags: {cpu_lsi: true, image_lsi: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_lsi, QC4_CPU_ID=4, QC4_PLL=qc4_pll50, QC4_SYS_CLOCK=50000000, QC4_LINK_BAUD=925926, WB_MEM_BYTE_LANES=true]
+
+  t11_mux:
+    <<: *default
+    description: T11 SoC at 50 MHz, console and panel over the USB-UART link
+    flags: {cpu_t11: true, image_t11: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_t11, QC4_CPU_ID=5, QC4_PLL=qc4_pll50, QC4_SYS_CLOCK=50000000, QC4_LINK_BAUD=925926, QC4_CPU_REGS=2, QC4_ACK_UNMAPPED=1, QC4_START=5, WB_MEM_BYTE_LANES=true]
+
+  f11_mux:
+    <<: *default
+    description: F11 SoC at 50 MHz, console and panel over the USB-UART link
+    filesets: [rtl, pll, constraints, macros_f11]
+    flags: {cpu_f11: true, image_f11: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_f11, QC4_CPU_ID=6, QC4_PLL=qc4_pll50, QC4_SYS_CLOCK=50000000, QC4_LINK_BAUD=925926, QC4_MEM_AW=14, QC4_GPIO_ADDR=4194252, QC4_GPIO_AMASK=4194300, QC4_GPIO_SEL=0, WB_MEM_BYTE_LANES=true]
+
+  am4_mux:
+    <<: *default
+    description: AM4 SoC at 50 MHz, console and panel over the USB-UART link
+    filesets: [rtl, pll, constraints, macros_am4]
+    flags: {cpu_am4: true, image_am4: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_am4, QC4_CPU_ID=7, QC4_PLL=qc4_pll50, QC4_SYS_CLOCK=50000000, QC4_LINK_BAUD=925926, WB_MEM_BYTE_LANES=true]
+
+  # -------------------------------------------------------------------------
+  # Block RAM at 75 MHz (QC4_LINK_BAUD = 75 MHz / 81 = 925926)
+  # -------------------------------------------------------------------------
+
+  vm2_mux_75:
+    <<: *default
+    description: VM2 SoC at 75 MHz, console and panel over the USB-UART link
+    flags: {cpu_vm2: true, image_vm2: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, QC4_CPU_ID=2, QC4_PLL=qc4_pll75, QC4_SYS_CLOCK=75000000, QC4_LINK_BAUD=925926, WB_MEM_BYTE_LANES=true]
+
+  vm2_mux_100:
+    <<: *default
+    description: VM2 SoC at 100 MHz, console and panel over the USB-UART link
+    flags: {cpu_vm2: true, image_vm2: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, QC4_CPU_ID=2, QC4_PLL=qc4_pll100, QC4_SYS_CLOCK=100000000, QC4_LINK_BAUD=925926, WB_MEM_BYTE_LANES=true]
+
+
+  # -------------------------------------------------------------------------
+  # BSRAM + SD card: VM2 at 50 MHz, no external SDRAM, SD card on PMOD J10
+  # Use to test/validate the SD card PMOD before building SDRAM targets.
+  # cpu11_mux.py run ... --lda lib/soc/tst/sdtest_nano.lda
+  # -------------------------------------------------------------------------
+
+  vm2_sd_rom_50:
+    <<: *default
+    description: VM2 SoC at 50 MHz with block RAM, boot ROM and SD card on PMOD J10 (wb_sdio, BSWAP, interrupt); for SD card validation without SDRAM
+    filesets: [rtl, pll, sdio, constraints]
+    flags: {cpu_vm2: true, image_none: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, QC4_CPU_ID=2, QC4_PLL=qc4_pll50, QC4_SYS_CLOCK=50000000, QC4_LINK_BAUD=925926, QC4_SDIO=true, QC4_TIMER=true, QC4_MEM_AW=13, QC4_BOOT_ROM=1, QC4_READER=1, QC4_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
+
+  # Icarus sim: verifies the 16→32-bit sdspi bridge state machine in qc4_top.v.
+  # The testbench is self-contained (mock sdspi inline); no external sdspi files needed.
+  # Demonstrates the registered-ack double-fire bug (FIXED=0) and the !x_ack fix (FIXED=1).
+  #   fusesoc --config fusesoc.conf run --target=sim_sdspi_bridge yshestakov:boards:qc4
+  sim_sdspi_bridge:
+    filesets: [tb_sdspi_bridge]
+    description: Icarus sim for the 16→32-bit sdspi bridge in qc4_top.v; standalone mock, no external sdspi dep
+    default_tool: icarus
+    toplevel: sdspi_bridge_tb
+    parameters: [FIXED=true]
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
+
+  # -------------------------------------------------------------------------
+  # SDRAM targets: all 7 CPUs, SoC at 50 MHz, SDRAM controller at 100 MHz,
+  # started from the boot ROM (absolute loader reads an .lda tape from channel 1 of the link)
+  # QC4_LINK_BAUD 925926 (50 MHz / 54); use cpu11_mux.py run --lda FILE
+  # -------------------------------------------------------------------------
+
+  vm1_sdram_rom:
+    <<: *default
+    description: VM1 SoC at 50 MHz with the RAM in the SDRAM chip, started from the boot ROM that loads an .lda tape
+    filesets: [sdram_phase, rtl, pll, sdram, constraints, ram_vm1]
+    flags: {cpu_vm1: true, ram_vendor: true, image_none: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm1, QC4_CPU_ID=1, QC4_SDRAM=true, QC4_SYS_CLOCK=50000000, QC4_LINK_BAUD=925926, QC4_CPU_REGS=1, QC4_MEM_AW=15, QC4_CACHE_AW=9, QC4_BL=8, QC4_BOOT_ROM=1, QC4_READER=1, QC4_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
+
+  vm2_sdram_rom:
+    <<: *default
+    description: VM2 SoC at 50 MHz with the RAM in the SDRAM chip, started from the boot ROM that loads an .lda tape
+    filesets: [sdram_phase, rtl, pll, sdram, constraints]
+    flags: {cpu_vm2: true, image_none: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, QC4_CPU_ID=2, QC4_SDRAM=true, QC4_SYS_CLOCK=50000000, QC4_LINK_BAUD=925926, QC4_MEM_AW=15, QC4_CACHE_AW=9, QC4_BL=8, QC4_BOOT_ROM=1, QC4_READER=1, QC4_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
+
+  vm3_sdram_rom:
+    <<: *default
+    description: VM3 SoC at 50 MHz with the RAM in the SDRAM chip, started from the boot ROM that loads an .lda tape
+    filesets: [sdram_phase, rtl, pll, sdram, constraints]
+    flags: {cpu_vm3: true, image_none: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm3, QC4_CPU_ID=3, QC4_GPIO_ADDR=4194252, QC4_GPIO_AMASK=4194300, QC4_GPIO_SEL=1, QC4_SDRAM=true, QC4_SYS_CLOCK=50000000, QC4_LINK_BAUD=925926, QC4_MEM_AW=20, QC4_CACHE_AW=9, QC4_BL=8, QC4_BOOT_ROM=1, QC4_READER=1, QC4_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
+
+  lsi_sdram_rom:
+    <<: *default
+    description: LSI SoC at 50 MHz with the RAM in the SDRAM chip, started from the boot ROM that loads an .lda tape
+    filesets: [sdram_phase, rtl, pll, sdram, constraints, macros_lsi]
+    flags: {cpu_lsi: true, image_none: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_lsi, QC4_CPU_ID=4, QC4_SDRAM=true, QC4_SYS_CLOCK=50000000, QC4_LINK_BAUD=925926, QC4_MEM_AW=15, QC4_CACHE_AW=9, QC4_BL=8, QC4_BOOT_ROM=1, QC4_READER=1, QC4_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
+
+  t11_sdram_rom:
+    <<: *default
+    description: T11 SoC at 50 MHz with the RAM in the SDRAM chip, started from the boot ROM that loads an .lda tape
+    filesets: [sdram_phase, rtl, pll, sdram, constraints]
+    flags: {cpu_t11: true, image_none: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_t11, QC4_CPU_ID=5, QC4_CPU_REGS=2, QC4_ACK_UNMAPPED=1, QC4_START=5, QC4_SDRAM=true, QC4_SYS_CLOCK=50000000, QC4_LINK_BAUD=925926, QC4_MEM_AW=15, QC4_CACHE_AW=9, QC4_BL=8, QC4_BOOT_ROM=1, QC4_READER=1, QC4_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
+
+  f11_sdram_rom:
+    <<: *default
+    description: F11 SoC at 50 MHz with the RAM in the SDRAM chip, started from the boot ROM that loads an .lda tape
+    filesets: [sdram_phase, rtl, pll, sdram, constraints, macros_f11]
+    flags: {cpu_f11: true, image_none: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_f11, QC4_CPU_ID=6, QC4_GPIO_ADDR=4194252, QC4_GPIO_AMASK=4194300, QC4_GPIO_SEL=0, QC4_SDRAM=true, QC4_SYS_CLOCK=50000000, QC4_LINK_BAUD=925926, QC4_MEM_AW=20, QC4_CACHE_AW=9, QC4_BL=8, QC4_BOOT_ROM=1, QC4_READER=1, QC4_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
+
+  am4_sdram_rom:
+    <<: *default
+    description: AM4 SoC at 50 MHz with the RAM in the SDRAM chip, started from the boot ROM that loads an .lda tape
+    filesets: [sdram_phase, rtl, pll, sdram, constraints, macros_am4]
+    flags: {cpu_am4: true, image_none: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_am4, QC4_CPU_ID=7, QC4_SDRAM=true, QC4_SYS_CLOCK=50000000, QC4_LINK_BAUD=925926, QC4_MEM_AW=15, QC4_CACHE_AW=9, QC4_BL=8, QC4_BOOT_ROM=1, QC4_READER=1, QC4_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
+
+  # -------------------------------------------------------------------------
+  # SDRAM + SD card targets: all 7 CPUs, SD card on PMOD J10 (wb_sdio, BSWAP, interrupt, copy engine)
+  # for SD.SYS of RT-11; use the boot ROM and cpu11_mux.py run --lda sdboot_nano.lda
+  # -------------------------------------------------------------------------
+
+  vm1_sdram_sd_rom_cp:
+    <<: *default
+    description: VM1 SoC at 50 MHz with the RAM in the SDRAM chip, boot ROM, SD card on PMOD J10 (wb_sdio, BSWAP, interrupt, copy engine) for SD.SYS of RT-11
+    filesets: [sdram_phase, rtl, pll, sdram, sdio, constraints, ram_vm1]
+    flags: {cpu_vm1: true, ram_vendor: true, image_none: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm1, QC4_CPU_ID=1, QC4_CPU_REGS=1, QC4_SDRAM=true, QC4_SDIO=true, QC4_SDCOPY=true, QC4_TIMER=true, QC4_SYS_CLOCK=50000000, QC4_LINK_BAUD=925926, QC4_MEM_AW=15, QC4_CACHE_AW=9, QC4_BL=8, QC4_BOOT_ROM=1, QC4_READER=1, QC4_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
+
+  vm2_sdram_sd_rom_cp:
+    <<: *default
+    description: VM2 SoC at 50 MHz with the RAM in the SDRAM chip, boot ROM, SD card on PMOD J10 (wb_sdio, BSWAP, interrupt, copy engine) for SD.SYS of RT-11
+    filesets: [sdram_phase, rtl, pll, sdram, sdio, constraints]
+    flags: {cpu_vm2: true, image_none: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, QC4_CPU_ID=2, QC4_SDRAM=true, QC4_SDIO=true, QC4_SDCOPY=true, QC4_TIMER=true, QC4_SYS_CLOCK=50000000, QC4_LINK_BAUD=925926, QC4_MEM_AW=15, QC4_CACHE_AW=9, QC4_BL=8, QC4_BOOT_ROM=1, QC4_READER=1, QC4_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
+
+  vm3_sdram_sd_rom_cp:
+    <<: *default
+    description: VM3 SoC at 50 MHz with the RAM in the SDRAM chip, boot ROM, SD card on PMOD J10 (wb_sdio, BSWAP, interrupt, copy engine) for SD.SYS of RT-11
+    filesets: [sdram_phase, rtl, pll, sdram, sdio, constraints]
+    flags: {cpu_vm3: true, image_none: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm3, QC4_CPU_ID=3, QC4_GPIO_ADDR=4194252, QC4_GPIO_AMASK=4194300, QC4_GPIO_SEL=1, QC4_SDRAM=true, QC4_SDIO=true, QC4_SDCOPY=true, QC4_TIMER=true, QC4_SYS_CLOCK=50000000, QC4_LINK_BAUD=925926, QC4_MEM_AW=20, QC4_CACHE_AW=9, QC4_BL=8, QC4_BOOT_ROM=1, QC4_READER=1, QC4_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
+
+  lsi_sdram_sd_rom_cp:
+    <<: *default
+    description: LSI SoC at 50 MHz with the RAM in the SDRAM chip, boot ROM, SD card on PMOD J10 (wb_sdio, BSWAP, interrupt, copy engine) for SD.SYS of RT-11
+    filesets: [sdram_phase, rtl, pll, sdram, sdio, constraints, macros_lsi]
+    flags: {cpu_lsi: true, image_none: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_lsi, QC4_CPU_ID=4, QC4_SDRAM=true, QC4_SDIO=true, QC4_SDCOPY=true, QC4_TIMER=true, QC4_SYS_CLOCK=50000000, QC4_LINK_BAUD=925926, QC4_MEM_AW=15, QC4_CACHE_AW=9, QC4_BL=8, QC4_BOOT_ROM=1, QC4_READER=1, QC4_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
+
+  t11_sdram_sd_rom_cp:
+    <<: *default
+    description: T11 SoC at 50 MHz with the RAM in the SDRAM chip, boot ROM, SD card on PMOD J10 (wb_sdio, BSWAP, interrupt, copy engine) for SD.SYS of RT-11
+    filesets: [sdram_phase, rtl, pll, sdram, sdio, constraints]
+    flags: {cpu_t11: true, image_none: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_t11, QC4_CPU_ID=5, QC4_CPU_REGS=2, QC4_ACK_UNMAPPED=1, QC4_START=5, QC4_SDRAM=true, QC4_SDIO=true, QC4_SDCOPY=true, QC4_TIMER=true, QC4_SYS_CLOCK=50000000, QC4_LINK_BAUD=925926, QC4_MEM_AW=15, QC4_CACHE_AW=9, QC4_BL=8, QC4_BOOT_ROM=1, QC4_READER=1, QC4_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
+
+  f11_sdram_sd_rom_cp:
+    <<: *default
+    description: F11 SoC at 50 MHz with the RAM in the SDRAM chip, boot ROM, SD card on PMOD J10 (wb_sdio, BSWAP, interrupt, copy engine) for SD.SYS of RT-11
+    filesets: [sdram_phase, rtl, pll, sdram, sdio, constraints, macros_f11]
+    flags: {cpu_f11: true, image_none: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_f11, QC4_CPU_ID=6, QC4_GPIO_ADDR=4194252, QC4_GPIO_AMASK=4194300, QC4_GPIO_SEL=0, QC4_SDRAM=true, QC4_SDIO=true, QC4_SDCOPY=true, QC4_TIMER=true, QC4_SYS_CLOCK=50000000, QC4_LINK_BAUD=925926, QC4_MEM_AW=20, QC4_CACHE_AW=9, QC4_BL=8, QC4_BOOT_ROM=1, QC4_READER=1, QC4_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
+
+  am4_sdram_sd_rom_cp:
+    <<: *default
+    description: AM4 SoC at 50 MHz with the RAM in the SDRAM chip, boot ROM, SD card on PMOD J10 (wb_sdio, BSWAP, interrupt, copy engine) for SD.SYS of RT-11
+    filesets: [sdram_phase, rtl, pll, sdram, sdio, constraints, macros_am4]
+    flags: {cpu_am4: true, image_none: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_am4, QC4_CPU_ID=7, QC4_SDRAM=true, QC4_SDIO=true, QC4_SDCOPY=true, QC4_TIMER=true, QC4_SYS_CLOCK=50000000, QC4_LINK_BAUD=925926, QC4_MEM_AW=15, QC4_CACHE_AW=9, QC4_BL=8, QC4_BOOT_ROM=1, QC4_READER=1, QC4_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
+
+  # card-server target: the SD card of the board over channel 2 of the link (wb_sdsrv), without the CPU
+  vm2_sdram_sd_srv:
+    <<: *default
+    description: VM2 SoC at 50 MHz with the RAM in the SDRAM chip, the SD card on PMOD J10 and channel 2 of the link as the SD card server of the host (wb_sdsrv), to read and write the card without the CPU
+    filesets: [sdram_phase, rtl, pll, sdram, sdio, constraints]
+    flags: {cpu_vm2: true, image_none: true}
+    parameters: [WB_SOC_CPU=cpu_adapt_vm2, QC4_CPU_ID=2, QC4_SDRAM=true, QC4_SDIO=true, QC4_SDCOPY=true, QC4_SDSRV=true, QC4_MUX_FIFO_AW=9, QC4_TIMER=true, QC4_SYS_CLOCK=50000000, QC4_LINK_BAUD=925926, QC4_MEM_AW=15, QC4_CACHE_AW=9, QC4_BL=8, QC4_BOOT_ROM=1, QC4_READER=1, QC4_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
+
+parameters:
+  QC4_GPIO_ADDR:
+    datatype: int
+    description: address of the display registers (22 bit, decimal)
+    paramtype: vlogdefine
+  QC4_GPIO_AMASK:
+    datatype: int
+    description: address mask of the display registers
+    paramtype: vlogdefine
+  QC4_GPIO_SEL:
+    datatype: int
+    description: select bit of the display registers
+    paramtype: vlogdefine
+  QC4_CPU_REGS:
+    datatype: int
+    description: wb_soc CPU_REGS (1 - vm1 register block, 2 - t11 IREQ/IVEC)
+    paramtype: vlogdefine
+  QC4_ACK_UNMAPPED:
+    datatype: int
+    description: 1 - acknowledge unmapped addresses (t11 has no bus timeout)
+    paramtype: vlogdefine
+  QC4_MEM_AW:
+    datatype: int
+    description: RAM size, address width in words (13 - 16 KB, 14 - 32 KB, 15 - 64 KB, 20 - 1 MB window with SDRAM)
+    paramtype: vlogdefine
+  QC4_PLL:
+    datatype: str
+    description: Module name of the PLL of qc4_alib.v (qc4_pll50, qc4_pll75, qc4_pll100)
+    paramtype: vlogdefine
+  QC4_SYS_CLOCK:
+    datatype: int
+    description: System clock frequency, Hz
+    paramtype: vlogdefine
+  QC4_LINK_BAUD:
+    datatype: int
+    description: Serial link baud rate (chosen so that SYS_CLOCK / baud is an integer; 925926 = 50 MHz / 54)
+    paramtype: vlogdefine
+  QC4_CPU_ID:
+    datatype: int
+    description: CPU ID reported by the panel (1 vm1, 2 vm2, 3 vm3, 4 lsi, 5 t11, 6 f11, 7 am4)
+    paramtype: vlogdefine
+  QC4_READER:
+    datatype: int
+    description: 1 - PC11 paper tape reader on channel 1 of the link
+    paramtype: vlogdefine
+  QC4_DEBUG:
+    datatype: int
+    description: 1 - debug module wb_dbg on channel 4 of the link
+    paramtype: vlogdefine
+  QC4_START:
+    datatype: int
+    description: Start word of the CPU (ext_una)
+    paramtype: vlogdefine
+  QC4_SDRAM:
+    datatype: bool
+    description: the RAM is the SDRAM chip of the board (wb_sdram_sdc, qc4_pll_sdram), the macro only has to be defined
+    paramtype: vlogdefine
+  QC4_BAUD_RATE:
+    datatype: int
+    description: the pace of the console in baud (default 115200)
+    paramtype: vlogdefine
+  QC4_TIMER:
+    datatype: bool
+    paramtype: vlogdefine
+    description: the counters wb_timer (clock cycles and bus cycles) at 17777500 (wb_soc TIMER=1)
+  QC4_SDIO:
+    datatype: bool
+    description: the SD card slot on PMOD J10 on the x_* port of wb_soc (wb_sdio), the macro only has to be defined
+    paramtype: vlogdefine
+  FIXED:
+    datatype: bool
+    description: sim_sdspi_bridge only — 1 = apply the !x_ack guard (correct), 0 = show the double-fire bug
+    paramtype: vlogdefine
+  QC4_SDSPI:
+    datatype: bool
+    description: the SD card slot on PMOD J10 behind the 16→32-bit sdspi bridge (ZipCPU sdspi, SPI-mode only); sdspi is an external dep (GPL-3, not in this repo), the macro only has to be defined
+    paramtype: vlogdefine
+  QC4_SDSRV:
+    datatype: bool
+    description: with QC4_SDCOPY, channel 2 of the link is wb_sdsrv (the SD card for the host, no CPU); without it channel 2 is the echo
+    paramtype: vlogdefine
+  QC4_SDCOPY:
+    datatype: bool
+    description: "with QC4_SDIO, the configuration of SD.SYS (RT-11): wb_sdio with BSWAP, the CSR, the interrupt (XIRQ) and the copy engine (DMA), the macro only has to be defined"
+    paramtype: vlogdefine
+  QC4_IMG_WORDS:
+    datatype: int
+    description: words of test.mem copied into the SDRAM at the start (QC4_SDRAM)
+    paramtype: vlogdefine
+  QC4_CACHE_AW:
+    datatype: int
+    description: log2 of the lines of the cache of wb_sdram_sdc (QC4_SDRAM)
+    paramtype: vlogdefine
+  QC4_BL:
+    datatype: int
+    description: words per cache line = burst length of the SDRAM, 2, 4 or 8 (QC4_SDRAM)
+    paramtype: vlogdefine
+  QC4_MEM_GNT:
+    datatype: int
+    description: 1 - the grant of the CPU is withdrawn while the SDRAM has not answered (QC4_SDRAM)
+    paramtype: vlogdefine
+  QC4_BOOT_ROM:
+    datatype: int
+    description: 1 - the boot ROM (absolute loader) at 0173000 and the CPU starts from it (wb_soc BOOT_ROM, ext_bootrom; needs QC4_READER=1)
+    paramtype: vlogdefine
+  QC4_READER_FIFO_AW:
+    datatype: int
+    description: wb_soc READER_FIFO_AW, the reader has a read-ahead FIFO of 2**n bytes (0 - none)
+    paramtype: vlogdefine
+  QC4_MUX_FIFO_AW:
+    datatype: int
+    description: wb_soc MUX_FIFO_AW, the FIFO of every channel has 2**n bytes per direction (default 6; 9 for wb_sdsrv, 63 words per frame)
+    paramtype: vlogdefine
+  QC4_SD_SHIFT:
+    datatype: int
+    description: with QC4_SDCOPY, the sample shift of wb_sdio forced on every PHY register write, 0 = software value
+    paramtype: vlogdefine
+  QC4_SD_MAX_HZ:
+    datatype: int
+    description: the highest SD clock in Hz of wb_sdio (default 12500000)
+    paramtype: vlogdefine
+  WB_SOC_CPU:
+    datatype: str
+    description: cpu_adapt module name (cpu_adapt_vm2, cpu_adapt_f11, ...)
+    paramtype: vlogdefine
+  WB_MEM_BYTE_LANES:
+    datatype: bool
+    description: use split byte-lane arrays in wb_mem so that Quartus infers M9K
+    paramtype: vlogdefine
+
+# vim: set ts=2 sw=2 et:

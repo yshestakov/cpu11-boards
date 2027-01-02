@@ -65,6 +65,11 @@ filesets:
       - syn/qc4_sd_pins.tcl: {file_type: tclSource}
     depend: ["yshestakov:wb:wb_sdio", "yshestakov:wb:wb_sdsrv"]
 
+  tb_sdspi_bridge:
+    files:
+      - tb/sdspi_bridge_tb.v
+    file_type: verilogSource
+
   # the phase of the SDRAM clock (a Verilog include with a string macro; goes first so Quartus carries it to the following files)
   sdram_phase:
     files:
@@ -160,6 +165,20 @@ targets:
     filesets: [rtl, pll, sdio, constraints]
     flags: {cpu_vm2: true, image_none: true}
     parameters: [WB_SOC_CPU=cpu_adapt_vm2, QC4_CPU_ID=2, QC4_PLL=qc4_pll50, QC4_SYS_CLOCK=50000000, QC4_LINK_BAUD=925926, QC4_SDIO=true, QC4_TIMER=true, QC4_MEM_AW=13, QC4_BOOT_ROM=1, QC4_READER=1, QC4_READER_FIFO_AW=5, WB_MEM_BYTE_LANES=true]
+
+  # Icarus sim: verifies the 16→32-bit sdspi bridge state machine in qc4_top.v.
+  # The testbench is self-contained (mock sdspi inline); no external sdspi files needed.
+  # Demonstrates the registered-ack double-fire bug (FIXED=0) and the !x_ack fix (FIXED=1).
+  #   fusesoc --config fusesoc.conf run --target=sim_sdspi_bridge yshestakov:boards:qc4
+  sim_sdspi_bridge:
+    filesets: [tb_sdspi_bridge]
+    description: Icarus sim for the 16→32-bit sdspi bridge in qc4_top.v; standalone mock, no external sdspi dep
+    default_tool: icarus
+    toplevel: sdspi_bridge_tb
+    parameters: [FIXED=true]
+    tools:
+      icarus:
+        iverilog_options: [-g2005]
 
   # -------------------------------------------------------------------------
   # SDRAM targets: all 7 CPUs, SoC at 50 MHz, SDRAM controller at 100 MHz,
@@ -346,6 +365,14 @@ parameters:
   QC4_SDIO:
     datatype: bool
     description: the SD card slot on PMOD J10 on the x_* port of wb_soc (wb_sdio), the macro only has to be defined
+    paramtype: vlogdefine
+  FIXED:
+    datatype: bool
+    description: sim_sdspi_bridge only — 1 = apply the !x_ack guard (correct), 0 = show the double-fire bug
+    paramtype: vlogdefine
+  QC4_SDSPI:
+    datatype: bool
+    description: the SD card slot on PMOD J10 behind the 16→32-bit sdspi bridge (ZipCPU sdspi, SPI-mode only); sdspi is an external dep (GPL-3, not in this repo), the macro only has to be defined
     paramtype: vlogdefine
   QC4_SDSRV:
     datatype: bool

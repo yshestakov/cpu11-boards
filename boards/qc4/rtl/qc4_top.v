@@ -64,6 +64,12 @@
 `ifndef QC4_SDIO_MASK
 `define QC4_SDIO_MASK 22'o17777700
 `endif
+`ifdef QC4_SDIO
+`define QC4_SD_BUS 1
+`endif
+`ifdef QC4_SDSPI
+`define QC4_SD_BUS 1
+`endif
 `ifndef QC4_PANEL
 `define QC4_PANEL 1
 `endif
@@ -128,6 +134,12 @@ module qc4
    inout          qc4_sd_cmd,        // PMOD J10: DI = CMD (H1)
    inout          qc4_sd_dat0,       // PMOD J10: DO = DAT0 (F1)
    output         qc4_sd_cs_n        // PMOD J10: CS = DAT3 (J1), driven 1 to keep SD native mode
+`elsif QC4_SDSPI
+   ,
+   output         qc4_sd_clk,        // PMOD J10: CLK  (E1)
+   output         qc4_sd_cmd,        // PMOD J10: MOSI (H1) — SPI mode: output only
+   input          qc4_sd_dat0,       // PMOD J10: MISO (F1) — SPI mode: input only
+   output         qc4_sd_cs_n        // PMOD J10: CS   (J1)
 `endif
 );
 
@@ -270,6 +282,11 @@ wb_soc #(
 `ifdef QC4_SDCOPY
    .DMA(1),
 `endif
+`elsif QC4_SDSPI
+   .XSLV(1),
+   .XSLV_BASE(`QC4_SDIO_BASE),
+   .XSLV_MASK(`QC4_SDIO_MASK),
+   .XIRQ(1),
 `endif
    .GPIO_ADDR(`QC4_GPIO_ADDR),
    .GPIO_AMASK(`QC4_GPIO_AMASK),
@@ -354,6 +371,11 @@ wb_soc #(
    .dma_adr_i(cp_adr), .dma_dat_i(cp_dat), .dma_cyc_i(cp_cyc), .dma_stb_i(cp_stb),
    .dma_we_i(cp_we), .dma_sel_i(cp_sel), .dma_ack_o(cp_ack), .dma_gnt_o(cp_gnt)
 `endif
+`elsif QC4_SDSPI
+   ,
+   .x_adr_o(x_adr), .x_dat_o(x_dat_w), .x_dat_i(x_dat_r), .x_cyc_o(x_cyc), .x_stb_o(x_stb),
+   .x_we_o(x_we), .x_sel_o(x_sel), .x_ack_i(x_ack),
+   .x_irq_i(x_irq), .x_init_o(x_init)
 `endif
 `ifdef QC4_SDRAM
    ,
@@ -431,6 +453,134 @@ wb_sdio #(.ADDR_W(22), .LGFIFO(10), .BSWAP(1), .CSR(1), .CLK_HZ(SYSCLK),
 `endif   // QC4_SDCOPY
 assign qc4_sd_cs_n = 1'b1;   // DAT3/CS: keep high, SD native mode (the PMOD module has a pull-up too)
 `endif   // QC4_SDIO
+
+`ifdef QC4_SDSPI
+//______________________________________________________________________________
+//
+// SPI-mode SD card on PMOD J10 — 16→32-bit bridge for ZipCPU sdspi.
+// Register map at base 17777400 (QC4_SDIO_BASE):
+//   +000/+002  CTRL (32-bit)   +004/+006  DATA (32-bit)
+//   +010/+012  FIFO_A (32-bit) +014/+016  FIFO_B (32-bit)
+// The CPU writes low half first (latched); writing high half triggers the 32-bit write.
+// Reading low half triggers a 32-bit read and returns [15:0]; reading high half returns the
+// cached [31:16] without a new sdspi transaction.
+// Guard BR_IDLE with !x_ack: the PDP-11 bus master holds stb one extra cycle after sampling
+// ack, and without the guard that extra cycle fires a second sdspi transaction.
+//
+wire [21:0] x_adr;
+wire [15:0] x_dat_w;
+wire  [1:0] x_sel;
+wire        x_cyc, x_stb, x_we;
+reg  [15:0] x_dat_r;
+reg         x_ack;
+wire        x_irq;
+wire        x_init;   // SoC init strobe — ignored; sdspi auto-inits (STARTUP_CLOCKS=75)
+
+// 32-bit Wishbone to sdspi
+reg         sp_cyc, sp_stb, sp_we;
+reg  [1:0]  sp_addr;
+reg  [31:0] sp_wdat;
+wire [31:0] sp_rdat;
+wire        sp_ack;
+
+// Bridge state machine
+reg [15:0]  br_lo;
+reg  [1:0]  br_reg;
+reg [15:0]  br_hi;
+reg  [1:0]  br_state;
+localparam BR_IDLE   = 2'd0;
+localparam BR_WR_LO  = 2'd1;  // low half written, waiting for high half
+localparam BR_WAIT   = 2'd2;  // 32-bit transaction in progress
+
+always @(posedge sys_clk_p) begin
+    if (sys_rst) begin
+        br_state <= BR_IDLE;
+        x_ack    <= 1'b0;
+        sp_stb   <= 1'b0;
+        sp_cyc   <= 1'b0;
+        sp_we    <= 1'b0;
+        sp_addr  <= 2'd0;
+        sp_wdat  <= 32'd0;
+        br_lo    <= 16'd0;
+        br_reg   <= 2'd0;
+        br_hi    <= 16'd0;
+        x_dat_r  <= 16'd0;
+    end else begin
+        x_ack  <= 1'b0;
+        sp_stb <= 1'b0;
+        case (br_state)
+        BR_IDLE: begin
+            if (x_cyc && x_stb && !x_ack) begin
+                if (x_we) begin
+                    if (!x_adr[2]) begin
+                        // Write low half: latch and ack
+                        br_lo    <= x_dat_w;
+                        br_reg   <= x_adr[4:3];
+                        x_ack    <= 1'b1;
+                        br_state <= BR_WR_LO;
+                    end else begin
+                        // Write high half: issue 32-bit write
+                        sp_cyc   <= 1'b1;
+                        sp_stb   <= 1'b1;
+                        sp_we    <= 1'b1;
+                        sp_addr  <= br_reg;
+                        sp_wdat  <= {x_dat_w, br_lo};
+                        br_state <= BR_WAIT;
+                    end
+                end else begin
+                    if (!x_adr[2]) begin
+                        // Read low half: issue 32-bit read
+                        sp_cyc   <= 1'b1;
+                        sp_stb   <= 1'b1;
+                        sp_we    <= 1'b0;
+                        sp_addr  <= x_adr[4:3];
+                        sp_wdat  <= 32'd0;
+                        br_state <= BR_WAIT;
+                    end else begin
+                        // Read high half: return cached value
+                        x_dat_r  <= br_hi;
+                        x_ack    <= 1'b1;
+                    end
+                end
+            end
+        end
+        BR_WR_LO: begin
+            if (x_cyc && x_stb && x_we && x_adr[2]) begin
+                sp_cyc   <= 1'b1;
+                sp_stb   <= 1'b1;
+                sp_we    <= 1'b1;
+                sp_addr  <= br_reg;
+                sp_wdat  <= {x_dat_w, br_lo};
+                br_state <= BR_WAIT;
+            end
+        end
+        BR_WAIT: begin
+            if (sp_ack) begin
+                x_ack <= 1'b1;
+                if (!sp_we) begin
+                    x_dat_r <= sp_rdat[15:0];
+                    br_hi   <= sp_rdat[31:16];
+                end
+                sp_cyc   <= 1'b0;
+                br_state <= BR_IDLE;
+            end
+        end
+        endcase
+    end
+end
+
+sdspi #(.LGFIFOLN(7), .STARTUP_CLOCKS(75), .INITIAL_CLKDIV(8'd124)) sdcard
+(
+    .i_clk(sys_clk_p), .i_sd_reset(sys_rst),
+    .i_wb_cyc(sp_cyc), .i_wb_stb(sp_stb), .i_wb_we(sp_we),
+    .i_wb_addr(sp_addr), .i_wb_data(sp_wdat), .i_wb_sel(4'hf),
+    .o_wb_stall(), .o_wb_ack(sp_ack), .o_wb_data(sp_rdat),
+    .o_cs_n(qc4_sd_cs_n), .o_sck(qc4_sd_clk),
+    .o_mosi(qc4_sd_cmd), .i_miso(qc4_sd_dat0),
+    .i_card_detect(1'b1),
+    .o_int(x_irq)
+);
+`endif   // QC4_SDSPI
 
 //______________________________________________________________________________
 //
